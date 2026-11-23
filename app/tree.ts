@@ -89,6 +89,8 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [] }
     { id: "placed", pack: "packs/placed/index.ts", disabled: !write },
     { id: "grow", pack: "packs/grow/index.ts" },
     { id: "keep", pack: "packs/keep/index.ts" },
+    // The profile a new map starts with: seeded at its first run (packs/builder).
+    { id: "builder", pack: "packs/builder/index.ts" },
     { id: "since", pack: "packs/since/index.ts" },
     {
       id: "claude-code",
