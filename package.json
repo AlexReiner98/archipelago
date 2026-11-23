@@ -7,6 +7,7 @@
     "check": "tsc -p .",
     "test": "node --test --test-timeout=20000 test/*.test.ts",
     "serve": "node app/server.ts --port 5280 --no-write",
+    "fresh": "node --disable-warning=ExperimentalWarning scripts/fresh.ts",
     "dev:start": "node scripts/server.ts start --port 5280 --no-write",
     "dev:stop": "node scripts/server.ts stop --port 5280 --no-write",
     "dev:status": "node scripts/server.ts status --port 5280 --no-write",

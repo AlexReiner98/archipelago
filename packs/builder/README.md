@@ -56,7 +56,7 @@ and hears none. The words are drafts, for the owner to reword.
 | `tour-1`, `tour-2`, `tour-3` | One step per session, in order (`tourStep`): what the map does, what a profile is, an offer to make one. Over once the person has a profile |
 | `research` | Their profile has no researched node: how to look, from the starting sources (`{sources}`), and `builder.adopt` |
 | `bench` | It has a researched node and trials, and no bench yet: how to run one |
-| `tour-check` | At `reply_end`, once per run: a tour step was said and the reply names no profile. It refuses with the code `ask` (as grow asks, so the verdict counts no miss), naming the step, and the agent adds it before it finishes. Without it, the agent often answered the person and set the step aside |
+| `tour-check` | At `reply_end`, once per run: a tour step was said and the reply names no profile. It refuses with the code `ask` (as grow asks, so the verdict counts no miss), naming the step, and the agent adds it. The check reads only the turn's last message (all a hook is given), so the tour asks for each step at the end of the turn, where it can be seen. Without it, the agent often answered the person and set the step aside |
 
 ## Actions
 

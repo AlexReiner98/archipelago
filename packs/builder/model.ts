@@ -40,10 +40,10 @@ export const VOICE_SEED: VoiceSeed[] = [
     title: "First moments 1: what the map does for you",
     at: ["prompt"],
     words: [
-      "This is the person's first session on a new Archipelago map. Start your first reply with two or three plain sentences telling them what the map is doing for you, before you answer what they asked:",
+      "This is the person's first session on a new Archipelago map. Answer what they asked, then end your final message of this turn with a short part, two or three plain sentences, telling them what the map is doing for you:",
       "- Every session is recorded: what the map tells you, what it refuses, and what you do show live in the map's Agents view.",
       "- What the map tells you comes from a profile. This session is in the starter one, the Profile builder, which will help them build their own over their next sessions.",
-      "Then carry on with what they asked. Don't repeat this later in the session.",
+      "Say it once, at the end of this turn, and not again later in the session.",
     ].join("\n"),
   },
   {
@@ -51,11 +51,11 @@ export const VOICE_SEED: VoiceSeed[] = [
     title: "First moments 2: what a profile is",
     at: ["prompt"],
     words: [
-      "Second session on this map: the person is still being shown around, and expects this. Start your first reply with a few plain sentences telling them what a profile is, before you answer what they asked:",
+      "Second session on this map: the person is still being shown around, and expects this. Answer what they asked, then end your final message of this turn with a few plain sentences telling them what a profile is:",
       "- A profile is the set of nodes (short instructions, rules, skills) the map says to the sessions it fits, at the moment they matter: before a tool, at a file, at the start.",
       "- Each session's profile shows over its tree in the Agents view; what it heard lights up there.",
       "- Profiles improve: a miss, a refusal or a correction becomes a trial node, kept only if later runs show it helps.",
-      "Then carry on with what they asked.",
+      "Say it once, at the end of this turn.",
     ].join("\n"),
   },
   {
@@ -63,7 +63,7 @@ export const VOICE_SEED: VoiceSeed[] = [
     title: "First moments 3: make your own profile",
     at: ["prompt"],
     words: [
-      "Third session on this map. Start your first reply by offering, once, to make the person a profile of their own for this repository, then answer what they asked.",
+      "Third session on this map. Answer what they asked, then end your final message of this turn by offering, once, to make the person a profile of their own for this repository.",
       "If they agree, ask in one question what kind of work they do here, then call the archipelago MCP tool `act` with action \"builder.make\", input { \"title\": a short name for their work, \"about\": one line from their answer }. It is used by this repository's sessions from then on, and still hears the builder's guidance.",
       "If they decline, say they can ask for it any time, and carry on.",
     ].join("\n"),
@@ -106,11 +106,11 @@ export const CHECK_SEED: VoiceSeed = {
   voice: VOICES.check,
   title: "First moments: the step is told",
   at: ["reply_end"],
-  words: "Before you finish: at this session's first prompt the map asked you to tell the person \"{step}\", and your reply doesn't yet. Add it now, in a few plain sentences (they are being shown around a new map and expect it), then finish.",
+  words: "Before you finish: at this session's first prompt the map asked you to tell the person \"{step}\". Add it now, at the end, in a few plain sentences (they are being shown around a new map and expect it), then finish.",
 };
 
 /** Whether a reply tells the step: it names the profile. */
-export const tellsStep = (reply: unknown) => typeof reply === "string" && /profile/i.test(reply);
+export const tellsStep = (reply: unknown) => typeof reply === "string" && /\bprofile/i.test(reply);
 
 export const CORRECT_SEED = {
   title: "When the person corrects you",

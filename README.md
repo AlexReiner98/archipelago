@@ -85,6 +85,26 @@ claude --settings packs/claude-code/settings.json --mcp-config packs/claude-code
 That session reports to dev as well as to live, through the user-level
 hooks.
 
+### As a new person, again and again
+
+```
+npm run fresh                 # wipe, an empty map, open it, Claude Code in a sample repo
+npm run fresh -- --next       # the next session on the same map
+npm run fresh -- --step 3     # wipe, sessions 1 and 2 stood in for: this one is the third
+npm run fresh -- --hosted     # as a hosted guest (ARCHIPELAGO_HOSTED: the hosted repo's folder)
+npm run fresh -- --stop
+```
+
+Everything is in `<tmp>/archipelago-fresh`, on port 5690 (hosted: 5790),
+with hot reload, so an edit shows at the next session. Claude Code runs with
+only that map's hooks and MCP server, none of your own, so it meets the map
+as a stranger's would; your `~/.claude/CLAUDE.md` may still load. A wipe
+also removes Claude Code's own folder for the sample (its transcripts and
+memory). `--repo <dir>` copies a project of yours as the sample, `--model`
+picks the model, `--no-browser` and `--no-claude` leave those to you, and
+anything after `--` goes to `claude`. A port already in use is refused
+([scripts/fresh.ts](scripts/fresh.ts)).
+
 ## Licence
 
 MIT

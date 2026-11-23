@@ -19,7 +19,7 @@ import words from "../packs/words/index.ts";
 import profile from "../packs/profile/index.ts";
 import builder from "../packs/builder/index.ts";
 import schema from "../packs/schema/index.ts";
-import { adoptProblems, compare, measure, SOURCE_SEED, tourStep, VOICE_SEED } from "../packs/builder/model.ts";
+import { adoptProblems, compare, measure, SOURCE_SEED, tellsStep, tourStep, VOICE_SEED } from "../packs/builder/model.ts";
 
 const T = "2026-11-22T10:00:00.000Z";
 
@@ -40,6 +40,12 @@ test("a researched node needs a source and evidence, each with a web address, an
   assert.match(adoptProblems({ ...good, evidence: [{ claim: "it works", url: "trust me" }] }).join(" "), /not a web address/);
   assert.match(adoptProblems({ ...good, at: ["anywhere"] }).join(" "), /not a place/);
   assert.match(adoptProblems({ ...good, prevents: "" }).join(" "), /prevents/);
+});
+
+test("a reply tells the step when it names the profile, anywhere in it", () => {
+  assert.equal(tellsStep("It is a shop.\n\nThis session uses the starter Profile builder."), true);
+  assert.equal(tellsStep("It is a shop."), false);
+  assert.equal(tellsStep(undefined), false);
 });
 
 test("every seeded source is a web address, and every voice its own", () => {
