@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { claudeArgs, claudeConfig, paths, projectDirName, skipped, urls } from "../scripts/fresh-plan.ts";
+import { claudeArgs, claudeConfig, paths, projectDirName, resetClaudeJson, SANDBOX_KEEP, sandboxEnv, skipped, urls } from "../scripts/fresh-plan.ts";
 
 test("Claude Code's project folder for a path: every character not a letter or digit is a dash", () => {
   assert.equal(projectDirName("C:\\Users\\me\\AppData\\Local\\Temp\\archipelago-fresh\\repo"),"C--Users-me-AppData-Local-Temp-archipelago-fresh-repo");
@@ -27,6 +27,17 @@ test("Claude Code gets only this map: its hooks and MCP server, the person's own
   assert.deepEqual(args.slice(0, 2), ["--setting-sources", "project,local"]);
   assert.ok(args.includes("--strict-mcp-config"));
   assert.deepEqual(args.slice(-3), ["--model", "sonnet", "--verbose"]);
+});
+
+test("the new person's shell: its own home and Claude Code config, the person's git identity, everything else as it was", () => {
+  const env = sandboxEnv("T:/fresh-home", { PATH: "p", HOME: "real", USERPROFILE: "real" }, "R:/.gitconfig");
+  assert.deepEqual([env.HOME, env.USERPROFILE, env.CLAUDE_CONFIG_DIR?.replaceAll("\\", "/"), env.GIT_CONFIG_GLOBAL, env.PATH], ["T:/fresh-home", "T:/fresh-home", "T:/fresh-home/.claude", "R:/.gitconfig", "p"]);
+});
+
+test("a reset keeps the sandbox's login and drops its MCP servers and folders", () => {
+  const kept = resetClaudeJson({ oauthAccount: { a: 1 }, hasCompletedOnboarding: true, mcpServers: { archipelago: {} }, projects: { "C:/x": {} } });
+  assert.deepEqual(kept, { oauthAccount: { a: 1 }, hasCompletedOnboarding: true });
+  assert.ok(SANDBOX_KEEP.includes(".credentials.json"));
 });
 
 test("--step stands in for the sessions before it: each begins, has one prompt, ends; nothing for step 1", () => {

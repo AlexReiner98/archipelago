@@ -70,6 +70,29 @@ export function skipped(step: number, cwd: string, stamp: string): Record<string
   return out;
 }
 
+/**
+ * A new person's machine, inside the fresh folder: their home (`~`, where
+ * the Connect card's commands write `.claude/settings.json`,
+ * `.archipelago/hook.ts`) and Claude Code's config dir in it. Git keeps the
+ * person's own identity, so commits still work.
+ */
+export function sandboxEnv(home: string, env: Record<string, string | undefined>, realGitConfig: string): Record<string, string | undefined> {
+  return { ...env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), GIT_CONFIG_GLOBAL: realGitConfig, ARCHIPELAGO_FRESH: "1" };
+}
+
+/**
+ * What a reset keeps of the sandbox's `.claude.json`: the login and the
+ * finished onboarding, so `/login` is once. Its MCP servers and its folders
+ * (trust, history) go, as a new person has none of ours.
+ */
+export function resetClaudeJson(json: Record<string, unknown>): Record<string, unknown> {
+  const { mcpServers: _m, projects: _p, ...kept } = json;
+  return kept;
+}
+
+/** Of the sandbox's `.claude` folder, only these survive a reset. */
+export const SANDBOX_KEEP = [".credentials.json", ".claude.json"];
+
 /** The sample repository: a small Python shop with one test. */
 export const SAMPLE: Record<string, string> = {
   "README.md": "# Shop\n\nA tiny shop: products, prices and a cart total.\n",

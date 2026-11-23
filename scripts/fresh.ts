@@ -1,42 +1,42 @@
 /**
  * A new person's first sessions, again and again: a map with nothing on it,
- * a sample repository, and Claude Code wired to that map only.
+ * a sample repository, and a machine of their own to connect Claude Code on.
  *
- *   npm run fresh                  wipe, start an empty map, open it, start Claude Code
- *   npm run fresh -- --next        another session on the same map (no wipe)
- *   npm run fresh -- --step 3      wipe, then stand in for sessions 1 and 2, so the session is the third
- *   npm run fresh -- --hosted      as a hosted guest: the hosted server, this checkout as its public code
+ *   npm run fresh                  wipe, an empty map, open it, and a new person's shell in the sample
+ *   npm run fresh -- --hosted      the same as a hosted guest: the stranger's path (make a token, one-line hooks)
+ *   npm run fresh -- --next        that shell again, on the same map: the next session
+ *   npm run fresh -- --wired       skip connecting: Claude Code starts already wired to the map
+ *   npm run fresh -- --step 3      wired, sessions 1 and 2 stood in for: this one is the third
  *   npm run fresh -- --stop        stop the fresh server
+ *
+ * The new person's shell is a sandbox: its home (`~`) and Claude Code's
+ * config dir are inside the fresh folder, so the Connect card's lines (the
+ * MCP server at user scope, the hooks into ~/.claude/settings.json, the hook
+ * script in ~/.archipelago) are run there, as a stranger runs them, and
+ * nothing of yours is touched. Claude Code asks for /login there the first
+ * time; a reset keeps that login and drops the rest (its MCP servers,
+ * settings, hook script, trusted folders and transcripts).
  *
  * Options:
  *   --repo dir       copy this folder (a git clone when it is a repository) as the sample, not the shop
- *   --model name     Claude Code's model (default: Claude Code's own)
+ *   --model name     Claude Code's model, when this script starts it (--wired, --step)
  *   --port n         the page's port (default 5690; hosted: the gateway's, default 5790, its maps from 5780)
  *   --no-browser     don't open the page
- *   --no-claude      don't start Claude Code (print how to)
- *   --now            start Claude Code at once; by default the first session waits
- *                    for Enter, so the Connect card can be seen before a run lands
- *   --dir dir        the fresh folder (default <tmp>/archipelago-fresh)
- *   -- …             anything after `--` goes to claude
+ *   --no-shell       don't open the shell or Claude Code (print how to)
+ *   --dir dir        the fresh folder (default <tmp>/archipelago-fresh); the sandbox home is <dir>-home
+ *   -- …             anything after `--` goes to claude (--wired, --step)
  *
  * Hosted needs the hosted repository's folder in ARCHIPELAGO_HOSTED (or
- * --hosted-repo). The page opens as a guest; the script waits for that guest
- * and makes its token itself, so Claude Code can start at once (the page's
- * own "Make a token" still works, for looking at it).
- *
- * Wiping removes the fresh folder and Claude Code's own project folder for
- * the sample (~/.claude/projects/<it>: its transcripts and memory), so every
- * run starts cold. Nothing else of the person's is read or written: Claude
- * Code runs with only project and local settings and only this map's MCP
- * server (`--setting-sources project,local --strict-mcp-config`).
+ * --hosted-repo). --wired and --step on hosted wait for the guest the page
+ * makes and make its token with the hosted repository's script.
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { claudeArgs, claudeConfig, paths, projectDirName, SAMPLE, skipped, urls, type Where } from "./fresh-plan.ts";
+import { claudeArgs, claudeConfig, paths, projectDirName, resetClaudeJson, SAMPLE, SANDBOX_KEEP, sandboxEnv, skipped, urls, type Where } from "./fresh-plan.ts";
 
 const here = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dash = process.argv.indexOf("--");
@@ -53,17 +53,20 @@ const { values } = parseArgs({
     model: { type: "string" },
     port: { type: "string" },
     browser: { type: "boolean", default: true },
-    claude: { type: "boolean", default: true },
-    now: { type: "boolean", default: false },
+    shell: { type: "boolean", default: true },
+    wired: { type: "boolean", default: false },
     dir: { type: "string" },
   },
 });
 const extra = dash < 0 ? [] : process.argv.slice(dash + 1);
 const base = resolve(values.dir ?? join(tmpdir(), "archipelago-fresh"));
 const p = paths(base);
+const home = `${base}-home`;
+const sandbox = sandboxEnv(home, process.env, process.env.GIT_CONFIG_GLOBAL ?? join(homedir(), ".gitconfig"));
 
 interface State {
   hosted: boolean;
+  wired?: boolean;
   port: number;
   pid?: number;
 }
@@ -119,6 +122,18 @@ function wipe() {
     }
   }
   rmSync(join(homedir(), ".claude", "projects", projectDirName(p.repo)), { recursive: true, force: true });
+  // The sandbox: everything but the login goes.
+  mkdirSync(join(home, ".claude"), { recursive: true });
+  for (const name of readdirSync(home)) if (name !== ".claude") rmSync(join(home, name), { recursive: true, force: true });
+  for (const name of readdirSync(join(home, ".claude"))) if (!SANDBOX_KEEP.includes(name)) rmSync(join(home, ".claude", name), { recursive: true, force: true });
+  const cj = join(home, ".claude", ".claude.json");
+  if (existsSync(cj)) {
+    try {
+      writeFileSync(cj, JSON.stringify(resetClaudeJson(JSON.parse(readFileSync(cj, "utf8")) as Record<string, unknown>), null, 2));
+    } catch {
+      rmSync(cj, { force: true });
+    }
+  }
 }
 
 function sample() {
@@ -159,7 +174,7 @@ async function start(w: Where): Promise<number> {
   const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", ...args], { cwd: here, detached: true, windowsHide: true, stdio: ["ignore", fd, fd], env });
   closeSync(fd);
   child.unref();
-  writeFileSync(p.state, JSON.stringify({ hosted: w.hosted, port: w.port, pid: child.pid } satisfies State));
+  writeFileSync(p.state, JSON.stringify({ hosted: w.hosted, wired: values.wired || !!values.step, port: w.port, pid: child.pid } satisfies State));
   const page = urls(w).page;
   for (let i = 0; i < 80 && !(await answers(page)); i++) await sleep(250);
   if (!(await answers(page))) throw new Error(`the server doesn't answer at ${page}: see ${log}`);
@@ -207,15 +222,36 @@ async function skip(w: Where, step: number, token?: string) {
   if (events.length) say(`stood in for ${step - 1} session${step > 2 ? "s" : ""}: this one is session ${step}`);
 }
 
+/** Wired: Claude Code with only this map's hooks and MCP server, none of the person's own. */
 function claude() {
   const args = claudeArgs(p, { ...(values.model ? { model: values.model } : {}), extra });
-  if (!values.claude) {
+  if (!values.shell) {
     say(`start Claude Code with:\n  cd "${p.repo}"\n  claude ${args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ")}`);
     return;
   }
   say(`Claude Code in ${p.repo}, wired to this map only`);
   const r = spawnSync("claude", args, { cwd: p.repo, stdio: "inherit", shell: process.platform === "win32" });
   if (r.error) say(`couldn't start claude: ${r.error.message}`);
+}
+
+/** The new person's shell: their own home and Claude Code config, in the sample. */
+function personShell(first: boolean) {
+  const lines = first
+    ? [
+        "this shell is a new person's machine: its ~ is a sandbox, nothing of yours is touched.",
+        "connect Claude Code as the page says: copy the MCP line and the Hooks line, run them here, then run claude.",
+        "(the first time, claude asks you to /login in the sandbox; a reset keeps it.)",
+      ]
+    : ["the same person's machine and map: run claude for the next session."];
+  for (const l of lines) say(l);
+  if (!values.shell) {
+    say(`open it with: HOME, USERPROFILE = ${home}; CLAUDE_CONFIG_DIR = ${join(home, ".claude")}; in ${p.repo}`);
+    return;
+  }
+  const shell = process.platform === "win32" ? "powershell.exe" : process.env.SHELL || "bash";
+  const r = spawnSync(shell, process.platform === "win32" ? ["-NoLogo"] : [], { cwd: p.repo, stdio: "inherit", env: sandbox });
+  if (r.error) say(`couldn't open a shell: ${r.error.message}`);
+  say("left the new person's shell. npm run fresh -- --next opens it again; npm run fresh starts over.");
 }
 
 if (values.stop) {
@@ -227,31 +263,27 @@ if (values.stop) {
   const w = { base, port: s.port, hosted: s.hosted };
   if (!alive(s.pid) || !(await answers(urls(w).page))) await start(w);
   else say(`same map on ${urls(w).page}`);
-  claude();
+  if (s.wired) claude();
+  else personShell(false);
 } else {
   const hosted = values.hosted;
   const step = Number(values.step ?? 1);
   if (!Number.isInteger(step) || step < 1 || step > 3) throw new Error("--step is 1, 2 or 3: the first moments' sessions.");
+  const wired = values.wired || step > 1;
   const w: Where = { base, port: Number(values.port ?? (hosted ? 5790 : 5690)), hosted };
   await stop();
   wipe();
   sample();
   await start(w);
   open(urls(w).page);
-  const token = hosted ? await guestToken() : undefined;
-  const { settings, mcp } = claudeConfig(w, join(here, "packs", "claude-code", "hook.ts"), token);
-  mkdirSync(dirname(p.settings), { recursive: true });
-  writeFileSync(p.settings, JSON.stringify(settings, null, 2));
-  writeFileSync(p.mcp, JSON.stringify(mcp, null, 2));
-  await skip(w, step, token);
-  // The connect card shows only until the first run: hold Claude Code back until the person has looked.
-  if (step === 1 && values.claude && !values.now && process.stdin.isTTY) await pause();
-  claude();
-}
-
-async function pause() {
-  const { createInterface } = await import("node:readline/promises");
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  await rl.question(`fresh: the map shows what a new person sees first (the Connect card goes once a run lands).\nfresh: press Enter to start Claude Code, as if they had connected it… `);
-  rl.close();
+  if (!wired) personShell(true);
+  else {
+    const token = hosted ? await guestToken() : undefined;
+    const { settings, mcp } = claudeConfig(w, join(here, "packs", "claude-code", "hook.ts"), token);
+    mkdirSync(dirname(p.settings), { recursive: true });
+    writeFileSync(p.settings, JSON.stringify(settings, null, 2));
+    writeFileSync(p.mcp, JSON.stringify(mcp, null, 2));
+    await skip(w, step, token);
+    claude();
+  }
 }

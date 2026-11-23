@@ -88,23 +88,23 @@ hooks.
 ### As a new person, again and again
 
 ```
-npm run fresh                 # wipe, an empty map, open it; Enter starts Claude Code in a sample repo
-npm run fresh -- --next       # the next session on the same map
-npm run fresh -- --step 3     # wipe, sessions 1 and 2 stood in for: this one is the third
-npm run fresh -- --hosted     # as a hosted guest (ARCHIPELAGO_HOSTED: the hosted repo's folder)
+npm run fresh -- --hosted     # wipe, an empty hosted guest map, and a new person's shell (ARCHIPELAGO_HOSTED: the hosted repo's folder)
+npm run fresh                 # the same on a local map (its Hooks line is a settings file to merge by hand)
+npm run fresh -- --next       # that shell again, on the same map: the next session
+npm run fresh -- --wired      # skip connecting: Claude Code starts wired to the map
+npm run fresh -- --step 3     # wired, sessions 1 and 2 stood in for: this one is the third
 npm run fresh -- --stop
 ```
 
-Everything is in `<tmp>/archipelago-fresh`, on port 5690 (hosted: 5790),
-with hot reload, so an edit shows at the next session. Claude Code runs with
-only that map's hooks and MCP server, none of your own, so it meets the map
-as a stranger's would; your `~/.claude/CLAUDE.md` may still load. A wipe
-also removes Claude Code's own folder for the sample (its transcripts and
-memory). `--repo <dir>` copies a project of yours as the sample, `--model`
-picks the model, `--no-browser` and `--no-claude` leave those to you, and
-anything after `--` goes to `claude`. The first session waits for Enter, since the
-Connect card shows only until a run lands (`--now` doesn't wait). A port
-already in use is refused
+The new person's shell is a sandbox in `<tmp>/archipelago-fresh-home`: its
+`~` and Claude Code's config dir, so the Connect card's lines (MCP at user
+scope, hooks into `~/.claude/settings.json`, the hook script) run there as
+a stranger runs them, and nothing of yours is touched. Claude Code asks for
+`/login` there once; a reset keeps the login and drops the rest. The map is
+in `<tmp>/archipelago-fresh`, on port 5790 hosted or 5690 local, with hot
+reload, so an edit shows at the next session. `--repo <dir>` copies a
+project of yours as the sample, `--model` and anything after `--` go to
+`claude` when the script starts it, and a port already in use is refused
 ([scripts/fresh.ts](scripts/fresh.ts)).
 
 ## Licence
