@@ -14,6 +14,8 @@
  *   --port n         the page's port (default 5690; hosted: the gateway's, default 5790, its maps from 5780)
  *   --no-browser     don't open the page
  *   --no-claude      don't start Claude Code (print how to)
+ *   --now            start Claude Code at once; by default the first session waits
+ *                    for Enter, so the Connect card can be seen before a run lands
  *   --dir dir        the fresh folder (default <tmp>/archipelago-fresh)
  *   -- …             anything after `--` goes to claude
  *
@@ -52,6 +54,7 @@ const { values } = parseArgs({
     port: { type: "string" },
     browser: { type: "boolean", default: true },
     claude: { type: "boolean", default: true },
+    now: { type: "boolean", default: false },
     dir: { type: "string" },
   },
 });
@@ -241,5 +244,14 @@ if (values.stop) {
   writeFileSync(p.settings, JSON.stringify(settings, null, 2));
   writeFileSync(p.mcp, JSON.stringify(mcp, null, 2));
   await skip(w, step, token);
+  // The connect card shows only until the first run: hold Claude Code back until the person has looked.
+  if (step === 1 && values.claude && !values.now && process.stdin.isTTY) await pause();
   claude();
+}
+
+async function pause() {
+  const { createInterface } = await import("node:readline/promises");
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  await rl.question(`fresh: the map shows what a new person sees first (the Connect card goes once a run lands).\nfresh: press Enter to start Claude Code, as if they had connected it… `);
+  rl.close();
 }

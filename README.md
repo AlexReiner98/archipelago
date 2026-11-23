@@ -88,7 +88,7 @@ hooks.
 ### As a new person, again and again
 
 ```
-npm run fresh                 # wipe, an empty map, open it, Claude Code in a sample repo
+npm run fresh                 # wipe, an empty map, open it; Enter starts Claude Code in a sample repo
 npm run fresh -- --next       # the next session on the same map
 npm run fresh -- --step 3     # wipe, sessions 1 and 2 stood in for: this one is the third
 npm run fresh -- --hosted     # as a hosted guest (ARCHIPELAGO_HOSTED: the hosted repo's folder)
@@ -102,7 +102,9 @@ as a stranger's would; your `~/.claude/CLAUDE.md` may still load. A wipe
 also removes Claude Code's own folder for the sample (its transcripts and
 memory). `--repo <dir>` copies a project of yours as the sample, `--model`
 picks the model, `--no-browser` and `--no-claude` leave those to you, and
-anything after `--` goes to `claude`. A port already in use is refused
+anything after `--` goes to `claude`. The first session waits for Enter, since the
+Connect card shows only until a run lands (`--now` doesn't wait). A port
+already in use is refused
 ([scripts/fresh.ts](scripts/fresh.ts)).
 
 ## Licence
