@@ -88,7 +88,7 @@ hooks.
 ### As a new person, again and again
 
 ```
-npm run fresh -- --hosted     # wipe, an empty hosted guest map, and a new person's shell (ARCHIPELAGO_HOSTED: the hosted repo's folder)
+npm run fresh -- --hosted     # wipe, the landing (opened first), an empty hosted app, and a new person's shell (ARCHIPELAGO_HOSTED: the hosted repo's folder)
 npm run fresh                 # the same on a local map (its Hooks line is a settings file to merge by hand)
 npm run fresh -- --next       # that shell again, on the same map: the next session
 npm run fresh -- --wired      # skip connecting: Claude Code starts wired to the map

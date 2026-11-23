@@ -3,7 +3,7 @@
  * a sample repository, and a machine of their own to connect Claude Code on.
  *
  *   npm run fresh                  wipe, an empty map, open it, and a new person's shell in the sample
- *   npm run fresh -- --hosted      the same as a hosted guest: the stranger's path (make a token, one-line hooks)
+ *   npm run fresh -- --hosted      the stranger's path: the landing first (built for this app, one port above it), then a guest map
  *   npm run fresh -- --next        that shell again, on the same map: the next session
  *   npm run fresh -- --wired       skip connecting: Claude Code starts already wired to the map
  *   npm run fresh -- --step 3      wired, sessions 1 and 2 stood in for: this one is the third
@@ -69,6 +69,8 @@ interface State {
   wired?: boolean;
   port: number;
   pid?: number;
+  /** Hosted: the landing's server, one port above the gateway. */
+  sitePid?: number;
 }
 const readState = (): State | undefined => {
   try {
@@ -101,13 +103,14 @@ const answers = async (url: string) => {
 async function stop() {
   const s = readState();
   if (!s?.pid) return;
-  if (alive(s.pid)) {
+  for (const pid of [s.pid, s.sitePid]) {
+    if (!alive(pid)) continue;
     // A hosted gateway has map processes under it: take the whole tree on Windows.
-    if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(s.pid), "/t", "/f"], { stdio: "ignore" });
-    else process.kill(-s.pid);
+    if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(pid), "/t", "/f"], { stdio: "ignore" });
+    else process.kill(-pid!);
   }
   for (let i = 0; i < 40 && (await answers(urls({ base, port: s.port, hosted: s.hosted }).page)); i++) await sleep(250);
-  writeFileSync(p.state, JSON.stringify({ ...s, pid: undefined }));
+  writeFileSync(p.state, JSON.stringify({ ...s, pid: undefined, sitePid: undefined }));
 }
 
 /** Everything of the last fresh run goes: its data, its sample, and Claude Code's folder for the sample. */
@@ -167,7 +170,7 @@ async function start(w: Where): Promise<number> {
     args = [join(here, "app", "server.ts"), "--data", p.data, "--port", String(w.port), "--no-write"];
   }
   // Something else on the port (another session's server) would answer for this one: refuse, don't guess.
-  const taken = await Promise.all((w.hosted ? [w.port, w.port - 10] : [w.port, w.port + 1, w.port + 2]).map(async (n) => ((await answers(`http://127.0.0.1:${n}/`)) ? n : 0)));
+  const taken = await Promise.all((w.hosted ? [w.port, w.port + 1, w.port - 10] : [w.port, w.port + 1, w.port + 2]).map(async (n) => ((await answers(`http://127.0.0.1:${n}/`)) ? n : 0)));
   if (taken.some(Boolean)) throw new Error(`port ${taken.filter(Boolean).join(", ")} is in use by something else: pass --port.`);
   const { openSync, closeSync } = await import("node:fs");
   const fd = openSync(log, "a");
@@ -179,8 +182,25 @@ async function start(w: Where): Promise<number> {
   for (let i = 0; i < 80 && !(await answers(page)); i++) await sleep(250);
   if (!(await answers(page))) throw new Error(`the server doesn't answer at ${page}: see ${log}`);
   say(`map on ${page} (log ${log})`);
+  if (w.hosted) await landing(w, child.pid!);
   return child.pid!;
 }
+
+/** Hosted: the landing, built for this app's address and served one port above it, as archipelago.tools is. */
+async function landing(w: Where, pid: number) {
+  const hostedRepo = resolve(values["hosted-repo"] ?? process.env.ARCHIPELAGO_HOSTED ?? "");
+  const out = join(base, "site");
+  execFileSync(process.execPath, [join(hostedRepo, "site", "build.mjs"), "--out", out, "--app", `http://127.0.0.1:${w.port}`], { cwd: hostedRepo, stdio: "ignore" });
+  const { openSync, closeSync } = await import("node:fs");
+  const fd = openSync(join(base, "site.log"), "a");
+  const site = spawn(process.execPath, [join(hostedRepo, "site", "serve.mjs"), "--dir", out, "--port", String(w.port + 1)], { cwd: hostedRepo, detached: true, windowsHide: true, stdio: ["ignore", fd, fd] });
+  closeSync(fd);
+  site.unref();
+  writeFileSync(p.state, JSON.stringify({ ...readState(), sitePid: site.pid, pid } satisfies Partial<State>));
+  for (let i = 0; i < 40 && !(await answers(landingUrl(w))); i++) await sleep(250);
+  say(`landing on ${landingUrl(w)}`);
+}
+const landingUrl = (w: Where) => `http://127.0.0.1:${w.port + 1}/`;
 
 function open(url: string) {
   if (!values.browser) return;
@@ -275,7 +295,8 @@ if (values.stop) {
   wipe();
   sample();
   await start(w);
-  open(urls(w).page);
+  // A stranger starts at the landing; on a local map, at the app.
+  open(hosted ? landingUrl(w) : urls(w).page);
   if (!wired) personShell(true);
   else {
     const token = hosted ? await guestToken() : undefined;
