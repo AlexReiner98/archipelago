@@ -7,7 +7,7 @@
  */
 import type { Fact } from "../../spec/changeset.ts";
 import type { Id, Json } from "../../spec/common.ts";
-import { CORRECT_SEED, SOURCE_SEED, STARTER, VOICE_SEED } from "./model.ts";
+import { CHECK_SEED, CORRECT_SEED, SOURCE_SEED, STARTER, VOICE_SEED } from "./model.ts";
 
 let n = 0;
 /** An id like the graph's own: time, a counter, a little randomness. */
@@ -32,7 +32,7 @@ export function seedFacts(): { facts: Fact[]; profile: Id } {
     ["+", profile, "starter", STARTER],
     ["+", profile, "note", PROFILE_NOTE],
   ];
-  for (const v of VOICE_SEED) {
+  for (const v of [...VOICE_SEED, CHECK_SEED]) {
     const id = newId("n_");
     facts.push(["+", id, "type", "node"], ["+", id, "title", v.title], ["+", id, "kind", "instruction"], ["+", id, "at", v.at as Json], ["+", id, "words", v.words], ["+", id, "voice", v.voice]);
     facts.push(...link("in_profile", id, profile));

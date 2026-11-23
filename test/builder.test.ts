@@ -110,6 +110,10 @@ test("a new map's first run seeds the builder; three sessions hear the tour; a p
   assert.equal(starter?.fields.fallback, true);
   assert.ok(s1.said.some((t) => t.includes("first session")), "step 1 at the first session");
   assert.ok(!s1.said.some((t) => t.includes("Second session")));
+  const asked = await s1.r.reach({ run: "r1", places: ["reply_end"], time: T, input: "It is a shop." });
+  assert.equal(asked.refused?.code, "ask", "a reply that leaves the step out is asked for it");
+  assert.match(asked.refused!.text, /what the map does for you/);
+  assert.equal((await s1.r.reach({ run: "r1", places: ["reply_end"], time: T, input: "Still a shop." })).refused, undefined, "once");
   await s1.r.end("r1", T);
 
   assert.ok((await session("r2")).said.some((t) => t.includes("Second session")), "step 2");

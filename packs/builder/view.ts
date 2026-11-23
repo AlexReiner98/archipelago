@@ -109,7 +109,7 @@ const standingOf = (n: NodeRow) => {
   if (d?.state) return d.state === "promote" ? "kept by its record" : `retired${d.why ? `: ${d.why}` : ""}`;
   const s = n.standing as { state?: string; why?: string } | undefined;
   if (s?.state && s.state !== "trial") return `${s.state}${s.why ? `: ${s.why}` : ""}`;
-  return n.status === "trial" ? "on trial" : n.status;
+  return n.status === "trial" ? `on trial${s?.why ? `: ${s.why}` : ""}` : n.status;
 };
 
 const Steps = ({ state }: SectionProps) => {
@@ -156,8 +156,9 @@ const Feed = ({ state, open }: SectionProps) => html`<div class="pb-sec">
         <span class="m">${markOf(n)}</span>
         <span class="x pb-go" onClick=${() => open.node(n.id)} title=${n.title}>${n.title}</span>
         <span class=${`pb-chip ${n.origin}`}>${n.origin}</span>
-        <span class="d" title=${standingOf(n)}>${standingOf(n).slice(0, 48)}</span>
-      </div>`,
+        <span class="at" title=${n.at.join(", ")}>${n.at.join(", ")}</span>
+      </div>
+      <div class="pb-ev"><div><span class="k">standing</span>${standingOf(n)}</div>${n.prevents && html`<div><span class="k">${n.origin === "correction" ? "the person said" : "prevents"}</span>${n.prevents}</div>`}</div>`,
     )}
   </div>`;
 

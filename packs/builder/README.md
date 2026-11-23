@@ -33,7 +33,8 @@ At the first run's `begin` on a map with no profile (a fact source, so it
 lands before that run's first prompt), one change set makes:
 
 - the profile **Profile builder**: `on`, `fallback`, `starter: builder`;
-- a node item per voice, in it (`in_profile`), the code-made nodes' wording;
+- a node item per voice, in it (`in_profile`), the code-made nodes' wording
+  (`tour-check`'s at `reply_end`, the rest at `prompt`);
 - the node "When the person corrects you", in it, said at every prompt;
 - a `source` item per starting source, `about` it (below).
 
@@ -55,6 +56,7 @@ and hears none. The words are drafts, for the owner to reword.
 | `tour-1`, `tour-2`, `tour-3` | One step per session, in order (`tourStep`): what the map does, what a profile is, an offer to make one. Over once the person has a profile |
 | `research` | Their profile has no researched node: how to look, from the starting sources (`{sources}`), and `builder.adopt` |
 | `bench` | It has a researched node and trials, and no bench yet: how to run one |
+| `tour-check` | At `reply_end`, once per run: a tour step was said and the reply names no profile. It refuses with the code `ask` (as grow asks, so the verdict counts no miss), naming the step, and the agent adds it before it finishes. Without it, the agent often answered the person and set the step aside |
 
 ## Actions
 
@@ -108,7 +110,7 @@ can add a section. Its own five:
 |---|---|
 | First moments | Seven steps, ✓ or ○: connected, told what the map does, told what a profile is, a profile of your own, a proven skill or hook, improved from a run, benchmarked |
 | Your profiles | Each of the person's profiles and versions, each node with its mark (○ trial, ● kept, ⊘ retired), where it came from, its places, and for a researched one what it prevents, its sources and evidence, linked |
-| Improving | Every trial and every node decided by its record, newest first: from a miss, a refusal, a correction or research, and its standing |
+| Improving | Every trial and every node decided by its record, newest first: from a miss, a refusal, a correction or research, its places, and under it its standing (the keep pack's: held, failed, quiet, and how far from kept or retired) and what the person said or what it prevents |
 | Benchmarks | Each bench: its task and check, A and B side by side, the better value marked, each run a click into the Sensory interface |
 | Where research starts | The sources, by domain |
 

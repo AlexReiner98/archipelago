@@ -14,6 +14,7 @@
  *   Each speaks at a session's first prompt, beside the person's words (at
  *   session_start the agent set them aside): the tour one step per
  *   top-level session; then research, then a benchmark, once each is due.
+ *   `tour-check` asks once at reply_end for a step the reply left out.
  * - Actions: builder.make, builder.adopt, builder.correct, builder.state,
  *   and the bench's (bench.ts).
  *
@@ -32,7 +33,7 @@ import type { ProfileRead } from "../../spec/profile.ts";
 import type { TypesDefine } from "../../spec/types.ts";
 import type { Context, Pack } from "../../runtime/core.ts";
 import { BENCH, benches, SOURCE } from "./bench.ts";
-import { adoptProblems, knownPlace, sourceLines, tourStep, VOICES, type AdoptInput, type Voice } from "./model.ts";
+import { VOICE_SEED, adoptProblems, knownPlace, sourceLines, tellsStep, tourStep, VOICES, type AdoptInput, type Voice } from "./model.ts";
 import { link, newId, seedFacts } from "./seed.ts";
 import { state } from "./state.ts";
 import { Store, str } from "./store.ts";
@@ -254,20 +255,37 @@ const builder: Pack<BuilderConfig> = {
         if (had && had.source === item?.id) continue;
         if (had) (void had.dispose(), spoken.delete(voice));
         if (!item) continue;
-        const dispose = node.node({
-          name: voice.slice("builder/".length),
-          kind: "instruction",
-          title: str(item.fields.title) || voice,
-          at: ["prompt"],
-          source: item.id,
-          async speak(moment, run) {
-            if (!moment.places.includes("prompt")) return null;
-            const vars = await due(voice, run);
-            if (!vars) return null;
-            const words = await wordsOf(voice);
-            return words ? { say: fill(words, vars) } : null;
-          },
-        });
+        const dispose = voice === VOICES.check
+          ? node.node({
+              name: voice.slice("builder/".length),
+              kind: "rule",
+              title: str(item.fields.title) || voice,
+              at: ["reply_end"],
+              source: item.id,
+              async speak(moment, run) {
+                if (run.parent || run.facts?.parent || tellsStep(moment.input)) return null;
+                const events = await store.events(moment.run);
+                if (events.some((e) => e.kind === "refuse" && e.node === "builder/tour-check")) return null;
+                const said = events.find((e) => e.kind === "say" && /^builder\/tour-\d$/.test(e.node ?? ""));
+                const step = said && VOICE_SEED.find((v) => v.voice === said.node);
+                const words = step ? await wordsOf(voice) : "";
+                return words ? { refuse: fill(words, { step: step!.title.replace(/^First moments \d: /, "") }), code: "ask" } : null;
+              },
+            })
+          : node.node({
+              name: voice.slice("builder/".length),
+              kind: "instruction",
+              title: str(item.fields.title) || voice,
+              at: ["prompt"],
+              source: item.id,
+              async speak(moment, run) {
+                if (!moment.places.includes("prompt")) return null;
+                const vars = await due(voice, run);
+                if (!vars) return null;
+                const words = await wordsOf(voice);
+                return words ? { say: fill(words, vars) } : null;
+              },
+            });
         spoken.set(voice, { source: item.id, dispose });
       }
     };

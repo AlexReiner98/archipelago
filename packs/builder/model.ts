@@ -16,6 +16,7 @@ export const VOICES = {
   tour3: "builder/tour-3",
   research: "builder/research",
   bench: "builder/bench",
+  check: "builder/tour-check",
 } as const;
 
 export type Voice = (typeof VOICES)[keyof typeof VOICES];
@@ -95,6 +96,22 @@ export const VOICE_SEED: VoiceSeed[] = [
 ];
 
 /** The correction node: a plain node item in the builder profile, said at a prompt. */
+/**
+ * The tour's check, at reply_end: a step said in this run that the reply
+ * leaves out is asked for once (a refusal coded `ask`, as grow asks), since
+ * an agent often answers the person and sets the step aside. `{step}` is
+ * the step's title. A reply that names a profile counts as telling it.
+ */
+export const CHECK_SEED: VoiceSeed = {
+  voice: VOICES.check,
+  title: "First moments: the step is told",
+  at: ["reply_end"],
+  words: "Before you finish: at this session's first prompt the map asked you to tell the person \"{step}\", and your reply doesn't yet. Add it now, in a few plain sentences (they are being shown around a new map and expect it), then finish.",
+};
+
+/** Whether a reply tells the step: it names the profile. */
+export const tellsStep = (reply: unknown) => typeof reply === "string" && /profile/i.test(reply);
+
 export const CORRECT_SEED = {
   title: "When the person corrects you",
   kind: "reflex",
