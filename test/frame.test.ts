@@ -23,3 +23,13 @@ test("the folded list comes from the page key, else the config's default", () =>
   assert.deepEqual(foldedOf([], ["harness/run"]), [], "opened everything: stays open");
   assert.deepEqual(foldedOf(["a/x", 3]), ["a/x"]);
 });
+
+test("the center waits for a view at first, then stands the first fill in; a view named shows at once", async () => {
+  const { centerOf } = await import("../packs/frame/center.ts");
+  const fills = ["harness/view", "field/field"];
+  const id = (f: string) => f;
+  assert.equal(centerOf(fills, id, undefined, true), undefined, "nothing picked yet: nothing flashes");
+  assert.equal(centerOf(fills, id, "field/field", true), "field/field");
+  assert.equal(centerOf(fills, id, "builder/view", true), undefined, "its pack not loaded yet: wait");
+  assert.equal(centerOf(fills, id, undefined, false), "harness/view", "waited: the first stands in");
+});

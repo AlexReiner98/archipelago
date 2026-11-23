@@ -18,6 +18,7 @@ import type { Region, SlotFill, SlotRead } from "../../spec/slot.ts";
 import { REGIONS, fillKey } from "../../spec/slot.ts";
 import type { Context, Pack } from "../../runtime/core.ts";
 import { sheet } from "../../spec/style.ts";
+import { centerOf, WAIT_MS } from "./center.ts";
 import { FOLDED, foldedOf, foldRegion, isRail } from "./fold.ts";
 
 // htm ships CommonJS types; in the page its module export is the function itself.
@@ -69,7 +70,7 @@ const frame: Pack = {
   id: "frame",
   about: "The page's layout: a top, a bottom, two sides, a center, and a layer over them.",
   inject: ["slot.fill", "slot.read", "here.read", "here.set", "here.declare"],
-  apply(ctx: Context, config: { folded?: string[] } = {}) {
+  apply(ctx: Context, config: { folded?: string[]; wait_ms?: number } = {}) {
     const read = ctx.get<SlotRead>("slot.read");
     const here = ctx.get<HereRead>("here.read");
     const set = ctx.get<HereSet>("here.set");
@@ -114,8 +115,14 @@ const frame: Pack = {
       useRegions(read);
       const [view, setView] = useState(here.get<string>(KEYS.view));
       useEffect(() => here.watch(KEYS.view, (c) => setView(c.value as string | undefined)) as () => void, []);
+      // At first, wait for a view to be picked (or its pack to load) rather than stand the first fill in.
+      const [waiting, setWaiting] = useState(true);
+      useEffect(() => {
+        const t = setTimeout(() => setWaiting(false), config.wait_ms ?? WAIT_MS);
+        return () => clearTimeout(t);
+      }, []);
       const center = read.fills("center");
-      const shown = center.find((f) => fillKey(f) === view) ?? center[0];
+      const shown = centerOf(center, fillKey, view, waiting);
       const key = shown && fillKey(shown);
       useEffect(() => {
         // Read the fills again: a pack reloading takes its fill away and puts it back, and a render made
