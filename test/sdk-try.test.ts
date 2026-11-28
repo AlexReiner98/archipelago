@@ -8,7 +8,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { currentFile, mapDir } from "../plugins/claude-code/registry.ts";
 import { newFolder } from "../sdk/folder.ts";
-import { act, core, down, home, privateLive, run, served, titles, tmp, up } from "./sdk-run.ts";
+import { act, core, down, home, portsFrom, privateLive, run, served, titles, tmp, up } from "./sdk-run.ts";
+
+portsFrom(5900);
 
 const plants = newFolder(join(tmp, "pot-plants"), core).dir;
 const other = newFolder(join(tmp, "other"), core).dir;

@@ -2,15 +2,22 @@
  * Runs the map command (scripts/archipelago.ts) as a person does, in a home
  * of its own, for the SDK's command tests (sdk-*.test.ts). They are separate
  * files because Node 22 holds each file, not each test, to the test timeout.
+ *
+ * Files run at once, each with a home of its own, so one file's port holds
+ * don't keep another's servers off a port. Each file takes ports of its own
+ * (`portsFrom`), and acts on a server only once that server has itself said
+ * where it listens: an answer on a port could be another map's.
  */
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { alive, entryOf, type Served } from "../plugins/claude-code/registry.ts";
+import { holdPort, PORTS_FROM } from "../scripts/maps.ts";
 
 export const core = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** A folder of this test file's own, with its home in it; gone when its tests end. */
@@ -18,6 +25,11 @@ export const tmp = mkdtempSync(join(tmpdir(), "archipelago-sdk-run-"));
 export const home = join(tmp, "home");
 const maps: string[] = [];
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Keeps this home's servers on ports from `first` up, by holding the ones below it. */
+export function portsFrom(first: number): void {
+  for (let p = PORTS_FROM; p < first; p += 10) holdPort(p, process.pid, home);
+}
 
 /** Stops a map's server: the process the registry names, whoever started it. */
 export async function down(map: string): Promise<void> {
@@ -28,7 +40,8 @@ export async function down(map: string): Promise<void> {
 }
 after(async () => {
   for (const map of maps) await down(map);
-  rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  // Windows lets a file go a moment after its process ends. rmSync does not try again there; this does, and still fails if a process holds on.
+  await rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 /** A script in a process of its own; nothing of this test run, or this computer's settings, reaches it. */
@@ -52,20 +65,18 @@ export const run = (...args: string[]) => start([command, ...args]).done;
 async function answers(map: string, args: string[], env?: NodeJS.ProcessEnv): Promise<number> {
   maps.push(map);
   const { child, out } = start(args, env);
-  for (let i = 0; i < 150 && child.exitCode === null; i++) {
-    const port = entryOf(map, home)?.port;
-    if (port) {
-      try {
-        if ((await fetch(`http://127.0.0.1:${port}/app/`, { signal: AbortSignal.timeout(1000) })).ok) return port;
-      } catch {}
-    }
+  // The server's own line, said once its page listens; its adapter and bridge have tried by then.
+  for (let i = 0; i < 150 && child.exitCode === null && !out().includes("EADDRINUSE"); i++) {
+    const at = out().match(/: map on http:\/\/127\.0\.0\.1:(\d+)\/app\//);
+    if (at) return Number(at[1]);
     await wait(100);
   }
+  await down(map);
   child.kill();
   return assert.fail(`map ${map} didn't come up: ${out()}`);
 }
 
-/** Starts a map's server with the map command, and gives its port once its page answers. */
+/** Starts a map's server with the map command, and gives its port once it says it listens there. */
 export const up = (map: string, args: string[], env?: NodeJS.ProcessEnv): Promise<number> => answers(map, [command, ...args], env);
 
 /** What the registry says of a map's server. */

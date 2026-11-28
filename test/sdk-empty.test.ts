@@ -6,7 +6,9 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { mapDir } from "../plugins/claude-code/registry.ts";
-import { down, home, privateLive, run, titles, up } from "./sdk-run.ts";
+import { down, home, portsFrom, privateLive, run, titles, up } from "./sdk-run.ts";
+
+portsFrom(5800);
 
 test("--empty starts a new map with nothing of live's; without it, a new map is a copy; a map with data is refused", async () => {
   await privateLive();
