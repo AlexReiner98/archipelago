@@ -2,8 +2,10 @@
  * Maps by name, from one command line (issue #24): a checkout's code serves
  * a map, on any free port, and nothing clashes. `npm run map -- <verb>`.
  *
- *   serve [--map name] [--from map|dir] [--port n] [--no-write] [--no-watch]
- *        this checkout's code serving the map, in this terminal
+ *   serve [--map name] [--from map|dir | --empty] [--port n] [--no-write] [--no-watch]
+ *        this checkout's code serving the map, in this terminal. --empty
+ *        starts a new map with nothing on it, instead of a copy of live: it
+ *        is refused for live, with --from, and for a map that has data
  *   up    [--map name] [same options]   the same, detached: it outlives the terminal or preview that started it
  *   down  <map>                         stops the map's server
  *   ls                                  every server: map, port, commit, checkout, the folders that report to it;
@@ -26,6 +28,11 @@
  *        runtime/folders.ts): add reads the folder first and refuses one
  *        that won't load. --plugins and ARCHIPELAGO_PLUGINS still win for a
  *        start that gives them. Takes effect at the next start.
+ *   plugins new|check|test|try <dir>    (sdk/README.md)
+ *        new: a plugin of your own from the template, named after its folder.
+ *        check: its imports, then its types. test: its tests. try: an empty
+ *        map of its own (try-<name>) that loads only that folder and writes
+ *        no skill or settings file, on free ports (or --port), in this terminal
  *   go    [--folder dir] [--no-connect] [--no-open]
  *        jump in: map live set up and running (live:setup, live:start, each
  *        only when needed), the folder you are in connected to it, its page
@@ -45,12 +52,14 @@
  * one line when those are taken.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, mkdirSync, openSync, rmSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { httpEnd, syncMaps, type Report } from "../plugins/sync/run.ts";
 import { forget, FROM_WORDS, readFolder, remember, remembered } from "../runtime/folders.ts";
+import { checkFolder } from "../sdk/check.ts";
+import { EXTENDS, newFolder, notEmpty, testsOf, tryData, writeLocal } from "../sdk/folder.ts";
 import { addRemote, currentOf, defaultMap, hasMap, homeOf, MAP_NAME, mapDir, remotes, removeRemote, reporting, servedOf, serverFile, servers, useMap, alive, type Served } from "./maps.ts";
 
 const here = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -61,6 +70,7 @@ const { values, positionals } = parseArgs({
   options: {
     map: { type: "string" },
     from: { type: "string" },
+    empty: { type: "boolean", default: false },
     port: { type: "string" },
     watch: { type: "boolean", default: true },
     write: { type: "boolean", default: true },
@@ -81,6 +91,14 @@ function target(): { map: string; from?: string } {
   if (!MAP_NAME.test(map)) {
     console.log(`refused: "${map}" is not a map name (letters, digits, ".", "_" and "-")`);
     process.exit(1);
+  }
+  if (values.empty) {
+    const why = notEmpty(map, mapDir(map, home), values.from);
+    if (why) {
+      console.log(`refused: ${why}`);
+      process.exit(1);
+    }
+    return { map };
   }
   const from = values.from ?? (!hasMap(mapDir(map, home)) && map !== "live" && hasMap(mapDir("live", home)) ? "live" : undefined);
   return { map, ...(from ? { from } : {}) };
@@ -140,6 +158,52 @@ async function connectHere(bridge: number, folder: string): Promise<string> {
   }
 }
 
+/** Runs a server in this terminal until it stops, or Ctrl+C does. */
+function inTerminal(args: string[], env = process.env): void {
+  const child = spawn(process.execPath, args, { cwd: here, stdio: "inherit", env });
+  const pass = (sig: NodeJS.Signals) => child.kill(sig);
+  process.on("SIGINT", pass);
+  process.on("SIGTERM", pass);
+  child.on("exit", (code) => process.exit(code ?? 0));
+}
+
+/** `plugins new|check|test|try <dir>`: what the SDK does with a plugin folder (sdk/README.md). Throws when it is refused. */
+async function plugin(sub: string, dir: string): Promise<void> {
+  const node = (...args: string[]) => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", ...args], { cwd: dir, stdio: "inherit" }).status ?? 1;
+  if (sub === "new") {
+    const made = newFolder(dir, here);
+    console.log(`made plugin ${made.name} in ${made.dir}: ${made.files.join(", ")}\nnext: plugins try, then plugins check and plugins test, each with ${made.dir}`);
+  } else if (sub === "check") {
+    const problems = await checkFolder(dir, here);
+    for (const p of problems) console.log(p);
+    let said: { extends?: unknown } = {};
+    try {
+      said = JSON.parse(readFileSync(join(dir, "tsconfig.json"), "utf8")) as typeof said;
+    } catch {}
+    if (said?.extends !== EXTENDS) throw new Error(`the types aren't checked: ${join(dir, "tsconfig.json")} must say "extends": "${EXTENDS}", as one from plugins new does`);
+    writeLocal(dir, here);
+    const types = node(join(here, "node_modules", "typescript", "bin", "tsc"), "-p", dir, "--noEmit");
+    if (problems.length || types) process.exitCode = 1;
+    else console.log("its imports and types are fine");
+  } else if (sub === "test") {
+    readFolder(dir);
+    const tests = testsOf(dir);
+    if (!tests.length) throw new Error(`no tests: there is no *.test.ts in ${join(dir, "test")}`);
+    process.exitCode = node("--import", pathToFileURL(join(here, "sdk", "resolve.ts")).href, "--test", "--test-timeout=20000", ...tests);
+  } else {
+    const map = `try-${readFolder(dir).name}`;
+    if (!MAP_NAME.test(map)) throw new Error(`the folder's name is too long for a map's: ${map}`);
+    notServed(map);
+    const data = mapDir(map, home);
+    tryData(data, dir);
+    console.log(`map ${map}: its own, not a copy of any other. Its data stays in ${data}`);
+    // Nothing set in this shell sends it elsewhere or adds to it.
+    const { ARCHIPELAGO_PORT: _port, ARCHIPELAGO_PLUGINS: _plugins, ...env } = process.env;
+    const port = values.port ? ["--port", values.port] : [];
+    inTerminal(["--disable-warning=ExperimentalWarning", join(here, "app", "server.ts"), "--map", map, "--plugins", dir, "--no-write", "--no-watch", ...port], env);
+  }
+}
+
 /** What a running server says of its plugin folders, a line each (its registry entry). */
 function pluginLines(p: Served["plugins"]): string[] {
   if (!p) return [];
@@ -162,11 +226,7 @@ switch (verb) {
     const { map, from } = target();
     notServed(map);
     if (from) console.log(`map ${map}: starting as a copy of ${from}`);
-    const child = spawn(process.execPath, serverArgs(map, from), { cwd: here, stdio: "inherit" });
-    const pass = (sig: NodeJS.Signals) => child.kill(sig);
-    process.on("SIGINT", pass);
-    process.on("SIGTERM", pass);
-    child.on("exit", (code) => process.exit(code ?? 0));
+    inTerminal(serverArgs(map, from));
     break;
   }
   case "up": {
@@ -282,7 +342,9 @@ switch (verb) {
     const data = mapDir(map, home);
     const arg = positionals[2];
     try {
-      if (sub === "add" && arg) {
+      if (["new", "check", "test", "try"].includes(sub) && arg) {
+        await plugin(sub, resolve(process.env.INIT_CWD ?? process.cwd(), arg));
+      } else if (sub === "add" && arg) {
         const f = remember(data, resolve(process.env.INIT_CWD ?? process.cwd(), arg));
         console.log(`map ${map} loads plugin folder ${f.name} from ${f.dir} on every start${servedOf(map, home) ? `: restart it to load it now (npm run map -- down ${map})` : ""}`);
       } else if (sub === "rm" && arg) {
@@ -302,7 +364,7 @@ switch (verb) {
         if (process.env.ARCHIPELAGO_PLUGINS) console.log(`ARCHIPELAGO_PLUGINS is set here: a start from this shell loads those instead`);
         for (const line of pluginLines(servedOf(map, home)?.plugins)) console.log(`running: ${line}`);
       } else {
-        console.log("npm run map -- plugins [ls | add <dir> | rm <dir|name>] [--map name]");
+        console.log("npm run map -- plugins [ls | add <dir> | rm <dir|name>] [--map name] | plugins new|check|test|try <dir>");
         process.exitCode = 1;
       }
     } catch (e) {
@@ -380,6 +442,6 @@ switch (verb) {
     break;
   }
   default:
-    console.log("npm run map -- serve|up [--map name] [--from map|dir] [--port n] [--no-write] [--no-watch] | down <map> | ls | use [name] | remote [ls | add <name> <url> [--token-env VAR] | rm <name>] | plugins [ls | add <dir> | rm <dir|name>] [--map name] | sync <map|url> [--map name] [--dry] [--keep theirs] [--token t] | go [--folder dir] [--no-connect] [--no-open]");
+    console.log("npm run map -- serve|up [--map name] [--from map|dir | --empty] [--port n] [--no-write] [--no-watch] | down <map> | ls | use [name] | remote [ls | add <name> <url> [--token-env VAR] | rm <name>] | plugins [ls | add <dir> | rm <dir|name>] [--map name] | plugins new|check|test|try <dir> | sync <map|url> [--map name] [--dry] [--keep theirs] [--token t] | go [--folder dir] [--no-connect] [--no-open]");
     process.exitCode = 1;
 }

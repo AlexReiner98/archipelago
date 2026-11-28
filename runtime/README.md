@@ -110,6 +110,9 @@ names it and lists its entries, paths relative to it:
   map's data, such as skills or settings) is off on a server that doesn't
   write (`--no-write`, `npm run dev`). Each server entry whose config is an
   object, or absent, is given the map's data folder as `config.data`.
+- `npm run map -- plugins new <dir>` makes one with nothing to install,
+  and `plugins check`, `test` and `try` work on it
+  ([sdk](../sdk/README.md)).
 - A folder's page files are not watched: a change to one needs a reload.
 - No sandbox: a folder's plugins are trusted as this repository's are.
 

@@ -1,0 +1,5 @@
+{
+  "name": "my-plugin",
+  "server": [{ "id": "my-plugin", "plugin": "server.ts" }],
+  "page": [{ "id": "my-plugin", "plugin": "view.ts" }]
+}

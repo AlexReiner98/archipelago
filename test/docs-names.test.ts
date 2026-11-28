@@ -72,7 +72,7 @@ for (const g of ["customElements", "customElements.define", "window", "document"
 /** A source file's extension. Data files (`.log`, `.sqlite`, `.jsonl`) live in ignored folders, so a bare one is not checked. */
 const EXT = /\.(ts|js|json|md|html|css|sh)$/;
 /** Places a doc may name that the repo never holds: ignored or outside it (connect:here's files are kept out of git). */
-const IGNORED = /(^|\/)(\.data|node_modules|\.claude\/skills)(\/|$)|^\.\.\/|^(\.mcp\.json|\.claude\/settings\.local\.json)$/;
+const IGNORED = /(^|\/)(\.data|\.archipelago|node_modules|\.claude\/skills)(\/|$)|^\.\.\/|^(\.mcp\.json|\.claude\/settings\.local\.json)$/;
 
 interface Miss { line: number; name: string; kind: string }
 
@@ -84,8 +84,9 @@ function dotted(name: string): boolean {
   return at > 0 && dotted(name.slice(0, at)) && WORDS.has(name.slice(at + 1));
 }
 
-/** A path, from the repo root or the doc's folder; a bare file name may live anywhere. */
+/** A path, from the repo root or the doc's folder; a bare file name may live anywhere. One as a plugin folder imports it (`archipelago/spec/graph.ts`) is from the root. */
 function path(name: string, doc: string): boolean {
+  if (name.startsWith("archipelago/")) return FILE_SET.has(name.slice("archipelago/".length));
   const p = name.replace(/\/$/, "").replace(/^\.\//, "");
   if (!p) return true;
   const here = posix.join(dirname(doc), p);

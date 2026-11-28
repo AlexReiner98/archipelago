@@ -4,6 +4,24 @@ A plugin is one module whose default export is a `Plugin`
 ([runtime/core.ts](../runtime/core.ts)). The same source runs on Node and
 in the browser, with no build.
 
+## In a folder of your own
+
+The quickest start is the [plugin SDK](../sdk/README.md). It makes a small
+working plugin in a folder of its own, outside this repository, with only
+the files you change and nothing to install:
+
+```
+npm run map -- plugins new ../plants      # an action, a view and a test
+npm run map -- plugins try ../plants      # on an empty map of its own
+npm run map -- plugins check ../plants    # its imports and its types
+npm run map -- plugins test ../plants     # its tests
+```
+
+Its code imports the SDK and the spec by package name
+(`archipelago/sdk/page.ts`, `archipelago/spec/graph.ts`). What follows is how
+a plugin works, wherever it is kept, and how one in this repository is
+written.
+
 ## The smallest one
 
 ```ts
@@ -34,7 +52,8 @@ two to copy, off until turned on.
 A plugin that isn't the core's, such as an app built on the map, can live
 in a repository of its own: a plugin folder, loaded with `--plugins <dir>`
 ([runtime](../runtime/README.md), "Plugin folders"). It reaches this
-repository only through the spec, imported by package name.
+repository only through the spec and the [SDK](../sdk/README.md), imported
+by package name. `plugins check` holds one made with the SDK to that.
 
 ## What it may do
 
