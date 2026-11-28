@@ -114,6 +114,7 @@ worktree testing a plugin.
 ```
 npm run map -- serve                  # this checkout's code, a map named after its branch, any free port
 npm run map -- serve --map try --from live   # a named map, copied from another on its first start
+npm run map -- serve --map new --empty       # a new map with nothing on it, not a copy of live
 npm run map -- up --map live          # detached: outlives the terminal or preview that started it
 npm run map -- ls                     # every server: map, port, commit, checkout, the folders that report to it
 npm run map -- down try
@@ -121,6 +122,11 @@ npm run map -- go                     # jump in: live running, the folder you ar
 npm run map -- use live               # the switch: the map every session connected to `current` reports to
 npm run map -- remote add hosted https://maps.example.org --token-env MAP_TOKEN   # a map served elsewhere
 ```
+
+A new map starts as a copy of live, notes and all, unless `--empty` says
+otherwise (`serve` and `up`). `--empty` is refused for live, with `--from`,
+and for a map that has data. To try a plugin folder on an empty map of its
+own, use `npm run map -- plugins try <dir>` ([the SDK](../sdk/README.md)).
 
 ### One switch for which map
 

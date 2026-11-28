@@ -1,0 +1,122 @@
+# The plugin SDK
+
+For writing a plugin in a folder of your own, outside this repository,
+with only your own code in it. A folder made with it has no copy of the
+core's setup and no packages to install.
+
+It is a thin layer over the [spec](../spec/README.md), which is still the
+contract between plugins: it adds no capability and no kernel code, and
+makes nothing possible that the spec doesn't allow.
+
+## Start one
+
+```
+npm run map -- plugins new ../plants
+npm run map -- plugins try ../plants
+```
+
+`archipelago plugins …` is the same from any folder, once `npm link` has
+been run here. Paths are from the folder you run it in.
+
+| Command | What it does |
+|---|---|
+| `plugins new <dir>` | Makes a small working plugin, named after its folder: one action, one view, a test and a README. The sample says when each plant was last watered: change it into your own |
+| `plugins try <dir>` | Opens it on a map of its own, `try-<name>`, until Ctrl+C |
+| `plugins check <dir>` | Checks what it imports, then its types |
+| `plugins test <dir>` | Runs its tests: each `*.test.ts` in `test/` or `tests/` |
+
+- **`new`** never writes over anything: the folder is new or empty, and
+  isn't a link or inside this checkout. A name the map uses itself is
+  refused, since two entries with one name stop a map from loading.
+- **`try`** starts with nothing on the map. It isn't a copy of live, it
+  loads no other plugin folder, writes no skill, memory or settings file,
+  takes free ports (or `--port`), and leaves the current map alone. The
+  map is kept, so trying the folder again opens it again. Only the same
+  folder can: a map that `try` didn't make is refused. After a change,
+  stop it and try again. A change to the page side alone needs only a
+  reload of the page.
+- **`check` and `test`** need this checkout's own packages (`npm install`
+  here). `check` writes `.archipelago/tsconfig.json` in the folder, which
+  says where the core is on this computer. Git ignores it, and the folder's
+  own tsconfig.json extends it. A folder whose tsconfig.json doesn't is left
+  as it was, and its types aren't checked.
+
+To keep a plugin on a map, add its folder:
+`npm run map -- plugins add <dir> --map <name>`
+([runtime](../runtime/README.md), "Plugin folders").
+
+## What a plugin imports
+
+| From | What for |
+|---|---|
+| `archipelago/sdk/plugin.ts` ([plugin.ts](plugin.ts)) | The types of a plugin: `Plugin` and `Context` |
+| `archipelago/sdk/page.ts` ([page.ts](page.ts)) | The page side only |
+| `archipelago/sdk/testing.ts` ([testing.ts](testing.ts)) | Tests only |
+| `archipelago/spec/…` | The contracts |
+| `preact`, `preact/hooks`, `htm` | The page side and tests: the page's one copy |
+| `node:…` | The server side and tests |
+| its own files | Anything inside its folder |
+
+`plugins check` ([check.ts](check.ts)) refuses anything else, with its file
+and line. That includes the core's own plugins and runtime, packages,
+links, imports worked out as they run, and paths that lead out of the
+folder. It follows imports from `archipelago.json`, so a file that both
+sides load can use neither Node nor the page.
+
+It finds mistakes. It isn't a sandbox: installing a plugin means trusting it.
+
+## The page side
+
+| Export | What it does |
+|---|---|
+| `html`, `h` and the hooks | Preact with htm. The hooks are `useState`, `useEffect`, `useMemo`, `useRef` and `useCallback` |
+| `addStyle(ctx, css)` | Adds CSS while the plugin is loaded. Use style tokens ([style](../spec/style.md)), and start each class with the plugin's id |
+| `useSize(element)` | An element's width and height, followed |
+| `useTheme()` | Redraws when the theme changes, for a canvas |
+| `person(ctx)` | `act(action, input, why)` runs an action as the person at the page, and `undo(change, why)` takes a change back. A refusal is an answer, never thrown |
+
+The plugin injects each capability itself: `person` needs `action.invoke`.
+Use `person` only for something the person did, such as a click, because it
+is recorded as their decision. `why` is `{ reason, basis }`: `basis` is what
+they did. Who they are comes from the page's connection, never from the
+plugin.
+
+## Tests
+
+```ts
+const map = await testMap([server, view]);
+const out = await map.person.act("plants.water", { name: "Fern" });
+await map.person.undo(out.ok ? out.change : undefined);
+assert.deepEqual(await map.unload(), []);   // nothing it registered stays
+assert.deepEqual(map.errors, []);
+await map.close();
+```
+
+`testMap` starts a map in memory with the graph, actions, history, schema,
+items, links and the base types. Your plugins load last, and it throws,
+saying why, if one doesn't. Give a stand-in for anything else they inject
+in `{ extra: [...] }`.
+
+- `map.person`, `map.agent` and `map.as(actor, run)` act and undo, as
+  each. `map.graph` reads the map.
+- `map.registered()` lists every action, type, kind of link, page fill
+  and capability. `map.unload()` unloads your plugins and returns what
+  they left there. What they saved stays on the map, for undo.
+- Page fills are kept (`map.fills()`), not drawn.
+- It can't see a timer or a listener added without `ctx.effect`: add each
+  with it, so that it goes when the plugin does.
+
+## What isn't here
+
+- **A client for a service on the same computer.** "This computer" is the
+  one the map's server runs on, which isn't always the person's. That
+  needs its own review.
+- **A way to serve a plugin's own data to the page.** Use `graph.read`.
+- **Packages of a plugin's own**, and drawing a page in a test.
+
+## Changes
+
+The SDK isn't part of the spec's editions, and may change until a second
+real plugin uses it. Each change to what a plugin imports is listed here.
+
+- **28 Nov 2026:** the first version.

@@ -22,6 +22,9 @@ page.set { plugin: "frame", on: false }   then   page.set { plugin: "column", on
 
 ## Write your own
 
+To keep it in a folder of your own, outside this repository, start with
+the [SDK](../../sdk/README.md) instead. To add it here:
+
 1. Copy `today.ts` to a new file, and change its `id`, region and view.
 2. Add an entry to `app/boot.ts`. On dev the page reloads it as you edit.
 3. Fill a region by its name: `top`, `left`, `center`, `right`, `bottom` or

@@ -24,6 +24,7 @@
     "plugins/**/*.ts",
     "test/**/*.ts",
     "app/**/*.ts",
-    "scripts/**/*.ts"
+    "scripts/**/*.ts",
+    "sdk/*.ts"
   ]
 }
