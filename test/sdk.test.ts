@@ -1,7 +1,7 @@
 /**
  * The SDK's parts (sdk/): the test map, the page helpers, what a plugin
  * folder may import, and what making a folder or a map to try it on
- * refuses. The commands that use them are in sdk-commands.test.ts,
+ * refuses. The commands that use them are in sdk-commands.test.ts, sdk-check.test.ts,
  * sdk-empty.test.ts and sdk-try.test.ts.
  */
 import assert from "node:assert/strict";

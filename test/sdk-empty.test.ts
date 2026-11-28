@@ -13,10 +13,10 @@ portsFrom(5800);
 test("--empty starts a new map with nothing of live's; without it, a new map is a copy; a map with data is refused", async () => {
   await privateLive();
   const serve = (map: string, ...more: string[]) => up(map, ["serve", "--map", map, "--no-watch", "--no-write", ...more]);
-  const [copied, empty] = await Promise.all([serve("copied"), serve("fresh", "--empty")]);
-  assert.deepEqual(await titles(copied, "work"), ["Private note"], "the default hasn't changed");
-  assert.deepEqual(await titles(empty, "work"), []);
-  await Promise.all([down("copied"), down("fresh")]);
+  assert.deepEqual(await titles(await serve("copied"), "work"), ["Private note"], "the default hasn't changed");
+  await down("copied");
+  assert.deepEqual(await titles(await serve("fresh", "--empty"), "work"), []);
+  await down("fresh");
 
   const refused: [string[], RegExp][] = [
     [["serve", "--map", "fresh", "--empty"], /has data already/],
@@ -24,10 +24,10 @@ test("--empty starts a new map with nothing of live's; without it, a new map is 
     [["serve", "--map", "live", "--empty"], /the map you keep/],
     [["up", "--map", "newer", "--empty", "--from", "live"], /--from/],
   ];
-  await Promise.all(refused.map(async ([args, why]) => {
+  for (const [args, why] of refused) {
     const said = await run(...args);
     assert.equal(said.code, 1, said.out);
     assert.match(said.out, why);
-  }));
+  }
   assert.ok(!existsSync(mapDir("newer", home)));
 });

@@ -6,7 +6,8 @@
  * Files run at once, each with a home of its own, so one file's port holds
  * don't keep another's servers off a port. Each file takes ports of its own
  * (`portsFrom`), and acts on a server only once that server has itself said
- * where it listens: an answer on a port could be another map's.
+ * where it listens: an answer on a port could be another map's. Commands
+ * run one at a time, so they leave room for the test files beside them.
  */
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
