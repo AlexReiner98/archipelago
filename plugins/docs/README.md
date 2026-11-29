@@ -6,7 +6,8 @@ repository's own Markdown. The reference behind it holds
 what each loaded plugin injects and provides (with the spec contract and
 edition of each key), the actions it declared and their inputs, the kinds
 of item it defines, the places its nodes speak at, the slots it declares
-and fills, its config, its `about`, and whether it is built in.
+and fills, its config, its `about`, what it declares it does outside the
+map (`effects`), and whether it is built in.
 
 | File | Runs | What it is |
 |---|---|---|
@@ -15,7 +16,7 @@ and fills, its config, its `about`, and whether it is built in.
 | [origin.ts](origin.ts) | server | `origins(root)`: where each plugin came from, at what commit or version, and when it last changed, read from its folder (git, `package.json`, its files' times), kept 30 s per folder |
 | [files.ts](files.ts) | server | The guide's chapters from the files: `guide(root)` in order, `read(root, path)` one of them |
 | [markdown.ts](markdown.ts) | both | Markdown into blocks (`parse`, `inline`, `chapter`), and where a link points (`resolve`, `slug`) |
-| [tool.ts](tool.ts) | server | The plugin `docs-tool`: the MCP tool `plugins` (`mcp.host`), so agents read the same reference. No input: a line per plugin; `plugin`: its whole entry |
+| [tool.ts](tool.ts) | server | The plugin `docs-tool`: the MCP tool `plugins` (`mcp.host`), so agents read the same reference. No input: a line per plugin, naming its irreversible actions; `plugin`: its whole entry, its effects included |
 | [view.ts](view.ts) | page | The plugin `docs`: the read-only Plugins view (`#docs`) |
 | [page.ts](page.ts) | page | A plugin's own page: its sections, fills of `docs.page` |
 | [cards.ts](cards.ts) | page | What the view shows: one card per folder, its counts, the lists, what uses what, a state in words, an action's input in words |
@@ -36,6 +37,16 @@ are any.
 - **What it is for** is the plugin's own `about` (`Plugin` in
   [runtime/core.ts](../../runtime/core.ts)), one plain sentence for a
   person. A test holds every plugin in this repository to it.
+- **What it does outside the map** is the plugin's own `effects`
+  ([spec/effect.md](../../spec/effect.md)), read from its module, so a card
+  shows them while the plugin is off too: each with what starts it, the
+  actions that do, and whether undo takes it back. An action is marked
+  irreversible when an effect its own plugin declares for it can't be
+  undone; a plugin never marks another's. The list on the plugin's page
+  names them when it is off, since its actions aren't registered then.
+  With none, a card says "No outside effects declared", which isn't "none":
+  nothing checks them. A plugin whose module failed to import says its
+  effects can't be read.
 - **Counts that open, live where they can be:** views (each opens its
   tab), parts of views, items of its kinds on the map (each kind opens the
   Map on it, through `find.query`), kinds of link, actions, nodes for

@@ -5,7 +5,8 @@
  * what it adds, live where they can be (items of each kind on the map, what
  * it did in the newest run), each opening its list. Problems come first,
  * and only when there are any; then the features, then the foundation (the
- * plugins that provide the spec's interfaces). A plugin's name opens its own
+ * plugins that provide the spec's interfaces). Each card also shows what its
+ * plugin declares it does outside the map (spec/effect.md), on or off. A plugin's name opens its own
  * page (page.ts), where the wiring is too, folded.
  *
  * The server's plugins come through `docs.read` (the bridge), the page's own
@@ -31,7 +32,7 @@ import type { LoaderTree } from "../../spec/loader.ts";
 import type { SlotDeclare, SlotFill, SlotRead } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
-import { byFolder, countsOf, failureOf, listsOf, matches, originWords, stateWords, troubled, type Count, type Named } from "./cards.ts";
+import { byFolder, countsOf, effectsMissing, failureOf, LABEL, listsOf, matches, originWords, stateWords, troubled, undoTag, type Count, type Named } from "./cards.ts";
 import { sections } from "./page.ts";
 import { digest, failures, KEY, reference, Seen, type DocsRead, type Origin as Came, type PluginDoc } from "./read.ts";
 
@@ -72,6 +73,11 @@ const SHEET = sheet(`
 .dk-fail { font-size:var(--text-s); }
 .dk-fail .dk-dim { margin-top:2px; overflow-wrap:anywhere; }
 .dk-origin { margin-top:var(--space-1); font-size:var(--text-xs); color:var(--quiet); }
+.dk-fx { margin-top:var(--space-1); font-size:var(--text-s); overflow-wrap:anywhere; }
+.dk-fx.none { color:var(--quiet); }
+.dk-fx > div { margin-top:2px; }
+.dk-undo { font-size:var(--text-xs); color:var(--dim); border:1px solid var(--line); border-radius:var(--radius); padding:0 var(--space-1); white-space:nowrap; }
+.dk-undo.no { color:var(--failed); border-color:var(--failed); }
 .dk-dim { color:var(--dim); }
 .dk-counts { display:flex; flex-wrap:wrap; gap:2px var(--space-3); margin-top:var(--space-1); font-size:var(--text-s); }
 .dk a, .dk-counts button { color:var(--pick); text-decoration:none; background:none; border:0; padding:0; font:inherit; cursor:pointer; }
@@ -145,6 +151,25 @@ const view: Plugin = {
       `;
     };
 
+    /** What it declares it does outside the map, on or off; none declared says so. */
+    const Effects = ({ plugin }: { plugin: PluginDoc }) => {
+      const missing = effectsMissing(plugin);
+      return html`
+        ${plugin.effects?.length
+          ? html`<div class="dk-fx" title=${LABEL}>
+              <span class="dk-dim">Outside the map:</span>
+              ${plugin.effects.map(
+                (e, i) => html`<div key=${i}>
+                  ${e.does} <span class=${`dk-undo ${e.undo}`}>${undoTag(e)}</span>
+                  <div class="dk-dim">${e.starts}${e.actions?.length ? ` Started by ${e.actions.join(", ")}.` : ""}</div>
+                </div>`,
+              )}
+            </div>`
+          : null}
+        ${missing && html`<div class="dk-fx none" title=${LABEL}>${missing}</div>`}
+      `;
+    };
+
     /** Where it came from, at what commit or version, and when it last changed. */
     const Origin = ({ plugin }: { plugin: PluginDoc }) => {
       const words = originWords(plugin);
@@ -172,6 +197,7 @@ const view: Plugin = {
     declare.declare({ name: PAGE, merge: "many", doc: "A plugin's own page, section by section: each fill gets { plugin, all }." });
     declare.declare({ name: LIST, merge: "many", doc: "The list of cards, after its sections: what belongs to no card. Each fill gets { all }." });
     fill.fill({ slot: BODY, name: "about", view: About as any });
+    fill.fill({ slot: BODY, name: "effects", view: Effects as any });
     fill.fill({ slot: BODY, name: "counts", view: Counts as any });
     fill.fill({ slot: BODY, name: "origin", view: Origin as any });
     for (const [name, v] of sections(Link)) fill.fill({ slot: PAGE, name, view: v as any });

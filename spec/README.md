@@ -39,7 +39,8 @@ context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 Edition 13, proposed and not accepted yet, adds the effect format, what a
 plugin declares it does outside the map ([effect](effect.md)), and
 `graph.scoped` and `graph.reads`, reads of granted types only and the record
-of them ([graph](graph.md)); nothing provides those two yet. Edition 12 adds `graph.all`, every item a page
+of them ([graph](graph.md)); nothing provides those two yet. The Plugins view
+shows declared effects ([docs](../plugins/docs/README.md)). Edition 12 adds `graph.all`, every item a page
 at a time, for a checkpoint of the log now that the log is the truth
 ([graph](graph.md)). Edition 11 adds
 `types.acyclic`, kinds of link a plugin holds acyclic, which the schema plugin

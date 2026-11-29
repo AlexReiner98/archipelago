@@ -93,6 +93,11 @@ export const proxyScript = () => besideAdapter("proxy.ts");
 const connect: Plugin = {
   id: "connect",
   about: "How Claude Code reaches this map: the MCP line and the hooks, for a person to copy.",
+  // Its writer (write.ts) writes the files; a token action is the host's, which says nothing here of what undo does.
+  effects: [
+    { does: "Has connect-write add this map's hooks and MCP server to a folder's Claude Code settings, or take them out.", starts: "When someone connects or disconnects a folder.", actions: ["connect.here", "connect.away"], undo: "yes" },
+    { does: "Has the host make an access token, and shows it once.", starts: "When a person asks for a token, on a map whose host makes one with an action.", actions: ["connect.token"], undo: "no" },
+  ],
   inject: ["action.register", "types.define", "graph.read"],
   apply(ctx: Context, config: ConnectConfig = {}) {
     const register = ctx.get<ActionRegister>("action.register");

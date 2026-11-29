@@ -7,6 +7,7 @@
  * the plugin did in the newest run.
  */
 import type { Json } from "../../spec/common.ts";
+import type { EffectDef } from "../../spec/effect.ts";
 import { shortPath, type PluginDoc } from "./read.ts";
 
 /** Whether a plugin has a problem: it waits for another, or failed. */
@@ -73,6 +74,25 @@ export function failureOf(doc: PluginDoc, now: number = Date.now()): { error: st
     look,
   };
 }
+
+/** Whether undo takes an effect back, in a few words: a tag. */
+export function undoTag(e: EffectDef): string {
+  if (e.undo === "yes") return "undo takes it back";
+  if (e.undo === "partly") return "undo takes back part";
+  if (e.undo === "no") return "can't be undone";
+  return "doesn't say if undo takes it back";
+}
+
+/** Why nothing is listed, when nothing is: none declared is not none. Undefined when effects are listed and all were read. */
+export function effectsMissing(doc: PluginDoc): string | undefined {
+  if (doc.effectsUnread) return doc.effects?.length ? "Part of it failed to load, so there may be more." : "It failed to load, so its outside effects can't be read.";
+  return doc.effects?.length ? undefined : "No outside effects declared.";
+}
+
+/** What a declaration is worth, said wherever one is shown. */
+export const LABEL = "Plugins declare their own effects and nothing checks them, so one can be left out.";
+/** What an irreversible mark on an action means. */
+export const IRREVERSIBLE = "It has an effect outside the map that can't be undone. Any changes it makes to the map can be.";
 
 /** A thing the view names, and where it opens: a view, the Map on a query, a run, or another plugin. */
 export interface Named {
@@ -148,7 +168,7 @@ export function countsOf(doc: PluginDoc, all: PluginDoc[] = []): Count[] {
     out.push({ key: "kinds", label, items: kinds });
   }
   if (a.links.length) out.push({ key: "links", label: n(a.links.length, "kind of link", "kinds of link"), items: a.links.map((t) => ({ title: t.name })) });
-  if (doc.actions.length) out.push({ key: "actions", label: n(doc.actions.length, "action"), items: doc.actions.map((x) => ({ title: x.title })) });
+  if (doc.actions.length) out.push({ key: "actions", label: n(doc.actions.length, "action"), items: doc.actions.map((x) => ({ title: x.irreversible ? `${x.title} (irreversible)` : x.title })) });
   const nodes = doc.places.reduce((s, p) => s + p.nodes, 0);
   if (nodes) out.push({ key: "says", label: `${n(nodes, "node")} for agents`, to: { title: "Context interface", view: "harness" } });
   const act = doc.activity;
@@ -178,7 +198,8 @@ export function listsOf(docs: PluginDoc[]): { key: string; title: string; doc: s
 export function matches(doc: PluginDoc, q: string): boolean {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const hay = [doc.id, doc.about ?? "", stateWords(doc) ?? "", ...countsOf(doc).flatMap((c) => (c.items ?? []).map((i) => i.title))].join(" ").toLowerCase();
+  const effects = (doc.effects ?? []).flatMap((e) => [e.does, e.starts, e.note ?? "", undoTag(e), ...(e.actions ?? [])]);
+  const hay = [doc.id, doc.about ?? "", stateWords(doc) ?? "", ...effects, ...countsOf(doc).flatMap((c) => (c.items ?? []).map((i) => i.title))].join(" ").toLowerCase();
   return words.every((w) => hay.includes(w));
 }
 
@@ -201,6 +222,7 @@ export function byFolder(docs: PluginDoc[]): PluginDoc[] {
   }
   return [...groups].map(([id, ds]) => {
     if (ds.length === 1) return { ...ds[0]!, id };
+    const effects = ds.flatMap((d) => d.effects ?? []);
     const w = worst(ds);
     const places = new Map<string, number>();
     for (const d of ds) for (const p of d.places) places.set(p.place, (places.get(p.place) ?? 0) + p.nodes);
@@ -212,6 +234,8 @@ export function byFolder(docs: PluginDoc[]): PluginDoc[] {
       ...ds[0]!,
       id,
       about: (ds.find((d) => d.id === id) ?? ds.find((d) => d.about))?.about,
+      effects: effects.length ? effects : undefined,
+      effectsUnread: ds.some((d) => d.effectsUnread) || undefined,
       state: w.state,
       ...(w.missing ? { missing: w.missing } : {}),
       ...(w.error ? { error: w.error } : {}),

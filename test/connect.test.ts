@@ -11,7 +11,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "nod
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EVENTS, FOLDER, install, setup, TOKEN, withToken, type Setup } from "../plugins/connect/setup.ts";
+import { EVENTS, FOLDER, install, sends, setup, TOKEN, withToken, type Setup } from "../plugins/connect/setup.ts";
 import { runName } from "../plugins/connect/view.ts";
 
 const BASE = "mem:/plugins/";
@@ -56,6 +56,16 @@ test("the setup names this server's adapter, with every hook through the command
   assert.equal(parsed.hooks.Stop[0].hooks[0].command, "node hook.ts http://127.0.0.1:5181/hook");
   assert.equal(parsed.env, undefined);
   assert.ok(!s.hooks.includes(TOKEN) && !s.mcp.includes(TOKEN));
+});
+
+test("before connecting, the page says what the hooks send, where, and that undo can't take it back", () => {
+  const local = sends("http://127.0.0.1:5181/hook");
+  assert.match(local, /on this computer/);
+  assert.match(local, /read the transcript itself/);
+  const far = sends("https://map.example/hook");
+  assert.match(far, /at map\.example\./);
+  assert.doesNotMatch(far, /this computer|read the transcript itself/);
+  for (const s of [local, far]) assert.match(s, /prompts.*replies.*tool calls and their results.*branch.*token counts.*Undo can't take back/);
 });
 
 test("where a token is taken, the texts hold its placeholder until the person's own goes in", () => {

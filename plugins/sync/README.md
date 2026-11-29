@@ -13,6 +13,12 @@ server's bridge by url (a map that names itself nothing is called by that
 url), its token in `--token` or `ARCHIPELAGO_SYNC_TOKEN`
 (`Authorization: Bearer`). `--dry` says what would go and writes nothing.
 
+The command sends the requests, and the server's sync plugin sends none. So
+the command says what it sends, when no map is named, and no plugin
+declares it ([spec/effect.md](../../spec/effect.md)). Undo takes back the
+changes a sync made on a map, but not what the other server has read, or
+sync's own cursors and pairs.
+
 ## The log is what syncs
 
 The log is the truth (decided 27 Nov 2026, [history](../history/README.md)),
