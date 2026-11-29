@@ -12,8 +12,10 @@ human or agent) when working in this repository. The
 - The spec ([spec/](spec/README.md)) owns the interfaces plugins talk through,
   and versions them. Any plugin can be replaced; an interface cannot be changed
   silently.
-- No human gates. Every change applies, and anything can be undone.
-- No sandbox. Installing a plugin means trusting it.
+- No human gates. Every change applies, and any change to the map can be
+  undone. What a plugin does outside the map may not be.
+- No sandbox. Installing a plugin means trusting it
+  ([trust](guide/trust.md)).
 - History is a journal plugin. Each change set is written in full (actor,
   authority, plugin, reason, and its facts as `[op, id, field, value]`), and
   undo applies its inverse. The log is the truth (decided 27 Nov 2026):

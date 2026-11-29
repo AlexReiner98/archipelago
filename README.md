@@ -12,8 +12,8 @@ https://github.com/user-attachments/assets/33d78d55-55c4-43cb-be13-d03aef9581a8
   an agent, drawn on the **Landscape**. Plugins declare the kinds of item and
   link ([types](spec/types.md)).
 - **One way to change it**: every change, whoever makes it, goes through a
-  declared action. History keeps each change set whole, and anything can be
-  undone.
+  declared action. History keeps each change set whole, and any change to
+  the map can be undone ([what undo doesn't cover](guide/trust.md)).
 - **Agents use the same tools you do**: its MCP server gives an agent the
   map's actions and queries, and records what it was told and what it did.
 - **Plugins all the way down**: the graph, the schema, history, views and the
@@ -189,8 +189,8 @@ on the same map.
 See [CONTRIBUTING.md](CONTRIBUTING.md). To change Archipelago itself while your
 own sessions keep reporting to a stable copy, see
 [Live and dev](guide/live-and-dev.md). Plugins are code that runs with the
-server's rights, so only load plugins you trust; security reports go through
-[SECURITY.md](SECURITY.md).
+server's rights, so only load plugins you trust ([Trust](guide/trust.md));
+security reports go through [SECURITY.md](SECURITY.md).
 
 ## Licence
 

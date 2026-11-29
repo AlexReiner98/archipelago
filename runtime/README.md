@@ -115,7 +115,8 @@ names it and lists its entries, paths relative to it:
   and `plugins check`, `test` and `try` work on it
   ([sdk](../sdk/README.md)).
 - A folder's page files are not watched: a change to one needs a reload.
-- No sandbox: a folder's plugins are trusted as this repository's are.
+- No sandbox: a folder's plugins are trusted as this repository's are
+  ([Trust](../guide/trust.md)).
 
 ## Running it
 
