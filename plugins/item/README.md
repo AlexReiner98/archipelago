@@ -30,6 +30,10 @@ From the top:
   note.ts is the rule.
 - **Tied to:** neighbours by kind of link, what it points at (→) and then
   what points at it (←), six at a time per kind. A click opens one.
+- **More:** above the history, the slot `item.more` (merge many), where
+  another plugin tells about the item shown; each fill reads `here.item`
+  itself. What takes reading starts folded and is read when opened (where
+  an item came from: [origin](../origin/README.md)).
 - **History:** folded under its head until opened (a click on "History ▸"),
   and read only then: the change sets that touched it (its fields, or a link to
   or from it), newest first, ten at a time: who, when, why, and what

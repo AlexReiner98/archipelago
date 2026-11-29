@@ -112,6 +112,8 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
       config: { port: PAGE + 1, ...access, onListen: (p: number) => console.log(`claude-code adapter on http://127.0.0.1:${p}`) },
     },
     { id: "mcp", plugin: "plugins/mcp/index.ts" },
+    // Where an item came from: the change that made it, and the run and call it was told in (plugins/origin).
+    { id: "origin", plugin: "plugins/origin/index.ts" },
     // What a person copies to connect Claude Code: the adapter as this machine reaches it. A host in front sets its own.
     // A folder's sessions are connected from the page, as an item; its files written only by a server that writes and
     // has no host in front (a host never writes hooks into folders on its own machine).

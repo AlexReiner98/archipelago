@@ -23,6 +23,8 @@ import type { SlotDeclare, SlotFill, SlotRead } from "../../spec/slot.ts";
 
 /** The item page's slot for what other plugins offer to do with the item shown. */
 export const ACTIONS = "item.actions";
+/** The item page's slot for what other plugins tell about the item shown. */
+export const MORE = "item.more";
 import type { TypeInfo } from "../../spec/types.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { markGlyph, markShape, onStyle, read, side, type MarkShape } from "../../spec/style.ts";
@@ -63,6 +65,7 @@ const item: Plugin = {
     const invoke = ctx.get<ActionInvoke>("action.invoke");
     // What other plugins offer to do with the item shown, under its head: each fill reads here.item itself.
     ctx.get<SlotDeclare>("slot.declare").declare({ name: ACTIONS, merge: "many", doc: "On the item page, under its head: what another plugin offers to do with the item shown (here.item), such as opening a context filter's view." });
+    ctx.get<SlotDeclare>("slot.declare").declare({ name: MORE, merge: "many", doc: "On the item page, above its history: what another plugin tells about the item shown (here.item), such as where it came from. A section that takes reading starts folded, and is read when opened." });
     const Slot = ctx.get<SlotRead>("slot.read").Slot;
 
     const useHere = <T extends Json>(key: string): T | undefined => {
@@ -127,6 +130,7 @@ const item: Plugin = {
           ${note && html`<${P.Note} key=${id} text=${note} />`}
           ${groups.length > 0 && html`<div class="ip-label">Tied to</div>`}
           <${P.Neighbours} key=${id} groups=${groups} />
+          <${Slot} name=${MORE} />
           <${Fold} key=${id} label="History">
             <${P.History} id=${id} tick=${seen} lines=${lines} />
           <//>
