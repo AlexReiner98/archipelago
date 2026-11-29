@@ -18,6 +18,7 @@
  */
 import type { Actor, Caller, Dispose, PluginId } from "../spec/common.ts";
 import { META, byPosition } from "../spec/common.ts";
+import type { EffectDef } from "../spec/effect.ts";
 
 /** What a plugin module exports (as its default export, or as the module). */
 export interface Plugin<C = any> {
@@ -25,6 +26,12 @@ export interface Plugin<C = any> {
   id: PluginId;
   /** What it is for, in one plain sentence: what a person reads about it. */
   about?: string;
+  /**
+   * What it does outside the map, declared (spec/effect.md): read while the
+   * plugin is off too. The kernel does nothing with it, and nothing enforces
+   * it. Not `ctx.effect`, which is a change with its inverse.
+   */
+  effects?: readonly EffectDef[];
   /** The capability keys it needs. Until each is provided, it stays inactive. */
   inject?: readonly string[];
   /**
