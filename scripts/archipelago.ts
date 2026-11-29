@@ -22,7 +22,8 @@
  *        server's bridge by url (its token in --token or ARCHIPELAGO_SYNC_TOKEN).
  *        The first run joins the two (the map's own fields kept where a pair
  *        differs; --keep theirs keeps the other's). --dry says what would
- *        go, and writes nothing.
+ *        go, and writes nothing. With no map named, it says what it sends
+ *        and what undo leaves.
  *   plugins [ls | add <dir> | rm <dir|name>] [--map name]
  *        the plugin folders the map loads on every start (its plugins.json,
  *        runtime/folders.ts): add reads the folder first and refuses one
@@ -401,6 +402,8 @@ switch (verb) {
     const other = positionals[1];
     if (!other) {
       console.log("npm run map -- sync <map|url> [--map name] [--dry] [--keep theirs] [--token t]");
+      console.log("  Sends each map the changes the other made since they last synced, or on the first sync, what it doesn't have yet. --dry only says what would go.");
+      console.log("  Undo takes back the changes a sync made on a map. It can't take back what the other server has read, or sync's own record of what was synced.");
       process.exit(1);
     }
     /** A map served here, by its bridge (two above its page). */
@@ -438,7 +441,7 @@ switch (verb) {
       }
     }
     for (const f of r.refused) console.log(`  refused on ${f.to === "a" ? r.a.name : r.b.name}: ${f.item ? `item ${f.item} of ` : ""}set ${f.set}, ${f.code}: ${f.message}`);
-    if (!r.dry) console.log("  each copy is a change set by agent:sync/<the other map>: history.undo takes it back");
+    if (!r.dry) console.log("  each copy is a change set by agent:sync/<the other map>: history.undo takes it back, but not what the other server has read, or sync's own record");
     break;
   }
   default:

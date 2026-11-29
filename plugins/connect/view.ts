@@ -32,7 +32,7 @@ import { KEYS } from "../../spec/here.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { sheet } from "../../spec/style.ts";
-import { EVENTS, TOKEN, withToken, type Setup } from "./setup.ts";
+import { EVENTS, sends, TOKEN, withToken, type Setup } from "./setup.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
@@ -62,6 +62,8 @@ const STYLE = sheet(`
 .cn-here { max-width:calc(100vw - 2 * var(--space-5)); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-family:var(--mono); font-size:var(--text-s); color:var(--dim); user-select:all; pointer-events:auto; }
 .cn-here-row { display:flex; gap:var(--space-4); align-items:baseline; white-space:nowrap; max-width:calc(100vw - 2 * var(--space-5)); pointer-events:auto; }
 .cn-here-row > * { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.cn-local { display:flex; flex-direction:column; align-items:center; gap:var(--space-2); pointer-events:auto; }
+.cn-sends { max-width:min(560px, calc(100vw - 2 * var(--space-5))); white-space:normal; color:var(--dim); font-size:var(--text-s); }
 .cn-on { color:var(--dim); }
 .cn-mark::before { content:var(--glyph-circle-fresh); color:var(--mark-fresh); }
 .cn-err { color:var(--failed); font-size:var(--text-s); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -86,6 +88,9 @@ const hidden = (text: string, token: string | undefined) => text.replaceAll(TOKE
 const connectView: Plugin = {
   id: "connect",
   about: "The first moments of a new map: connect Claude Code, then see the first run land.",
+  effects: [
+    { does: "Asks the host for an access token, and shows it once.", starts: "When you press Make a token, on a map whose host makes tokens for the page.", undo: "no" },
+  ],
   inject: ["action.invoke", "exchange.read", "exchange.watch", "here.set", "slot.fill"],
   apply(ctx: Context) {
     const invoke = ctx.get<ActionInvoke>("action.invoke");
@@ -166,16 +171,21 @@ const connectView: Plugin = {
       };
       if (state === undefined) return null;
       if (state?.writes) {
-        return html`<div class="cn-here-row">
+        return html`<div class="cn-local"><div class="cn-here-row">
           ${state.connected
             ? html`<span class="cn-on" title=${`Its new Claude Code sessions report here, from a terminal or the desktop app: the map's hooks and MCP server are in ${setup.folder}'s settings, kept out of git.`}>Connected: start a new Claude Code session in ${name}</span>
                 <button class="cn-copy" onClick=${() => act(AWAY, "clicked disconnect on the page")} title="Take the hooks and MCP server out of this folder's settings">disconnect</button>`
             : html`<button class="cn-copy" onClick=${() => act(HERE, "clicked connect on the page")} title=${`Put the map's hooks and MCP server into ${setup.folder}'s settings, kept out of git, so its Claude Code sessions report here (the desktop app too). Undo takes it out.`}>Connect Claude Code in ${name}</button>`}
           ${err && html`<span class="cn-err" title=${err}>${err}</span>`}
-        </div>`;
+        </div>${!state.connected && html`<div class="cn-sends">${sends(setup.hookUrl)}</div>`}</div>`;
       }
       // The server writes no files (npm run dev): the one session that writes nothing.
-      return setup.session ? html`<div class="cn-here" title=${`Run in ${setup.folder}: a Claude Code session that reports here, your own settings untouched.`}>${setup.session}</div>` : null;
+      return setup.session
+        ? html`<div class="cn-local">
+            <div class="cn-here" title=${`Run in ${setup.folder}: a Claude Code session that reports here, your own settings untouched.`}>${setup.session}</div>
+            <div class="cn-sends">${sends(setup.hookUrl)}</div>
+          </div>`
+        : null;
     };
 
     /** The next step on a map with no run: the MCP line, the hooks, and the wait for the first run. */
@@ -223,6 +233,7 @@ const connectView: Plugin = {
             : html`<div class="cn-row" title=${`Merge into ~/.claude/settings.json: every event goes to\n${setup.hookUrl}`}>
                 <span class="k">Hooks</span><span class=${`v${needs ? " off" : ""}`}>~/.claude/settings.json · ${EVENTS.length} hooks</span><${Copy} text=${hooks} off=${needs} />
               </div>`}`}
+        ${setup && html`<div class="cn-sends">${sends(setup.hookUrl)}</div>`}
         ${err && html`<div class="cn-err" title=${err}>${err}</div>`}
         <div class="cn-wait" title="Start Claude Code in any repository: its run shows here as it begins."><span class="k cn-mark"></span><span>Waiting for the first run</span></div>
       </div>`;

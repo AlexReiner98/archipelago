@@ -7,8 +7,8 @@
  */
 import { h } from "preact";
 import htm from "htm";
-import { addsOf, ago, failureOf, fieldsOf, originWords, stateWords, troubled, usedBy, uses, type Named } from "./cards.ts";
-import type { PluginDoc } from "./read.ts";
+import { addsOf, ago, effectsMissing, failureOf, fieldsOf, IRREVERSIBLE, LABEL, originWords, stateWords, troubled, undoTag, usedBy, uses, type Named } from "./cards.ts";
+import { irreversibleActions, type PluginDoc } from "./read.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
@@ -40,6 +40,24 @@ export function sections(Link: LinkView): [string, (p: Props) => unknown][] {
         ${w.log && html`<tr><td>The log</td><td>${w.log.startsWith("the ") ? w.log : html`<code>${w.log}</code>`}</td></tr>`}
       </table>
       ${plugin.stack && html`<details><summary>The stack</summary><pre>${plugin.stack.join("\n")}</pre></details>`}
+    <//>`;
+  };
+
+  /** What it declares it does outside the map, and which of its actions are irreversible: on or off, as its module says. */
+  const Effects = ({ plugin }: Props) => {
+    const missing = effectsMissing(plugin);
+    const marked = irreversibleActions(plugin);
+    return html`<${Sec} title="What it does outside the map">
+      ${(plugin.effects ?? []).map(
+        (e, i) => html`<div key=${i} class="dk-act">
+          <div>${e.does} <span class=${`dk-undo ${e.undo}`}>${undoTag(e)}</span></div>
+          <div class="dk-dim">${e.starts}${e.actions?.length ? html` Started by ${e.actions.map((a, k) => html`${k ? ", " : ""}<code>${a}</code>`)}.` : ""}</div>
+          ${e.note && html`<div class="dk-dim">${e.undo === "partly" ? "What undo leaves: " : ""}${e.note}</div>`}
+        </div>`,
+      )}
+      ${marked.length > 0 && html`<p class="dk-warn" title=${IRREVERSIBLE}>Irreversible: ${marked.map((a, k) => html`${k ? ", " : ""}<code>${a}</code>`)}</p>`}
+      ${missing && html`<p>${missing}</p>`}
+      <p class="dk-dim">${LABEL}</p>
     <//>`;
   };
 
@@ -84,7 +102,7 @@ export function sections(Link: LinkView): [string, (p: Props) => unknown][] {
       ${plugin.actions.map((x) => {
         const fields = fieldsOf(x.input);
         return html`<div key=${x.name} class="dk-act">
-          <div><b>${x.title}</b></div>
+          <div><b>${x.title}</b> ${x.irreversible && html`<span class="dk-undo no" title=${IRREVERSIBLE}>irreversible</span>`}</div>
           ${x.doc && html`<div class="dk-dim">${x.doc}</div>`}
           <div class="dk-dim">
             ${fields.length ? `Takes ${fields.map((f) => `${f.name} (${f.type}${f.required ? "" : ", optional"})`).join(", ")}.` : "Takes nothing."}
@@ -132,6 +150,7 @@ export function sections(Link: LinkView): [string, (p: Props) => unknown][] {
   return [
     ["about", About],
     ["failure", Failure],
+    ["effects", Effects],
     ["adds", Adds],
     ["actions", Actions],
     ["nodes", Nodes],

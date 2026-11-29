@@ -62,6 +62,20 @@ export interface Setup {
 /** A session from this checkout that reports to its map, with nobody's settings changed (README, "Connect Claude Code"). */
 export const FOLDER = "claude --settings plugins/claude-code/settings.json --mcp-config plugins/claude-code/mcp.json";
 
+/**
+ * What a connected session's hooks send, and where (plugins/claude-code/hook.ts),
+ * for a person to read before they connect. Undo reaches none of it.
+ */
+export function sends(hookUrl: string): string {
+  const u = new URL(hookUrl);
+  const local = ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname);
+  return (
+    `Each connected session sends its events to this map, ${local ? "on this computer" : `at ${u.host}`}. They include your prompts, Claude's replies, ` +
+    "its tool calls and their results, the folder, its Git repository and branch, and sizes and token counts from its transcript. " +
+    `${local ? "The map can also read the transcript itself. " : ""}Undo can't take back what was sent.`
+  );
+}
+
 const quote = (s: string) => (/[\s"]/.test(s) ? `"${s.replaceAll('"', '\\"')}"` : s);
 
 /** The MCP line and the hooks, for where this server is. */

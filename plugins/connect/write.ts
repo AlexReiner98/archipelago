@@ -73,6 +73,13 @@ const excludeOf = (folder: string) =>
 const connectWrite: Plugin<ConnectWriteConfig> = {
   id: "connect-write",
   about: "Writes each connected folder's Claude Code settings, and takes them out when it is disconnected.",
+  effects: [
+    {
+      does: "Writes this map's hooks and MCP server into each connected folder's Claude Code settings, and their lines into its Git exclude file, or takes them out.",
+      starts: "By itself, when the server starts, when a connection changes and, for a map served without a name, when the server stops.",
+      undo: "yes",
+    },
+  ],
   inject: ["graph.read", "graph.watch", "action.register"],
   async apply(ctx: Context, config: ConnectWriteConfig = {}) {
     const graph = ctx.get<GraphRead>("graph.read");

@@ -12,6 +12,7 @@
 import type { ActionInfo } from "../../spec/action.ts";
 import type { NodeInfo } from "../../spec/agent.ts";
 import type { Capability, Dispose, Json } from "../../spec/common.ts";
+import { irreversible, type EffectDef } from "../../spec/effect.ts";
 import type { LoaderEntry, LoaderStatus } from "../../spec/loader.ts";
 import type { SlotRead } from "../../spec/slot.ts";
 import type { Fiber, Runtime } from "../../runtime/core.ts";
@@ -82,6 +83,10 @@ export interface PluginDoc {
   id: string;
   /** What it is for, in one plain sentence: the plugin declares it (`about`). */
   about?: string;
+  /** What it does outside the map, as it declares it (spec/effect.md). None here means none declared, not that there are none. */
+  effects?: EffectDef[];
+  /** Its module failed to import, so what it declares can't be read. */
+  effectsUnread?: boolean;
   /** Loaded from this repository, not added from elsewhere. */
   builtIn?: boolean;
   /** The folder its module is in (`plugins/<folder>/`): plugins in one folder are one to a person. */
@@ -110,7 +115,8 @@ export interface PluginDoc {
   origin?: Origin;
   inject: KeyDoc[];
   provides: KeyDoc[];
-  actions: Pick<ActionInfo, "name" | "title" | "doc" | "input">[];
+  /** `irreversible`: one of its own plugin's effects names it and can't be undone (spec/effect.md). */
+  actions: (Pick<ActionInfo, "name" | "title" | "doc" | "input"> & { irreversible?: boolean })[];
   places: PlaceDoc[];
   /** Slots it declares and fills, in a page. */
   slots?: { declares: { name: string; merge: string; doc?: string }[]; fills: { slot: string; name: string; title?: string }[] };
@@ -328,6 +334,10 @@ export function shownConfig(value: unknown, depth = 0): Json | undefined {
   return String(value);
 }
 
+/** The actions a plugin declares irreversible, by name. Read from its effects, since a plugin that is off has no actions registered. */
+export const irreversibleActions = (doc: PluginDoc): string[] =>
+  [...new Set((doc.effects ?? []).flatMap((e) => e.actions ?? []))].filter((a) => irreversible(doc.effects, a));
+
 const top = (f: Fiber): Fiber => {
   let at = f;
   while (at.parent && at.parent !== at.runtime.rootFiber) at = at.parent;
@@ -372,11 +382,17 @@ export function reference(runtime: Runtime, src: Sources): PluginDoc[] {
         ]
       : [];
     const about = f.plugin.about;
+    // Its own and its children's. One plugin loaded twice declares its effects once.
+    const declared = new Map([...new Set(all.map((x) => x.plugin))].map((p) => [p, Array.isArray(p.effects) ? (p.effects as EffectDef[]) : []]));
+    const effects = [...declared.values()].flat();
+    // Only its own plugin's effects mark an action: none marks another's.
+    const marked = (a: ActionInfo) => [...declared].some(([p, own]) => p.id === a.plugin && irreversible(own, a.name));
     const builtIn = src.root && f.source ? f.source.startsWith(src.root) : undefined;
     const folder = folderOf(f.source);
     const doc: PluginDoc = {
       id: f.plugin.id,
       ...(about ? { about } : {}),
+      ...(effects.length ? { effects } : {}),
       ...(builtIn !== undefined ? { builtIn } : {}),
       ...(folder ? { folder } : {}),
       ...(types.length ? { types } : {}),
@@ -389,7 +405,7 @@ export function reference(runtime: Runtime, src: Sources): PluginDoc[] {
       provides: provides.map(keyDoc),
       actions: (src.actions ?? [])
         .filter((a) => ids.has(a.plugin))
-        .map((a) => ({ name: a.name, title: a.title, ...(a.doc ? { doc: a.doc } : {}), input: a.input })),
+        .map((a) => ({ name: a.name, title: a.title, ...(a.doc ? { doc: a.doc } : {}), input: a.input, ...(marked(a) ? { irreversible: true } : {}) })),
       places: [...counts].map(([place, nodes]) => ({ place, nodes })).sort((a, b) => b.nodes - a.nodes || a.place.localeCompare(b.place)),
     };
     if (src.slots) {
@@ -420,6 +436,7 @@ export function reference(runtime: Runtime, src: Sources): PluginDoc[] {
       ...(folder ? { folder } : {}),
       side: src.side,
       state: "failed",
+      effectsUnread: true,
       position: e.position,
       ...failed(src, e.position, e.error ?? "It failed to load.", module ? { module } : {}),
       inject: [],

@@ -211,6 +211,16 @@ test("ls names the folders that report to a map, read from the ledger its writer
   assert.deepEqual(reporting(join(home, "maps", "none")), [], "no ledger: none");
 });
 
+test("sync with no map named says what it sends and what undo leaves, and sends nothing", async () => {
+  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", join(root, "scripts", "archipelago.ts"), "sync"], { cwd: root, env: { ...process.env, ARCHIPELAGO_HOME: home } });
+  let out = "";
+  child.stdout.on("data", (c) => (out += c));
+  const code = await new Promise((ok) => child.on("close", ok));
+  assert.equal(code, 1);
+  assert.match(out, /Sends each map the changes/);
+  assert.match(out, /can't take back what the other server has read/);
+});
+
 test("the archipelago command says which Node it needs", () => {
   assert.equal(newEnough("22.18.0"), true);
   assert.equal(newEnough("24.1.0"), true);

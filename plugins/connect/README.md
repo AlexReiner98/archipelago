@@ -47,6 +47,23 @@ nothing. An address that isn't safe inside the command is refused.
 
 Each row is one line on the page, cut to fit; the copy is the whole text.
 
+## What is sent
+
+Before anyone connects, the page says what a connected session's hooks send
+and where (`sends` in [setup.ts](setup.ts)): its events, to this map, on
+this computer or at its host. They include the prompts, Claude's replies,
+the tool calls and their results, the folder, its Git repository and
+branch, and sizes and token counts from its transcript, which a map on this
+computer can also read itself. Undo can't take back what was sent. The hooks
+run in Claude Code, not as a plugin, so no plugin declares this
+([spec/effect.md](../../spec/effect.md)).
+
+What these plugins do themselves they declare: `connect-write` writes a
+folder's files, `connect.here` and `connect.away` lead to that, and undo
+takes it back. Making a token, with `connect.token` or from the page, is
+declared as something that can't be undone. The host makes the token, and
+nothing here can take it back.
+
 ## Tokens
 
 A server that takes a token names, in config, the action that makes one

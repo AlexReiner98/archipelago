@@ -12,9 +12,9 @@ import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader } from "../runtime/loader.ts";
 import docs, { KEY, type DocsRead } from "../plugins/docs/index.ts";
 import tool, { brief } from "../plugins/docs/tool.ts";
-import { ago, byFolder, countsOf, failureOf, fieldsOf, foundation, listsOf, matches, originWords, stateWords, usedBy, uses } from "../plugins/docs/cards.ts";
+import { ago, byFolder, countsOf, effectsMissing, failureOf, fieldsOf, foundation, listsOf, matches, originWords, stateWords, undoTag, usedBy, uses } from "../plugins/docs/cards.ts";
 import { origins } from "../plugins/docs/origin.ts";
-import { activityOf, failureKey, folderOf, keyDoc, reference, Seen, shortPath, shownConfig, stackOf, type PluginDoc } from "../plugins/docs/read.ts";
+import { activityOf, failureKey, folderOf, irreversibleActions, keyDoc, reference, Seen, shortPath, shownConfig, stackOf, type PluginDoc } from "../plugins/docs/read.ts";
 import type { ExchangeRead, ExchangeWatch } from "../spec/exchange.ts";
 import type { GraphRead, GraphWatch } from "../spec/graph.ts";
 import type { McpHost, ToolDef } from "../plugins/mcp/host.ts";
@@ -170,6 +170,80 @@ test("the plugins tool: agents read the same reference", async () => {
   assert.equal(one.actions[0].name, "words.set");
   assert.equal((await plugins.call({ plugin: "nope" }, undefined)).isError, true);
   await loader.apply([]);
+});
+
+test("declared effects: shown on or off, and only a plugin's own effects mark its actions", async () => {
+  const sender: Plugin = {
+    id: "words",
+    about: "Notes to agents whose wording lives on the map.",
+    effects: [
+      { does: "Sends the words to a model.", starts: "When someone sets them.", actions: ["words.set"], undo: "no" },
+      { does: "Writes a file.", starts: "By itself, when the map changes.", undo: "partly", note: "the folder it made" },
+    ],
+    inject: ["graph.own"],
+    apply: () => {},
+  };
+  // It names another plugin's action, which it may not mark.
+  const other: Plugin = { id: "other", effects: [{ does: "Sends something.", starts: "Never.", actions: ["graph.x"], undo: "no" }], apply: () => {} };
+  const rt = new Runtime();
+  rt.onError = () => {};
+  const reg = registries(ACTIONS, NODES);
+  const tools: ToolDef[] = [];
+  const host: Plugin = { id: "host", apply: (ctx) => void ctx.provide<McpHost>("mcp.host", () => ({ harness: "test", place: (t) => `tool:${t}`, add: (d) => (tools.push(d), () => {}) })) };
+  const modules: Record<string, Plugin> = { action: reg.plugin, graph, words: sender, other, docs, host, tool };
+  const loader = new Loader(rt, {
+    base: "mem:/",
+    import: async (url) => {
+      if (url.endsWith("broken")) throw new SyntaxError("Unexpected token '}'");
+      return { default: modules[url.slice(5)]! };
+    },
+  });
+  await loader.apply([...["action", "graph", "words", "other", "docs", "host", "tool", "broken"].map((id) => ({ id, plugin: id }))]);
+  const read = rt.root.get<DocsRead>(KEY);
+  const on = await read.plugins();
+  const w = on.find((d) => d.id === "words")!;
+  assert.deepEqual(w.effects, sender.effects);
+  assert.equal(w.actions.find((a) => a.name === "words.set")!.irreversible, true);
+  assert.equal(on.find((d) => d.id === "graph")!.actions.find((a) => a.name === "graph.x")!.irreversible, undefined);
+  // None declared is not the same as a module that couldn't be read.
+  assert.equal(effectsMissing(on.find((d) => d.id === "graph")!), "No outside effects declared.");
+  assert.match(effectsMissing(on.find((d) => d.id === "broken")!)!, /can't be read/);
+  // Agents: the line names the action, and the whole entry holds every effect.
+  const plugins = tools.find((t) => t.name === "plugins")!;
+  assert.match((await plugins.call({}, undefined)).text, /^words \(active\).*; irreversible: words\.set;/m);
+  assert.deepEqual(JSON.parse((await plugins.call({ plugin: "words" }, undefined)).text).effects, sender.effects);
+  // Off, the same: its list is read from its module, not from what it registered.
+  await loader.apply(loader.tree.map((e) => (e.id === "words" ? { ...e, disabled: true } : e)));
+  const off = (await read.plugins()).find((d) => d.id === "words")!;
+  assert.equal(off.state, "off");
+  assert.deepEqual(off.effects, sender.effects);
+  assert.deepEqual(irreversibleActions(off), ["words.set"]);
+  // One that was never on: what a person reads before turning it on.
+  await loader.apply([]);
+  const fresh = new Runtime();
+  const never = new Loader(fresh, { base: "mem:/", import: async () => ({ default: sender }) });
+  await never.apply([{ id: "words", plugin: "words", disabled: true }]);
+  assert.deepEqual(reference(fresh, { side: "server" }).map((d) => [d.state, d.effects]), [["off", sender.effects]]);
+  await never.apply([]);
+});
+
+test("cards: each half's effects on the one card, and what undo does in words", () => {
+  const e = (undo: "yes" | "partly" | "no", actions?: string[]) => ({ does: `Does ${undo}.`, starts: "By itself.", undo, ...(actions ? { actions } : {}) });
+  const [joined, plain] = byFolder([
+    doc({ id: "connect", folder: "connect", effects: [e("yes")], actions: [{ name: "connect.token", title: "Make a token", input: {}, irreversible: true }] }),
+    doc({ id: "connect-write", folder: "connect", effects: [e("no", ["connect-write.x"])], effectsUnread: true }),
+    doc({ id: "plain", folder: "plain" }),
+    doc({ id: "plain", folder: "plain", side: "page" }),
+  ]);
+  assert.deepEqual(joined!.effects!.map((x) => x.undo), ["yes", "no"]);
+  assert.match(effectsMissing(joined!)!, /there may be more/);
+  assert.equal(effectsMissing(plain!), "No outside effects declared.");
+  assert.equal(effectsMissing(doc({ effects: [e("yes")] })), undefined);
+  assert.deepEqual(countsOf(joined!).find((c) => c.key === "actions")!.items, [{ title: "Make a token (irreversible)" }]);
+  assert.deepEqual((["yes", "partly", "no"] as const).map((u) => undoTag(e(u))), ["undo takes it back", "undo takes back part", "can't be undone"]);
+  assert.ok(matches(joined!, "can't be undone"));
+  assert.ok(matches(joined!, "connect-write.x"));
+  assert.ok(!matches(plain!, "undone"));
 });
 
 test("every plugin in this repository says what it is for, in one sentence", async () => {
