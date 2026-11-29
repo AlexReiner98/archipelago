@@ -24,7 +24,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu, windows]
-        # The minimum in package.json's engines, and the newest release.
+        # The minimum in package.json's engines, and the newest stable release.
+        # "latest" is only the check's name: setup-node's own `latest` can be
+        # a pre-release. `*` never is, and check-latest looks past the Node
+        # versions already on the runner, which can be older.
         node: ["22.18.0", "latest"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,7 +35,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version: ${{ matrix.node == 'latest' && '*' || matrix.node }}
+          check-latest: ${{ matrix.node == 'latest' }}
           cache: npm
       - run: npm ci
       - run: npm run check
