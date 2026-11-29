@@ -299,17 +299,29 @@ const mcp: Plugin<McpConfig> = {
       async run(input: { said: string; about?: Id[]; replaces?: Id }, call: ActionContext) {
         const said = typeof input.said === "string" ? input.said.trim() : "";
         if (!said) throw new Refused({ code: "mcp.said", message: "Say something: said can't be empty.", by: { plugin: "mcp" } });
-        const about = [...new Set([...(input.about ?? []), ...(input.replaces ? [input.replaces] : [])])].slice(0, GET_MAX);
-        const there = await graph.get(about);
-        const gone = about.filter((_, i) => !there[i]);
+        // What it replaces is tied by supersedes alone, apart from about, so about's bound never drops it.
+        const old = input.replaces || undefined;
+        const about = [...new Set(input.about ?? [])].filter((id) => id !== old).slice(0, GET_MAX);
+        const ends = old ? [old, ...about] : about;
+        const there = await graph.get(ends);
+        const gone = ends.filter((_, i) => !there[i]);
         if (gone.length) throw new Refused({ code: "mcp.missing", message: `There is no item ${gone.join(", ")}.`, by: { plugin: "mcp" } });
-        const { id } = await call.call<{ id: Id }>("items.create", { type: "record", title: said, fields: { kind: "said" } });
-        if (input.replaces) await call.call("items.set", { id: input.replaces, fields: { status: "superseded" } });
-        // items.link reads its ends from the graph, where the new record isn't yet: its links are written here.
-        for (const to of about) {
-          const link = `i_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-          call.write([["+", link, "type", "about"], ["+", link, "from", id], ["+", link, "to", to]]);
+        if (old) {
+          const type = there[0]!.type;
+          const t = typesRead.get(type);
+          if (!t || !("base" in t) || t.base !== "record") {
+            throw new Refused({ code: "mcp.replaces", message: `replaces takes a record, and ${old} is of type ${type}.`, by: { plugin: "mcp" } });
+          }
         }
+        const { id } = await call.call<{ id: Id }>("items.create", { type: "record", title: said, fields: { kind: "said" } });
+        if (old) await call.call("items.set", { id: old, fields: { status: "superseded" } });
+        // items.link reads its ends from the graph, where the new record isn't yet: its links are written here.
+        const tie = (type: string, to: Id) => {
+          const link = `i_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+          call.write([["+", link, "type", type], ["+", link, "from", id], ["+", link, "to", to]]);
+        };
+        if (old) tie("supersedes", old);
+        for (const to of about) tie("about", to);
         return { id };
       },
     });

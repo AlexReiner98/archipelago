@@ -52,6 +52,11 @@ a flavour counting as its base. Edition 1's plugins ship five: `part_of`,
 `depends_on`, `waits_on` (to an actor), `bears_on` (to a question) and
 `about`. A grouping is a link, never a field.
 
+Added since, with no new edition (a kind of link is its plugin's
+vocabulary): `supersedes`, from a record to the record it replaces, held
+acyclic. It says what replaced a record; that the old one no longer stands
+is its status. Neither sets the other.
+
 ## Acyclic kinds of link
 
 Edition 11: a plugin can hold a kind of link acyclic (`types.acyclic`), so
