@@ -79,6 +79,8 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
   const hosted = !!origins.length || !!hosts.length;
   return [
     { id: "graph", plugin: "plugins/graph/index.ts", config: { db: join(data, "graph.sqlite") } },
+    // Reads of granted types only, each recorded: nothing is granted here, so each is refused (plugins/graph-scope).
+    { id: "graph-scope", plugin: "plugins/graph-scope/index.ts" },
     { id: "action", plugin: "plugins/action/index.ts" },
     { id: "types", plugin: "plugins/types/index.ts" },
     { id: "work", plugin: "plugins/work/index.ts" },
@@ -136,5 +138,7 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
         onListen: (p: number) => console.log(`bridge on http://127.0.0.1:${p}`),
       },
     },
+    // The record of scoped reads, for the page. Never graph.scoped itself.
+    { id: "graph-scope-serve", plugin: "plugins/graph-scope/serve.ts" },
   ];
 }

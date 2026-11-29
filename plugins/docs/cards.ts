@@ -221,7 +221,8 @@ export function byFolder(docs: PluginDoc[]): PluginDoc[] {
     groups.set(k, [...(groups.get(k) ?? []), d]);
   }
   return [...groups].map(([id, ds]) => {
-    if (ds.length === 1) return { ...ds[0]!, id };
+    const ids = [...new Set(ds.flatMap((d) => [d.id, ...(d.parts ?? [])]))];
+    if (ds.length === 1) return { ...ds[0]!, id, ids };
     const effects = ds.flatMap((d) => d.effects ?? []);
     const w = worst(ds);
     const places = new Map<string, number>();
@@ -233,6 +234,7 @@ export function byFolder(docs: PluginDoc[]): PluginDoc[] {
     return {
       ...ds[0]!,
       id,
+      ids,
       about: (ds.find((d) => d.id === id) ?? ds.find((d) => d.about))?.about,
       effects: effects.length ? effects : undefined,
       effectsUnread: ds.some((d) => d.effectsUnread) || undefined,
