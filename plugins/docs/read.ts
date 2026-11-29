@@ -81,6 +81,8 @@ export interface GuideEntry {
 
 export interface PluginDoc {
   id: string;
+  /** The ids of every plugin on the card, children included: a card is named for its folder, which may be none of them. Set when plugins are joined (cards.ts). */
+  ids?: string[];
   /** What it is for, in one plain sentence: the plugin declares it (`about`). */
   about?: string;
   /** What it does outside the map, as it declares it (spec/effect.md). None here means none declared, not that there are none. */

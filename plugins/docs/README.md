@@ -34,6 +34,8 @@ are any.
   server half and a page half, a plugin and its tool) are one card, named
   for the folder (`byFolder`). What uses what is read in each runtime
   before the halves join, so the page's bridge is no tie on the server.
+  A card keeps the ids of its plugins (`ids`), for what is known by plugin,
+  such as scoped reads ([graph-scope](../graph-scope/README.md)).
 - **What it is for** is the plugin's own `about` (`Plugin` in
   [runtime/core.ts](../../runtime/core.ts)), one plain sentence for a
   person. A test holds every plugin in this repository to it.

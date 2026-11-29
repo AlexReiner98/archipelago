@@ -64,6 +64,10 @@ by package name. `plugins check` holds one made with the SDK to that.
   undone. A UI never writes directly.
 - Read the graph or the exchange in bounded pages: ids given, or a limit
   and a cursor.
+- If it needs only a few types, it can read with `graph.scoped` (proposed
+  edition 13, so it can still change) instead of `graph.read`. Each read is
+  recorded, and refused unless its type is granted to the plugin, as none
+  is to begin with ([graph-scope](../plugins/graph-scope/README.md)).
 - Style with the shared tokens only ([style](../spec/style.md)).
 
 ## Ship it
