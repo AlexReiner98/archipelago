@@ -89,7 +89,8 @@ After the join, the later change wins, **field by field**, by commit time:
   never fails with `graph.conflict`. A field already so writes nothing,
   and a set left with nothing to write is skipped.
 
-There are no holds: every change applies, and anything can be undone.
+There are no holds: every change applies, and any change to a map can be
+undone. What a sync does besides that can't be (above).
 
 ## Two items merged into one
 

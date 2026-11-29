@@ -101,7 +101,7 @@ so it can't drift from them (`docs.read.guide()`, `docs.read.chapter(path)`).
 
 - **In order:** the path that [guide/README.md](../../guide/README.md)
   lists (what Archipelago is, first run, concepts, writing a plugin,
-  profiles and the harness, the spec), then the spec's contract docs in
+  trust, the spec), then the spec's contract docs in
   the order [spec/README.md](../../spec/README.md) links them, then every
   plugin folder's README by name. Only those files can be read.
 - **No walls of text:** a chapter's lead is open; each `##` section is

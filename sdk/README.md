@@ -63,7 +63,8 @@ links, imports worked out as they run, and paths that lead out of the
 folder. It follows imports from `archipelago.json`, so a file that both
 sides load can use neither Node nor the page.
 
-It finds mistakes. It isn't a sandbox: installing a plugin means trusting it.
+It finds mistakes. It isn't a sandbox: installing a plugin means trusting it
+([Trust](../guide/trust.md)).
 
 ## The page side
 

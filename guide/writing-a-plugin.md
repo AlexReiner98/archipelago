@@ -62,6 +62,10 @@ by package name. `plugins check` holds one made with the SDK to that.
 - Change the map only through an action it registers
   ([action](../spec/action.md)), so every change is recorded and can be
   undone. A UI never writes directly.
+- If it does something outside the map (writes a file, starts a process or
+  sends anything to another service), it lists that in `effects`, with
+  whether undo takes it back ([effect](../spec/effect.md), proposed edition
+  13). The Plugins view shows the list even while the plugin is off.
 - Read the graph or the exchange in bounded pages: ids given, or a limit
   and a cursor.
 - If it needs only a few types, it can read with `graph.scoped` (proposed
