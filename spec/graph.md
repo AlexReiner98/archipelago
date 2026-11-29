@@ -14,6 +14,8 @@ last sets, for watchers. This is what every other plugin sees of it. Types: [gra
 | `graph.stage` | Add a stage to the write chain |
 | `graph.commit` | Enter the write chain (the action plugin only) |
 | `graph.all` (12) | Every item, a page at a time |
+| `graph.scoped` (13) | Bounded reads of granted types only |
+| `graph.reads` (13) | The record of those reads |
 
 ## Items and links
 
@@ -39,6 +41,54 @@ query language, search or views are plugins built on these.
 a map whose journal doesn't reach back to its first change
 ([history](../plugins/history/README.md)). It is its own capability, so
 `graph.read` keeps its edition 1 meaning.
+
+## Scoped reads
+
+Edition 13. `graph.read` bounds how much a plugin reads, not which types,
+and its meaning is fixed. A plugin that can work with fewer types injects
+`graph.scoped` instead:
+
+| Read | Refused when |
+|---|---|
+| `get(ids)` | any item's type isn't granted: the whole read |
+| `of(type, page)` | the type isn't granted |
+| `links(id, {type, dir}, page)` | the link type isn't granted; `type` is required |
+
+- **Grants** are the provider's to hold, by plugin id, in its own config,
+  so they are the config tree's to change. A plugin with none is refused.
+  No call here grants anything, and who is reading comes from the calling
+  context (`Caller`).
+- **Exact types.** A base's grant isn't its flavours'. A link is an item, so
+  its type is granted like any other. It holds the ids at both ends, and
+  reading the items there needs their types granted.
+- **A refusal** has the code `graph.type_not_granted` and returns nothing.
+  For `of` and `links` it names the type asked for. For `get` it names
+  neither item nor type, though it still says that one of the ids is an
+  item of a type not granted.
+- The bounds are `graph.read`'s.
+
+It limits only a plugin with no other way to read the map. `graph.read`,
+`graph.watch`, `graph.all` and a write stage see every type, and leave no
+record. An action the plugin calls, the exchange or another plugin's
+capability can also give it what it wasn't granted. A plugin that imports
+its way around capabilities is neither limited nor recorded. Grants are for
+plugins, not for the person or agent using one.
+
+## The record of reads
+
+Edition 13. Each `graph.scoped` read leaves one record, refused or not:
+when, which plugin, the actor and run where the context has them, the
+method, the types, how many came back and whether it was allowed. It never
+holds an item's id or contents. A `get` that was refused records no types.
+
+`graph.reads` gives them newest first, a page at a time, by plugin or run,
+and live. Its provider keeps the newest, up to a limit of its own, and says
+whether they outlive a restart. Reading the record leaves none.
+
+They aren't exchange events. Every [exchange](exchange.md) event has a run
+and is added by the provider of `agent.run`, and a plugin's own reads may
+have no run. Where a record has a run, a view can show it beside that run's
+events.
 
 ## Watch
 

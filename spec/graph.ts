@@ -2,7 +2,7 @@
  * graph: bounded reads, live watch, the write chain. See graph.md.
  */
 import type { Committed, Proposed } from "./changeset.ts";
-import type { Capability, Cursor, Dispose, Id, Json, Page, PageRequest } from "./common.ts";
+import type { Actor, Capability, Cursor, Dispose, Id, Json, Page, PageRequest, PluginId, Time } from "./common.ts";
 
 /** No read returns more than this many items, whatever it asks for. */
 export const LIMIT_MAX = 500;
@@ -45,6 +45,71 @@ export interface GraphRead {
 export interface GraphAll {
   /** At most LIMIT_MAX items a page, in a stable order. */
   all(page?: PageRequest): Promise<Page<Item>>;
+}
+
+/** A refused `graph.scoped` read's code: a type the calling plugin wasn't granted. */
+export const TYPE_NOT_GRANTED = "graph.type_not_granted";
+
+/**
+ * `graph.scoped`, edition 13: bounded reads of the types granted to the
+ * calling plugin, and no others. Its provider holds the grants, and a plugin
+ * with none is refused. Exact types only: a base's grant isn't its flavours',
+ * and a link's type is granted like any other. A refused read throws
+ * `Refused` with the code TYPE_NOT_GRANTED and returns nothing. Every read,
+ * refused or not, leaves one record (`graph.reads`).
+ */
+export interface GraphScoped {
+  /**
+   * At most LIMIT_MAX ids. A missing id gives `null` in its place. When any
+   * item's type isn't granted, the whole read is refused, and the refusal
+   * names neither the item nor its type.
+   */
+  get(ids: Id[]): Promise<(Item | null)[]>;
+  /** Items of one granted type, in a stable order. */
+  of(type: string, page?: PageRequest): Promise<Page<Item>>;
+  /** Links of one granted link type at an item. The type is required. */
+  links(id: Id, opts: { type: string; dir: Direction }, page?: PageRequest): Promise<Page<Link>>;
+}
+
+/** One read made through `graph.scoped`, refused or not. Never an item's id or contents. */
+export interface ReadRecord {
+  /** The record's own id. */
+  id: string;
+  time: Time;
+  /** The plugin that read, and the actor and run where its context has them. */
+  plugin: PluginId;
+  actor?: Actor;
+  run?: string;
+  /** The read that was called: `get`, `of` or `links`. Open: a reader shows one it doesn't know as it is. */
+  method: string;
+  /** For `of` and `links`, the type asked for. For `get`, the types of the items returned: none when it was refused. */
+  types: string[];
+  /** How many items or links came back. */
+  count: number;
+  /** False when the read was refused. */
+  ok: boolean;
+}
+
+/** Which records. Every key narrows; none means all. */
+export interface ReadFilter {
+  plugin?: PluginId;
+  run?: string;
+}
+
+/**
+ * `graph.reads`, edition 13: the record of reads made through
+ * `graph.scoped`. Its provider keeps the newest, up to a limit of its own.
+ * Reading the record leaves none.
+ */
+export interface GraphReads {
+  /**
+   * Newest first, at most LIMIT_MAX a page. A cursor goes on to older
+   * records whatever was recorded since, and gives an empty last page once
+   * no older one is kept.
+   */
+  list(filter?: ReadFilter, page?: PageRequest): Promise<Page<ReadRecord>>;
+  /** Calls `on` with each matching record as it is made. */
+  watch(filter: ReadFilter, on: (read: ReadRecord) => void): Dispose;
 }
 
 /** What a watcher wants to hear about. Every key narrows; none means all. */
@@ -102,6 +167,8 @@ export interface Capabilities {
   "graph.stage": GraphStage;
   "graph.commit": GraphCommit;
   "graph.all": GraphAll;
+  "graph.scoped": GraphScoped;
+  "graph.reads": GraphReads;
 }
 
 export const capabilities: Capability[] = [
@@ -110,4 +177,6 @@ export const capabilities: Capability[] = [
   { key: "graph.stage", since: 1, doc: "Adds a check or record stage to the write chain." },
   { key: "graph.commit", since: 1, doc: "Sends a change set (changeset format, edition 1) down the write chain; all or nothing." },
   { key: "graph.all", since: 12, doc: "Every item, a bounded page at a time, in the order each was first made: what a checkpoint of the log reads." },
+  { key: "graph.scoped", since: 13, doc: "Bounded reads of the types granted to the calling plugin; any other is refused, and each read is recorded." },
+  { key: "graph.reads", since: 13, doc: "The record of reads made through graph.scoped, newest first in bounded pages, and live: never an item's id or contents." },
 ];
