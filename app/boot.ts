@@ -77,6 +77,8 @@ const host = await startBrowser({
     { id: "item", plugin: "plugins/item/index.ts" },
     // On the item page: merge it with its twin, after a confirm that says what stays and what goes (plugins/items).
     { id: "items", plugin: "plugins/items/view.ts" },
+    // On the item page: who made it, and the run and call it was told in (plugins/origin).
+    { id: "origin", plugin: "plugins/origin/view.ts" },
     { id: "style-view", plugin: "plugins/style/view.ts" },
     { id: "docs", plugin: "plugins/docs/view.ts" },
     { id: "guide", plugin: "plugins/docs/guide.ts" },
