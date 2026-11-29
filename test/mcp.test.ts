@@ -8,6 +8,7 @@ import type { AgentNode, AgentRun, AgentTree } from "../spec/agent.ts";
 import type { Dispose } from "../spec/common.ts";
 import type { ExchangeRead } from "../spec/exchange.ts";
 import type { GraphRead } from "../spec/graph.ts";
+import type { TypesDefine } from "../spec/types.ts";
 import { Runtime, type Context, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
 import action from "../plugins/action/index.ts";
@@ -18,7 +19,7 @@ import graph from "../plugins/graph/index.ts";
 import history from "../plugins/history/index.ts";
 import items from "../plugins/items/index.ts";
 import links from "../plugins/links/index.ts";
-import mcp, { DESCRIPTIONS } from "../plugins/mcp/index.ts";
+import mcp, { DESCRIPTIONS, GET_MAX } from "../plugins/mcp/index.ts";
 import type { McpHost, ToolDef } from "../plugins/mcp/host.ts";
 import question from "../plugins/question/index.ts";
 import record from "../plugins/record/index.ts";
@@ -53,7 +54,7 @@ function hostPlugin(served: Map<string, ToolDef>): Plugin {
   };
 }
 
-const probe: Plugin = { id: "probe", inject: ["graph.read", "exchange.read", "agent.tree", "agent.node", "action.invoke"], apply() {} };
+const probe: Plugin = { id: "probe", inject: ["graph.read", "exchange.read", "agent.tree", "agent.node", "action.invoke", "types.define"], apply() {} };
 
 async function setup() {
   const dir = await mkdtemp(join(tmpdir(), "mcp-"));
@@ -89,6 +90,7 @@ async function setup() {
     call,
     graph: () => p.get<GraphRead>("graph.read"),
     exchange: () => p.get<ExchangeRead>("exchange.read"),
+    define: () => p.get<TypesDefine>("types.define"),
     tree: () => p.get<AgentTree>("agent.tree"),
     node: () => p.get<AgentNode>("agent.node"),
     agent: () => toolRun().agent,
@@ -260,6 +262,92 @@ test("tell keeps what the agent concluded as a record about its items, in one ch
     const entry = await s.call("act", { action: "history.get", input: { change: second.json.change } });
     assert.equal(entry.json.output.header.run, RUN, "said in the run, as the agent");
     assert.match((await s.call("tell", { said: "x", about: ["i_none"] })).text, /no item i_none/);
+  } finally {
+    await s.close();
+  }
+});
+
+/** The links of `kind` (any, absent) from `from` to `to`. */
+async function between(s: Awaited<ReturnType<typeof setup>>, from: string, to: string) {
+  return (await s.graph().links(from, { dir: "out" })).items.filter((l) => l.to === to).map((l) => l.type);
+}
+
+test("tell's replaces links the new record to the old with supersedes, not about, and one undo takes it all back", async () => {
+  const s = await setup();
+  try {
+    const task = (await s.call("act", { action: "items.create", input: { type: "work", title: "Serve the map" } })).json.output.id;
+    const old = (await s.call("tell", { said: "Six tools are enough.", about: [task] })).json.id;
+    // Named in about as well: still the one link.
+    const next = await s.call("tell", { said: "Six tools, one of them act.", about: [task, old], replaces: old });
+    assert.ok(!next.isError, next.text);
+    assert.deepEqual(await between(s, next.json.id, old), ["supersedes"], "from the new record to the old");
+    assert.deepEqual(await between(s, old, next.json.id), []);
+    assert.deepEqual(await between(s, next.json.id, task), ["about"]);
+
+    // An agent follows it from the old record to what replaced it.
+    const walked = (await s.call("query", { find: `id:${old}`, walk: { over: "supersedes", dir: "in", steps: 1 } })).json;
+    assert.ok(walked.items.some((i: { id: string }) => i.id === next.json.id));
+
+    const undone = await s.call("act", { action: "history.undo", input: { change: next.json.change } });
+    assert.ok(!undone.isError, undone.text);
+    assert.equal((await s.graph().get([old]))[0]!.fields.status, "current");
+    assert.ok(!(await s.graph().get([next.json.id]))[0]);
+    assert.deepEqual((await s.graph().links(old, { type: "supersedes", dir: "both" })).items, []);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a full about list doesn't cost tell its supersedes link, or its check of what it replaces", async () => {
+  const s = await setup();
+  try {
+    const about: string[] = [];
+    for (let i = 0; i < GET_MAX; i++) about.push((await s.call("act", { action: "items.create", input: { type: "work", title: `Part ${i}` } })).json.output.id);
+    const old = (await s.call("tell", { said: "Before." })).json.id;
+    const next = await s.call("tell", { said: "After.", about, replaces: old });
+    assert.ok(!next.isError, next.text);
+    assert.deepEqual(await between(s, next.json.id, old), ["supersedes"]);
+    assert.equal((await s.graph().links(next.json.id, { type: "about", dir: "out" }, { limit: 100 })).items.length, GET_MAX);
+    assert.match((await s.call("tell", { said: "After.", about, replaces: "i_none" })).text, /mcp\.missing.*no item i_none/);
+  } finally {
+    await s.close();
+  }
+});
+
+test("tell replaces only a record, or a flavour of one, and a refusal writes nothing", async () => {
+  const s = await setup();
+  try {
+    const task = (await s.call("act", { action: "items.create", input: { type: "work", title: "Serve the map" } })).json.output.id;
+    const records = async () => (await s.call("query", { find: "type:record" })).json.items.length;
+    const before = await records();
+    assert.match((await s.call("tell", { said: "Not a record.", replaces: task })).text, /mcp\.replaces.*work/);
+    assert.match((await s.call("tell", { said: "Nothing there.", replaces: "i_none" })).text, /mcp\.missing.*no item i_none/);
+    assert.equal(await records(), before);
+    assert.equal((await s.graph().get([task]))[0]!.fields.status, "todo");
+
+    s.define().flavour({ name: "measurement", base: "record", fields: {} });
+    const old = (await s.call("act", { action: "items.create", input: { type: "measurement", title: "12 ms" } })).json.output.id;
+    const next = await s.call("tell", { said: "It is 9 ms.", replaces: old });
+    assert.ok(!next.isError, next.text);
+    assert.deepEqual(await between(s, next.json.id, old), ["supersedes"]);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a chain of replacements can't loop, by a link or by a merge", async () => {
+  const s = await setup();
+  try {
+    const a = (await s.call("tell", { said: "First." })).json.id;
+    const b = (await s.call("tell", { said: "Second.", replaces: a })).json.id;
+    const c = (await s.call("tell", { said: "Third.", replaces: b })).json.id;
+    const loop = await s.call("act", { action: "items.link", input: { type: "supersedes", from: a, to: c } });
+    assert.match(loop.text, /would close a loop|schema\.cycle/);
+    // c supersedes b supersedes a: c and a as one would supersede b and be superseded by it.
+    const merged = await s.call("act", { action: "items.merge", input: { keep: c, drop: a } });
+    assert.match(merged.text, /would close a loop|schema\.cycle/);
+    assert.ok((await s.graph().get([a]))[0], "the merge wrote nothing");
+    assert.deepEqual([await between(s, c, b), await between(s, b, a), await between(s, a, c)], [["supersedes"], ["supersedes"], []]);
   } finally {
     await s.close();
   }

@@ -41,17 +41,29 @@ async function setup(tree = TREE) {
   return { rt, loader, errors, p };
 }
 
-test("the four bases and five links are defined, each with its statuses and the common fields", async () => {
+test("the four bases and six links are defined, each with its statuses and the common fields", async () => {
   const { errors, p } = await setup();
   assert.deepEqual(errors, []);
   const { types: ts, links: ls } = p.read().all();
   assert.deepEqual(ts.map((t) => t.name), ["work", "question", "record", "actor"]);
-  assert.deepEqual(ls.map((l) => l.name), ["part_of", "depends_on", "waits_on", "bears_on", "about"]);
+  assert.deepEqual(ls.map((l) => l.name), ["part_of", "depends_on", "waits_on", "bears_on", "about", "supersedes"]);
   const w = p.read().get("work") as TypeInfo;
   assert.deepEqual(w.statuses, { open: ["todo", "doing"], closed: ["done", "dropped"] });
   assert.ok(w.fields.title && w.fields.note && w.fields.status && w.fields.priority);
   assert.equal(w.plugin, "work");
   assert.deepEqual((p.read().get("waits_on") as LinkInfo).to, ["actor"]);
+  const s = p.read().get("supersedes") as LinkInfo;
+  assert.deepEqual([s.from, s.to, s.plugin], [["record"], ["record"], "links"]);
+});
+
+test("the links plugin holds supersedes acyclic, and lets it go when it unloads", async () => {
+  const { loader, rt, errors, p } = await setup();
+  assert.deepEqual(p.acyclic().held(), ["supersedes"]);
+  await loader.apply(TREE.filter((e) => e.id !== "links"));
+  await rt.settle();
+  assert.deepEqual(p.acyclic().held(), []);
+  assert.equal(p.read().get("supersedes"), undefined);
+  assert.deepEqual(errors, []);
 });
 
 test("each base is drawn in the shape its plugin names; one none names takes the first shape left", async () => {
@@ -185,15 +197,15 @@ test("a kind of link is held acyclic while any plugin holds it", async () => {
   const { p } = await setup();
   let heard = 0;
   p.acyclic().watch(() => heard++);
-  assert.deepEqual(p.acyclic().held(), []);
+  assert.deepEqual(p.acyclic().held(), ["supersedes"], "the links plugin's own");
   const one = p.acyclic().hold("depends_on");
   const two = p.acyclic().hold("depends_on");
   p.acyclic().hold("needs");
-  assert.deepEqual(p.acyclic().held(), ["depends_on", "needs"]);
+  assert.deepEqual(p.acyclic().held(), ["depends_on", "needs", "supersedes"]);
   await one();
-  assert.deepEqual(p.acyclic().held(), ["depends_on", "needs"]);
+  assert.deepEqual(p.acyclic().held(), ["depends_on", "needs", "supersedes"]);
   await two();
-  assert.deepEqual(p.acyclic().held(), ["needs"]);
+  assert.deepEqual(p.acyclic().held(), ["needs", "supersedes"]);
   assert.equal(heard, 5);
   assert.throws(() => p.acyclic().hold(""), /Name the kind of link/);
 });
