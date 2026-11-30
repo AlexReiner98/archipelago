@@ -18,7 +18,8 @@
  * written (scripts/maps.ts `takenOf`).
  *
  * --port moves all three (page, page + 1, page + 2); --no-watch turns hot
- * reload off, for the page and the plugins. ARCHIPELAGO_PORT and
+ * reload off, for the page and the plugins, so nothing is watched. Without
+ * it, the server and the page each watch every loaded plugin folder too. ARCHIPELAGO_PORT and
  * ARCHIPELAGO_WATCH=0 set the same, so scripts/live.ts can start any commit:
  * an older one ignores them and runs on the default ports.
  *
@@ -65,8 +66,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { NodeHost } from "../runtime/node.ts";
-import { serve } from "../runtime/serve.ts";
-import { chooseFolders, FROM_WORDS, loadFolders, missingLine, mounts, pageEntries, serverEntries, type Folder } from "../runtime/folders.ts";
+import { serve, type DevServer } from "../runtime/serve.ts";
+import type { Hot } from "../plugins/serving/index.ts";
+import { chooseFolders, FROM_WORDS, holds, loadFolders, missingLine, mounts, pageEntries, serverEntries, type Folder } from "../runtime/folders.ts";
 import { pageAccess, serverTree } from "./tree.ts";
 import { temporaryPlace } from "../scripts/place.ts";
 import { claim, commitOf, freePort, hasMap, homeOf, letPortGo, MAP_NAME, mapDir, release, snapshot, sourceOf, takenLine, takenOf, update } from "../scripts/maps.ts";
@@ -140,19 +142,47 @@ if (map) {
 const away = temporaryPlace(data);
 if (away) console.log(`note: this map's data (${data}) won't last: ${away}. To keep a map, run it from a checkout in a folder you keep (README, "Set it up to keep").`);
 
+// What hot reload does with each folder, as it is when asked (plugins/serving). The page server starts last.
+let page: DevServer | undefined;
+const holders = folders.map((f) => ({ ...f, holds: holds(f) }));
+const hot = (): Hot => ({
+  on: values.watch,
+  folders: Object.fromEntries(
+    holders.map((f) => [f.name, {
+      server: { unwatched: host.unwatched(f.dir), ...host.reloads.state(f.holds) },
+      page: { unwatched: page ? page.unwatched(f.dir) : "the page server is starting" },
+    }]),
+  ),
+});
+/** What is wrong in the folders, each said once. */
+let problems: string[] = [];
+/** Says in a line that a folder isn't watched, and has open pages ask again. */
+const unwatched = (side: string) => (dir: string, why: string) => {
+  const f = folders.find((x) => x.dir === dir);
+  console.error(`${f ? `plugin folder ${f.name}` : dir}: the ${side} isn't watching it (${why}); restart to watch it again`);
+  page?.tell();
+};
+
 const tree = [...serverTree({
   data,
   port: PAGE,
   write: values.write,
-  serving: { root, ...(map ? { map } : {}), ...(commit ? { commit } : {}), folders: pluginFolders },
+  serving: { root, ...(map ? { map } : {}), ...(commit ? { commit } : {}), folders: pluginFolders, hot },
   ...(values.checkout ? { checkout: values.checkout } : {}),
 }), ...serverEntries(folders, { write: values.write, data })];
 
 const host = new NodeHost({
   tree,
   base: pathToFileURL(root + "/").href,
-  watch: values.watch ? join(root, "plugins") : undefined,
-  onReload: (r) => r.reloaded.length && console.log(`reloaded ${r.reloaded.join(", ")}`),
+  watch: values.watch ? [join(root, "plugins"), ...folders.map((f) => f.dir)] : undefined,
+  onUnwatched: unwatched("server"),
+  onReload: (r) => {
+    if (r.reloaded.length) console.log(`reloaded ${r.reloaded.join(", ")}`);
+    const now = holders.flatMap((f) => host.reloads.state(f.holds).problems.map((p) => `plugin folder ${f.name}: ${p}`));
+    for (const line of now) if (!problems.includes(line)) console.error(line);
+    problems = now;
+    page?.tell();
+  },
 });
 host.runtime.onError = (fiber, error) => console.error(`[${fiber.plugin.id}]`, error);
 await host.start();
@@ -162,12 +192,23 @@ for (const s of host.loader.status()) {
 }
 // A note's pictures: <data>/files, at /files/ on the page's own origin.
 // Plugin folders' page files at /ext/<name>/, and their page entries at /app/plugins.json (runtime/folders.ts).
-const page = await serve({ port: PAGE, root, watch: values.watch, files: join(data, "files"), bridge: PAGE + 2, mounts: mounts(folders), plugins: pageEntries(folders), ...pageAccess({ port: PAGE }) });
-console.log(`${map ? `map ${map}: ` : ""}map on ${page.url}app/${values.watch ? "" : " (hot reload off)"}`);
-for (const f of folders) console.log(`plugin folder ${f.name}: ${f.server.length} server, ${f.page.length} page entries, from ${f.dir}${chosen.from ? ` (${FROM_WORDS[chosen.from]})` : ""}`);
+const served = (page = await serve({
+  port: PAGE,
+  root,
+  watch: values.watch,
+  files: join(data, "files"),
+  bridge: PAGE + 2,
+  mounts: mounts(folders),
+  plugins: pageEntries(folders),
+  log: (line) => console.log(line),
+  onUnwatched: unwatched("page"),
+  ...pageAccess({ port: PAGE }),
+}));
+console.log(`${map ? `map ${map}: ` : ""}map on ${served.url}app/${values.watch ? "" : " (hot reload off)"}`);
+for (const f of folders) console.log(`plugin folder ${f.name}: ${f.server.length} server, ${f.page.length} page entries, from ${f.dir}${chosen.from ? ` (${FROM_WORDS[chosen.from]})` : ""}${host.unwatched(f.dir) || served.unwatched(f.dir) ? "" : ", reloads as you edit"}`);
 
 const stop = async () => {
-  await page.close();
+  await served.close();
   await host.stop();
   process.exit(0);
 };

@@ -8,12 +8,12 @@
  * module graph. When a file changes, the change and every module that
  * imports it get new versions (Algorithm 8), and `/@hmr` tells every page
  * which modules were accepted, at what version. The page's loader then
- * re-imports the entries built on them. `/` sends the browser to the app,
- * `/app/`.
+ * re-imports the entries built on them. A mounted plugin folder is watched
+ * too (watch.ts), its files by their `/ext/<name>/` addresses. `/` sends the
+ * browser to the app, `/app/`.
  *
  *   node runtime/serve.ts [port] [root]
  */
-import { watch } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
@@ -22,6 +22,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { refuse, type LocalAccess } from "./guard.ts";
 import { ModuleGraph } from "./hmr.ts";
 import type { Entry } from "./loader.ts";
+import { watchDirs } from "./watch.ts";
 
 const TYPES: Record<string, string> = {
   ".ts": "text/javascript",
@@ -47,9 +48,20 @@ const PACKAGE = "archipelago/";
 /** The runtime's own modules: a change to one needs a reload of the page. */
 const declined = (path: string) => path.startsWith("/runtime/");
 
+/** A path as a URL has it, which is how the graph and the page name a module. */
+const pathOf = (path: string) => {
+  const url = new URL("http://x");
+  url.pathname = path;
+  return url.pathname;
+};
+
 export interface DevServer {
   url: string;
   graph: ModuleGraph;
+  /** Tells the open pages that something changed which reloads nothing in them: the server's plugins, say. */
+  tell(): void;
+  /** Why a directory (the root, or a mount's) isn't watched; undefined while it is. */
+  unwatched(dir: string): string | undefined;
   close(): Promise<void>;
 }
 
@@ -62,10 +74,27 @@ export interface DevServer {
  * plugin folders, each name's folder at `/ext/<name>/`, nothing outside it,
  * and `plugins` is what `/app/plugins.json` lists: the page's entries from
  * those folders, which the page adds to its tree (runtime/folders.ts).
+ * `log` is told, in a line each, when a folder's change is sent to the open
+ * pages and when a module can't be served. `onUnwatched` is told when the
+ * root or a folder isn't watched, and why.
  */
-export async function serve(options: { port?: number; root?: string; watch?: boolean; files?: string; bridge?: number; mounts?: Record<string, string>; plugins?: Entry[] } & LocalAccess = {}): Promise<DevServer> {
+export async function serve(
+  options: {
+    port?: number;
+    root?: string;
+    watch?: boolean;
+    files?: string;
+    bridge?: number;
+    mounts?: Record<string, string>;
+    plugins?: Entry[];
+    log?: (line: string) => void;
+    onUnwatched?: (dir: string, why: string) => void;
+  } & LocalAccess = {},
+): Promise<DevServer> {
   const root = resolve(options.root ?? join(fileURLToPath(import.meta.url), "../.."));
   const mounted = Object.entries(options.mounts ?? {}).map(([name, dir]) => ({ at: `/ext/${name}/`, dir: resolve(dir) }));
+  /** Why a module can't be served, so it is logged once. */
+  const wrong = new Map<string, string>();
   const files = options.files && resolve(options.files);
   const graph = new ModuleGraph();
   const clients = new Set<ServerResponse>();
@@ -142,8 +171,20 @@ export async function serve(options: { port?: number; root?: string; watch?: boo
       const ext = extname(file);
       if (ext === ".ts" || ext === ".js") {
         let code = body.toString("utf8");
-        if (ext === ".ts") code = stripTypeScriptTypes(code, { mode: "strip" });
-        body = rewrite(path, code);
+        const at = pathOf(path);
+        try {
+          if (ext === ".ts") code = stripTypeScriptTypes(code, { mode: "strip" });
+        } catch (e) {
+          const why = (e as Error).message;
+          if (wrong.get(at) !== why) options.log?.(`page: ${at} won't load (${why.replace(/\s+/g, " ").trim().slice(0, 300)})`);
+          wrong.set(at, why);
+          // Known from now on, so that fixing it is sent.
+          if (!graph.has(at)) graph.setImports(at, []);
+          res.writeHead(500, { "content-type": "text/plain", "cache-control": "no-store" }).end(`${path}: ${why}`);
+          return;
+        }
+        wrong.delete(at);
+        body = rewrite(at, code);
       }
       res.writeHead(200, { "content-type": TYPES[ext] ?? "application/octet-stream", "cache-control": "no-store" });
       res.end(body);
@@ -152,22 +193,26 @@ export async function serve(options: { port?: number; root?: string; watch?: boo
     }
   });
 
-  let pending = new Set<string>();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const watcher = options.watch === false ? undefined : watch(root, { recursive: true }, (_e, name) => {
-    if (!name || name.includes("node_modules") || name.startsWith(".git")) return;
-    pending.add("/" + name.replaceAll("\\", "/"));
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      const changed = [...pending].filter((p) => graph.has(p));
-      pending = new Set();
-      if (!changed.length) return;
+  const push = (message: { changed: string[]; accepted: string[]; versions: Record<string, number>; restart: string[] }) => {
+    for (const c of clients) c.write(`data: ${JSON.stringify(message)}\n\n`);
+  };
+  // A folder inside the root is served at two addresses: both are named, in one message.
+  const places = [{ at: "/", dir: root }, ...mounted];
+  const watching = options.watch === false ? undefined : watchDirs(places.map((p) => p.dir), {
+    key: (at, path) => {
+      const module = pathOf(places[at]!.at + path);
+      return graph.has(module) ? module : undefined;
+    },
+    changed: (keys) => {
+      const changed = [...keys];
       const { accepted, declined: restart } = graph.classify(changed, declined);
       graph.bump(accepted);
       const versions = Object.fromEntries([...accepted].map((p) => [p, graph.version(p)]));
-      const data = JSON.stringify({ accepted: [...accepted], versions, restart: [...restart] });
-      for (const c of clients) c.write(`data: ${data}\n\n`);
-    }, 50);
+      push({ changed, accepted: [...accepted], versions, restart: [...restart] });
+      const ext = changed.filter((p) => p.startsWith("/ext/"));
+      if (ext.length) options.log?.(`page: sent ${ext.join(", ")} to ${clients.size} open page${clients.size === 1 ? "" : "s"}`);
+    },
+    failed: options.onUnwatched,
   });
 
   await new Promise<void>((ok) => server.listen(options.port ?? 0, "127.0.0.1", ok));
@@ -176,9 +221,12 @@ export async function serve(options: { port?: number; root?: string; watch?: boo
   return {
     url: `http://127.0.0.1:${port}/`,
     graph,
+    tell: () => push({ changed: [], accepted: [], versions: {}, restart: [] }),
+    unwatched: (dir) => (watching ? watching.unwatched(resolve(dir)) : "hot reload is off"),
     close: async () => {
-      watcher?.close();
+      watching?.close();
       for (const c of clients) c.end();
+      clients.clear();
       await new Promise<void>((ok) => server.close(() => ok()));
     },
   };

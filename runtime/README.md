@@ -8,9 +8,10 @@ stripping) and in the browser (the dev server strips types).
 |---|---|---|
 | [core.ts](core.ts) | Effects, coeffects, fibers, the Caller | §3.1–3.3, §5.1 |
 | [loader.ts](loader.ts) | The config tree: load, unload, disable, order | §5.2.1 |
-| [hmr.ts](hmr.ts) | The module graph HMR walks | §5.2.2 |
-| [node.ts](node.ts) | Node host: resolve hook, watcher, HMR | |
-| [serve.ts](serve.ts) | Dev server for the browser: types stripped, HMR pushed; with `files`, that folder's raster images at `/files/`; with `mounts`, plugin folders at `/ext/<name>/` | |
+| [hmr.ts](hmr.ts) | The module graph HMR walks, and what each host's reloads did (`Reloads`) | §5.2.2 |
+| [watch.ts](watch.ts) | Watches directories for both hosts' HMR | |
+| [node.ts](node.ts) | Node host: resolve hook, HMR of the directories it is given | |
+| [serve.ts](serve.ts) | Dev server for the browser: types stripped, HMR pushed; with `files`, that folder's raster images at `/files/`; with `mounts`, plugin folders at `/ext/<name>/`, watched too | |
 | [folders.ts](folders.ts) | Plugin folders kept outside this repository: their `<folder>/archipelago.json`, read into server and page entries | |
 | [guard.ts](guard.ts) | What every local server checks first: its own Host, and no foreign Origin | |
 | [browser.ts](browser.ts) | Browser host | |
@@ -121,9 +122,46 @@ names it and lists its entries, paths relative to it:
 - `npm run map -- plugins new <dir>` makes one with nothing to install,
   and `plugins check`, `test` and `try` work on it
   ([sdk](../sdk/README.md)).
-- A folder's page files are not watched: a change to one needs a reload.
+- Its files are watched while hot reload is on
+  ([below](#editing-a-plugin-folder)).
 - No sandbox: a folder's plugins are trusted as this repository's are
   ([Trust](../guide/trust.md)).
+
+### Editing a plugin folder
+
+While hot reload is on, the server watches this repository's `plugins/` and
+every loaded folder. The page server watches this repository and every
+loaded folder. A change reloads the entries whose module it reaches,
+helper files included, and the plugins that use what they provide. A file
+that both sides use reloads on both, and one that only the page uses never
+reloads the server's plugin. The page itself isn't reloaded.
+
+- **The two sides reload separately.** They can differ for a moment, or for
+  longer when one side fails. Nothing makes them match.
+- **A version that doesn't import** leaves the old one running on that
+  side. The failed change is kept: the next change that reaches any of its
+  modules reloads all of its entries, so a fix in one file doesn't leave
+  another entry on the old version. **A version that imports but doesn't
+  start** isn't put back.
+- **Still needs a restart:** adding or removing a folder, changing its
+  `archipelago.json`, and a change to this repository's `runtime/` or, on
+  the server, anything else outside `plugins/` and the folders. After a
+  restart, reload the open pages: the page server only knows the modules
+  it has served since it started.
+- **Not watched:** anything under `node_modules` or `.git`. A file no
+  loaded module imports, such as one in `.archipelago`, reloads nothing.
+- **A folder inside another watched directory** has no watcher of its own,
+  so one edit is one reload. A folder that can't be watched, or is moved
+  or removed, is said in one line by each side, and the rest go on. It
+  isn't watched again until a restart.
+- **`--no-watch`** (`ARCHIPELAGO_WATCH=0`) watches nothing and sends pages
+  nothing. A page you reload still gets its files from disk as they are
+  then, so it can run newer code than the server until a restart.
+
+The Plugins view says which folders are watched on each side, when each
+side last reloaded, and what is wrong ([serving](../plugins/serving/README.md)).
+The server's log says what reloaded, what was sent to pages, and why
+something couldn't. Why one page kept its old version is shown in that page.
 
 ## Running it
 

@@ -6,7 +6,8 @@
  * `/bridge/` on the page's own origin when a host in front serves both. `host` is on window, so a plugin can be turned
  * off from the console: `host.loader.edit(t => (t.find(e => e.id === "harness").disabled = true, t))`.
  */
-import { startBrowser } from "../runtime/browser.ts";
+import type { PageHot } from "../plugins/serving/view.ts";
+import { startBrowser, type BrowserHost } from "../runtime/browser.ts";
 import type { Entry } from "../runtime/loader.ts";
 
 /**
@@ -46,6 +47,20 @@ async function folderEntries(): Promise<Entry[]> {
   return [];
 }
 
+/** What hot reload did in this page, for the Plugins view (plugins/serving). */
+const asked = new Set<() => void>();
+let started: BrowserHost | undefined;
+const hot: PageHot = {
+  folder: (name) => {
+    const at = new URL(`/ext/${name}/`, location.href).href;
+    return started?.reloads.state((url) => url.startsWith(at)) ?? { problems: [] };
+  },
+  watch: (on) => {
+    asked.add(on);
+    return () => void asked.delete(on);
+  },
+};
+
 const host = await startBrowser({
   base: new URL("../", location.href).href,
   tree: [
@@ -68,7 +83,7 @@ const host = await startBrowser({
     { id: "trail", plugin: "plugins/trail/index.ts" },
     { id: "connect", plugin: "plugins/connect/view.ts" },
     // In the header: which map, commit and checkout this page talks to.
-    { id: "serving", plugin: "plugins/serving/view.ts" },
+    { id: "serving", plugin: "plugins/serving/view.ts", config: { hot } },
     { id: "sync", plugin: "plugins/sync/view.ts" },
     // Examples to copy, off until turned on (plugins/examples): a panel, and a frame of your own.
     { id: "today", plugin: "plugins/examples/today.ts", disabled: true },
@@ -90,5 +105,7 @@ const host = await startBrowser({
     ...(await folderEntries()),
   ],
 });
+started = host;
+host.onHot = () => asked.forEach((on) => on());
 host.runtime.onError = (fiber, error) => console.error(`[${fiber.plugin.id}]`, error);
 (globalThis as { host?: unknown }).host = host;
