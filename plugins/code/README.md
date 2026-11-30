@@ -25,14 +25,14 @@ agent ─▶ code { script } ─▶ has hooks? ─▶ code.executor ─▶ a pro
 | [executor.ts](executor.ts) | server | What `code.executor` is, and the limits |
 | [hosted.ts](hosted.ts) | server, hosted | `code` on a hosted map: no tool, only why. Injects `action.register` |
 | [sdk.ts](sdk.ts) | server | The tool's description, made from the other tools' schemas |
-| [host.ts](host.ts) | server | What it needs of `mcp.host` that isn't there yet |
 | [log.ts](log.ts), [words.ts](words.ts) | both, page | What the page is told, and how it says it |
 | [view.ts](view.ts) | page | The view Scripts. Injects `action.invoke`, `action.list`, `exchange.watch`, `here.declare`, `here.read`, `here.set` and `slot.fill` |
 
-**It can't be used yet.** It needs additions to `mcp.host` that are being
-built separately: the list of tools, and for each call, `hooked` and `call`.
-[host.ts](host.ts) has a copy of their types, and the tests use a fake
-host. Until the real one has them, turning the plugin on adds no tool, and
+It needs three optional parts of `mcp.host`
+([host.ts](../mcp/host.ts)): `tools`, and for each call, `hooked` and
+`call`. Claude Code's adapter has them
+([claude-code](../claude-code/README.md), "A tool that calls other
+tools"). On a host with no `tools`, turning the plugin on adds no tool, and
 the view says so.
 
 ## Writing a script
@@ -226,5 +226,8 @@ nothing to the map, and anyone who can call this map's actions can read
 every script that is kept.
 
 Tests: [test/code.test.ts](../../test/code.test.ts) (the plugin, with a
-fake executor) and [test/code-process.test.ts](../../test/code-process.test.ts)
-(the executor, with real processes).
+fake host and executor),
+[test/code-process.test.ts](../../test/code-process.test.ts) (the executor,
+with real processes) and
+[test/code-join.test.ts](../../test/code-join.test.ts) (both, on Claude
+Code's adapter).

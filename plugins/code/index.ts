@@ -22,7 +22,7 @@ import type { ActionRegister } from "../../spec/action.ts";
 import type { Json } from "../../spec/common.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { deeper, EXECUTOR, type Ended, type Executor, type Limits, type Reply } from "./executor.ts";
-import { HOST, type McpHost, type ToolDef, type ToolResult, type ToolRun } from "./host.ts";
+import { HOST, type McpHost, type ToolDef, type ToolResult, type ToolRun } from "../mcp/host.ts";
 import { ARGS_KEPT, ERROR_KEPT, READ, RESULT_KEPT, SAID_KEPT, type Call, type CodeState, type Script } from "./log.ts";
 import { describe, NAME } from "./sdk.ts";
 

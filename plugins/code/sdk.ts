@@ -10,7 +10,7 @@
  */
 import type { Json } from "../../spec/common.ts";
 import type { Limits } from "./executor.ts";
-import type { ToolDef } from "./host.ts";
+import type { ToolDef } from "../mcp/host.ts";
 
 /** A description at most, in characters: a client may cut a longer one. The types are made simpler until it fits. */
 export const DESCRIPTION_MAX = 2000;

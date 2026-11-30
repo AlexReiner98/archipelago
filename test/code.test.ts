@@ -3,8 +3,8 @@
  * script makes, the limits the plugin keeps itself, its record, the hosted
  * map, and the view's words. The executor here is a function in this file,
  * so nothing depends on the machine's speed. The real one is tested in
- * code-process.test.ts, and the host is a fake in both: the real one can't
- * make inner calls yet.
+ * code-process.test.ts. The host is a fake in both: code-join.test.ts uses
+ * the real host and executor together.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -15,7 +15,7 @@ import { Runtime } from "../runtime/core.ts";
 import { serverTree } from "../app/tree.ts";
 import code, { allowOf, LIMITS, limitsOf, MOST, saidOf, type CodeConfig } from "../plugins/code/index.ts";
 import { DEPTH, deeper, EXECUTOR, type Ended, type Executor, type Job } from "../plugins/code/executor.ts";
-import { HOST, type InnerResult, type McpHost, type ToolDef, type ToolRun } from "../plugins/code/host.ts";
+import { HOST, type InnerResult, type McpHost, type ToolDef, type ToolRun } from "../plugins/mcp/host.ts";
 import { READ, SAID_KEPT, type CodeState, type Script } from "../plugins/code/log.ts";
 import { declaration, describe, DESCRIPTION_MAX, literal, typeOf } from "../plugins/code/sdk.ts";
 import { barOf, callOf, size, stateOf, took, usedOf } from "../plugins/code/words.ts";
