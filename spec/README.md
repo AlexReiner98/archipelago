@@ -18,7 +18,7 @@ This is **edition 13**. A capability that came after edition 1 shows the edition
 | [here](here.md) | `here.declare` `here.read` `here.set` | What is being looked at, now. |
 | [types](types.md) | `types.define` `types.read` `types.mark` (10) `types.acyclic` (11) | What kinds of item and link the map holds. |
 | [profile](profile.md) | `profile.read` (5) `profile.hears` (11) | Not every node fits every run. |
-| [loader](loader.md) | `loader.tree` (7) | The config tree as a capability. |
+| [loader](loader.md) | `loader.tree` (7) `loader.entries` (13) | The config tree as a capability. |
 | [changeset](changeset.md) | (a format) | A change, written in full. |
 | [effect](effect.md) | (a format) | What a plugin does outside the map, declared so it can be shown before it happens. |
 | [frame](frame.md) | (a format) | The page around the canvas. |
@@ -41,7 +41,9 @@ plugin declares it does outside the map ([effect](effect.md)), and
 `graph.scoped` and `graph.reads`, reads of granted types only and the record
 of them ([graph](graph.md)), which the [graph-scope](../plugins/graph-scope/README.md)
 plugin provides. The Plugins view shows declared effects
-([docs](../plugins/docs/README.md)) and scoped reads. Edition 12 adds `graph.all`, every item a page
+([docs](../plugins/docs/README.md)) and scoped reads. It also adds
+`loader.entries`, a swap that changes a group of plugins or none of them, and
+the template with the plugins added since the start ([loader](loader.md)). Edition 12 adds `graph.all`, every item a page
 at a time, for a checkpoint of the log now that the log is the truth
 ([graph](graph.md)). Edition 11 adds
 `types.acyclic`, kinds of link a plugin holds acyclic, which the schema plugin

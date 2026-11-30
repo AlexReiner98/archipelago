@@ -1,10 +1,13 @@
 # Changing one plugin on a running map
 
-**A proposal. Option B, pinned copies, was chosen on 30 Nov 2026. Nothing is
-built. The spec change is open for discussion in
+**A proposal. Option B, pinned copies, was chosen on 30 Nov 2026. Step 1, the
+safe swap, is built on a branch ([what is built](#step-1-as-built)), and
+nothing else is. The spec change is open for discussion in
 [issue 82](https://github.com/AlexReiner98/archipelago/issues/82). That
-accepts nothing: the spec change, building it and any step on live aren't
-approved, and the other decisions are open.** It is based on core
+accepts nothing. The owner answered its two questions so step 1 could be
+built, but the edition isn't accepted. The other steps and any step on live
+aren't approved, and the other decisions are open. The rest of this page
+describes core `c93a4cb`, before step 1.** It is based on core
 `c93a4cb` (`origin/main`, 30 Nov 2026) and on `archipelago-apps` at
 `b7329c3`. Once it is settled, what is true moves into the READMEs and this
 file goes.
@@ -49,7 +52,7 @@ copies of exact commits**, and changes one with a declared action:
    undone.
 3. Pages put the old view away, the server switches, and then pages load
    the matching view. If the switch fails, the old version comes back.
-4. One small file, `running.json`, says which copies run. It is replaced in
+4. One small file, running.json, says which copies run. It is replaced in
    one step, only after the switch worked. **A restart always runs what it
    says and never tries a switch.** The map is then made to match it.
 
@@ -88,8 +91,8 @@ the rest.
 | Whether a plugin's unload failed | `runtime/core.ts` | `Fiber.flush` reports the failure and forgets it |
 | A running call whose plugin has changed writes nothing | `plugins/action` | It makes the commit |
 | A page finds keys added later, makes its watches again, and says which copy calls | `plugins/bridge` | The bridge's own protocol, not a spec contract |
-| Everything else: copies, checks, actions, following the item, the view | `plugins/install` (new) | A plugin, using capabilities that exist |
-| `running.json` read at start, one mount for copies, the page's list read live | `runtime/folders.ts`, `app/server.ts`, `runtime/serve.ts` | They do the same for folders now |
+| Everything else: copies, checks, actions, following the item, the view | plugins/install (new) | A plugin, using capabilities that exist |
+| running.json read at start, one mount for copies, the page's list read live | `runtime/folders.ts`, `app/server.ts`, `runtime/serve.ts` | They do the same for folders now |
 
 ```
  install.update ──▶ check a copy ──▶ change the item ──▶ follow the item
@@ -120,7 +123,7 @@ This could mostly be a plugin, but these can't be:
   If the new one fails to import, or its `apply` throws, neither runs (E3).
   `reload` imports first, but its code doesn't recover when `apply` fails. A
   plugin could import first and edit back after a failure, but another edit
-  could land in between, when pages and `running.json` don't match.
+  could land in between, when pages and running.json don't match.
 
 That is about 100 lines in the loader and a few in the kernel. All other
 code goes in plugins or the host's start. These sizes are estimates.
@@ -154,7 +157,7 @@ is turned into a full commit and recorded.
 | `install.back` | `{ plugin, to? }` | Runs a kept copy: the one before, or `to` |
 | `install.remove` | `{ plugin }` | Marks its item superseded and unloads it |
 | `install.list` | `{ plugin?, wait_s?, limit?, after? }` | What is wanted, what runs, the step and the last failure. A page at a time; writes nothing |
-| `install.settle` | `{}` | The plugin's own: makes the items match `running.json`. Refused for every other caller |
+| `install.settle` | `{}` | The plugin's own: makes the items match running.json. Refused for every other caller |
 
 An action's changes are saved after its `run` returns
 ([action/index.ts](../plugins/action/index.ts)), so the switch happens
@@ -198,7 +201,7 @@ node app/server.ts … --no-installed                                 # starts w
 ```
 
 The last two are for a version that starts but then crashes the server. The
-first changes `running.json`, and the next start makes the map match it.
+first changes running.json, and the next start makes the map match it.
 
 ## What moves together
 
@@ -263,16 +266,16 @@ manifest entry, for example `"with": ["typed"]`. That is a new optional field in
 
 - **Why with the map's data.** A pull can't change it, and everything that
   belongs to the map stays together. `snapshot` ([maps.ts](../scripts/maps.ts))
-  copies `plugins.json` for a copied map; it would also copy `running.json`
-  and its copies, but not `sources.json`, so a copy of live can't install
+  copies plugins.json for a copied map; it would also copy running.json
+  and its copies, but not sources.json, so a copy of live can't install
   from live's sources without being told to.
 - **A copy's name** is the source's manifest name and the start of a SHA-256
-  of every path and its bytes. `running.json` has the whole hash. Two
+  of every path and its bytes. running.json has the whole hash. Two
   plugins can share a copy at the same commit, or use different ones.
 - **Exact bytes.** Copies come from Git's stored objects
   (`git ls-tree`, `git cat-file`), **not `git archive`**. On a Windows
   machine with `core.autocrlf=true`, `git archive` changed the bytes of
-  `shop/plan.ts`; turning the setting off gave the committed bytes (E12).
+  shop/plan.ts; turning the setting off gave the committed bytes (E12).
   Reading objects runs no checkout filters or hooks, and LFS files aren't
   fetched. Links, submodules and copies over 20 MB or 5,000 files are refused.
 - **Making one.** Write to a temporary folder in `copies/`, hash it, mark
@@ -301,15 +304,15 @@ manifest entry, for example `"with": ["typed"]`. That is a new optional field in
   credential helper or SSH key. `GIT_TERMINAL_PROMPT=0` means it fails
   rather than waiting for a password. Addresses with a user name and
   password or a token are refused. Nothing secret is stored, and Git's
-  errors are stripped of addresses with one. `GIT_ALLOW_PROTOCOL` allows
-  only https, ssh and file, since Git's `ext::` runs a command. Names that
+  errors are stripped of addresses with one. GIT_ALLOW_PROTOCOL allows
+  only https, ssh and file, since Git's ext:: runs a command. Names that
   start with `-` are refused, so they can't be read as options. The item
   has the repository's address. For a local folder, it says only `local`,
-  and the path stays in `running.json`, off the map and out of sync.
+  and the path stays in running.json, off the map and out of sync.
 
 ### Developing a plugin
 
-A folder in `plugins.json`, `--plugins` or `ARCHIPELAGO_PLUGINS` still loads
+A folder in plugins.json, `--plugins` or `ARCHIPELAGO_PLUGINS` still loads
 straight from disk. This is for development, and the view calls it
 **Development folders**. `plugins try` doesn't change.
 
@@ -325,11 +328,11 @@ If a folder and an install use the same entry id:
 
 - `--plugins` or `ARCHIPELAGO_PLUGINS` wins for that start, and the
   installed plugin is left off in one line.
-- Otherwise, the install wins over the same entry in `plugins.json`. A
+- Otherwise, the install wins over the same entry in plugins.json. A
   leftover list then can't bring the old code back.
 - Either way, the server starts. Today, two entries with one id stop the
   whole tree from loading (`plan` in [loader.ts](../runtime/loader.ts)).
-- Removing an install doesn't start the same entry from `plugins.json` until
+- Removing an install doesn't start the same entry from plugins.json until
   the next start. The card says so. To prevent it, take the folder out first.
 
 ## Changing the server and page together
@@ -356,15 +359,15 @@ folder name.
 
 ### Order
 
-`n` goes up by one with each switch, and is kept in `running.json`. The
-server's `install` plugin gives the page `install.state` through
+`n` goes up by one with each switch, and is kept in running.json. The
+server's install plugin gives the page `install.state` through
 `bridge.serve`. `install` is in the core tree, so each page already has the key.
 
 1. The server says which plugins are `switching`.
 2. Each open page unloads their views, shows "Updating shop" in their
    place, and answers. The server waits for open pages to answer, at most
    2 s. A frozen tab can't hold it up.
-3. The server swaps, checks and replaces `running.json`.
+3. The server swaps, checks and replaces running.json.
 4. The server says `running`, with the new `n` and copies.
 5. Each page loads those copies, with a swap of its own.
 
@@ -377,7 +380,7 @@ Unsaved text in them is lost, so the button's tip says so.
 | **Open and answering** | Never has an old view beside the new server |
 | **Offline, frozen or slow** | Keeps its old view on screen, but its calls are refused ([next](#refusing-an-old-page)) |
 | **Reconnecting** | The stream's first message says what runs. The page puts old views away before it makes its watches again, so old views get no new data, then loads the right ones |
-| **Opened during a switch** | Gets `plugins.json` without the switching plugins, then loads them at step 4 |
+| **Opened during a switch** | Gets plugins.json without the switching plugins, then loads them at step 4 |
 | **Opened just before one** | Compares its `n` with the stream's first message, and catches up |
 | **Can't load the view** (browser only) | The server keeps the new version. The card says the view failed, with **Back to b7329c3**. One browser shouldn't decide for every page |
 
@@ -505,8 +508,8 @@ off.
 | Saving the change, such as a schema refusal | Old version | Refused, no change |
 | Import in the server (it can differ from the second process) | Old version. Nothing unloaded | Item put back by `install.settle` |
 | `apply`, or a check as it runs | Old version, started again | Item put back. Data the new version already wrote stays ([below](#what-undo-does)) |
-| Writing `running.json` | Old version, started again | Item put back |
-| Starting the old version again | Nothing: the plugin is off and shown as stuck. `running.json` still names the old one, which the next start tries | Item put back |
+| Writing running.json | Old version, started again | Item put back |
+| Starting the old version again | Nothing: the plugin is off and shown as stuck. running.json still names the old one, which the next start tries | Item put back |
 | Old version won't unload | Nothing ([below](#when-an-old-version-wont-unload)) | Item put back |
 | A page fails | The server's new version | Item stays |
 | A check hangs | Its process is stopped after 5 s | Refused |
@@ -532,7 +535,7 @@ So if any undo fails or hangs, neither version starts:
 - The swap reports it, and the plugin is **stuck** and off.
 - Its card says, "Off until a restart: version b7329c3 didn't unload
   cleanly", and gives the error.
-- `running.json` still names the old version. The item is put back to it,
+- running.json still names the old version. The item is put back to it,
   and the next start runs it.
 
 One stuck plugin is a smaller problem than two versions writing at once.
@@ -564,16 +567,16 @@ proposal (see [Open questions](#open-questions)).
 
 ### After a forced stop
 
-`running.json` is written to a temporary file, flushed to disk and renamed
+running.json is written to a temporary file, flushed to disk and renamed
 over the old one. That rename is the only moment the running version
 changes. At start, before it loads plugins:
 
-1. Delete unfinished copies. Read `running.json`, and run exactly those
+1. Delete unfinished copies. Read running.json, and run exactly those
    copies. **Never try a switch.**
 2. Once the map is running, where the items say something else, make them
    match with one change set by `install.settle`. Its reason says why.
 
-| Stopped | Item | `running.json` | After a restart |
+| Stopped | Item | running.json | After a restart |
 |---|---|---|---|
 | While fetching, copying or checking | old | old | **Old.** Unfinished copy deleted |
 | After the item changes, before the switch | new | old | **Old.** Item put back |
@@ -587,7 +590,7 @@ changes. At start, before it loads plugins:
 
 A rename replaces one file, but whether it survives a power cut depends on
 the filesystem. Node can't flush a folder on the Windows computer used here
-(`EPERM`, E14). `running.json` has a checksum. If it can't be read, or is
+(`EPERM`, E14). running.json has a checksum. If it can't be read, or is
 missing while `copies/` has any, no installed plugin starts and the items
 aren't changed. One line says to use `plugins back --stopped`, which lists
 the kept copies for the person to choose from. The server doesn't guess
@@ -702,7 +705,7 @@ the item, syncing could make another computer run code.** So `install`:
   `items.set` or an import, are put back;
 - never fetches while following an item, and only runs copies this map's
   own actions made; and
-- treats `running.json` as this map's own. A change made elsewhere never
+- treats running.json as this map's own. A change made elsewhere never
   decides what runs here.
 
 The header gives the action and `undoes`, so `install` can tell these
@@ -726,7 +729,7 @@ There are no human gates and no sandbox ([trust](trust.md)).
 - **The checking process runs code**, as the same person. It is limited,
   but has the network.
 - **An installed plugin can do anything the server can**, such as writing
-  `running.json`, copies, `sources.json` or any of the person's files.
+  running.json, copies, sources.json or any of the person's files.
 - **Nothing limits a stuck plugin**, and nothing stops what it has already
   done outside the map.
 - **A hosted map doesn't load `install`.** Like the `code` tool's entry
@@ -808,14 +811,54 @@ Each step ships with its tests, docs and UI.
 | **1. A safe swap** | `loader.entries`. `switch` and `page` use its template. The kernel records failed unloads. Spec issue first | Turning a plugin on or off no longer removes added ones. A changed plugin that fails to import or start is put back | The Plugins view shows "kept the old version", with why, and "stuck" plugins |
 | **2. Calls and watches** | `action.changed`. The bridge sends its key changes and makes watches again | Old calls can't save changes after a reload, including a switch or HMR. Pages hear from a reloaded plugin again | The Plugins view shows served keys going and coming back, and the refusal |
 | **3. Development folders reload** | Watch them on both sides | New page code no longer stays beside old server code while developing | "Reloaded shop" in the view and server log; which folders are watched |
-| **4. Copies and checks** | `sources.json`, Git objects to copies, groups, the second process and `install.look`. No switching | See whether a commit would load here, and what would move, before touching a checkout | The "Look" panel: commit, group, effects and problems |
-| **5. Install** | The actions, items, `running.json`, start, page order, the check on old pages, undo, cleaning up and commands | Adding, updating, going back and removing without a restart | "Installed" with live progress. Every [acceptance step](#acceptance-test) passes |
+| **4. Copies and checks** | sources.json, Git objects to copies, groups, the second process and `install.look`. No switching | See whether a commit would load here, and what would move, before touching a checkout | The "Look" panel: commit, group, effects and problems |
+| **5. Install** | The actions, items, running.json, start, page order, the check on old pages, undo, cleaning up and commands | Adding, updating, going back and removing without a restart | "Installed" with live progress. Every [acceptance step](#acceptance-test) passes |
 
-Step 5 can't ship without its check on old pages or `running.json`. Steps
+Step 5 can't ship without its check on old pages or running.json. Steps
 1 and 2 are needed first. Step 3 can ship at any time, and step 4 any time
 before 5. After these, moving a map's folders into copies is separate
 ([below](#an-existing-map)). Entries that write files stay refused until the
 ledger work is agreed.
+
+### Step 1 as built
+
+[spec/loader.md](../spec/loader.md) says what it does. The types are as in
+the issue. Building it showed four things the issue's rules don't say:
+
+- **Removing a plugin that others use.** The issue says a swap fails when any
+  other active plugin would wait. A plugin that others use could then never
+  be removed. Those that wait only for what is removed, however far down, are
+  now allowed.
+- **An earlier reload that didn't undo cleanly.** The plugin is running
+  again, but something from before may be too. The swap is refused before
+  anything unloads, and the plugin isn't marked stuck.
+- **The new version won't unload as it is put back.** It is stuck, and the
+  old one doesn't start beside it.
+- **Reading why a swap failed.** The Plugins view also shows a failure that
+  its caller doesn't report. Each runtime keeps them in memory (`swaps`),
+  without a new capability. This is a second small kernel change, besides
+  `Fiber.left`.
+
+An `apply` that never finishes still holds the loader's turn, as it does
+today.
+
+**Checked on 30 Nov 2026**, on Windows with Node 24.13.1:
+
+- With a 90 s limit for each test, all 668 tests pass. With the normal 20 s
+  limit, two tests that start other processes time out, in the files
+  test/sdk-check.test.ts and test/sdk-empty.test.ts. The same two time out
+  on unchanged `c93a4cb` on this computer.
+- The new tests for `switch` and `page` fail with those plugins' old code.
+- On a real server with an empty scratch map, `shop` stayed when another
+  plugin was switched off and on. It was updated, kept its old version after
+  a broken import and after an `apply` error, and kept its machine. A test
+  plugin that didn't unload became stuck. `history.verify` found no
+  differences. The server process stayed the same.
+- In a real page, `shop`'s view stayed after an unrelated `page.set`. It
+  was updated, and kept the old version after a broken import. The Plugins
+  view showed the kept version and the stuck plugin.
+- Not checked: a real plugin with effects outside the map, or anything on
+  live.
 
 ## Acceptance test
 
@@ -829,16 +872,16 @@ Make test commits in the throwaway repository, all based on `b7329c3`:
 | Name | Change |
 |---|---|
 | **V1** | `b7329c3` as it is |
-| **V2** | Only `shop/plan.ts`: one value that both `shop.read` and the Shop view show. This catches a helper that didn't reload on either side |
-| **B1** | `plan.ts` no longer exports `DAY`, so linking fails |
-| **B2** | `shop/index.ts` throws in `apply`. It imports fine |
+| **V2** | Only shop/plan.ts: one value that both shop.read and the Shop view show. This catches a helper that didn't reload on either side |
+| **B1** | `plan.ts` no longer exports DAY, so linking fails |
+| **B2** | shop/index.ts throws in `apply`. It imports fine |
 | **B3** | `machine`'s `rate` becomes text, though the sample data has numbers |
 | **B4** | `apply` adds an undo that never finishes. Install B4 first, then update it |
 
 Before each step, record the server's pid and start time, every other
-entry's committed bindings, the map's `machine`, `job` and `runs_on` items,
+entry's committed bindings, the map's `machine`, `job` and runs_on items,
 and the log's last seq. A page stays open throughout. It sets
-`window.__mark`, and every 50 ms records the copy its Shop view runs from,
+window.\_\_mark, and every 50 ms records the copy its Shop view runs from,
 the server's running copy, and the page's link state. It records pairs, not
 two separate lists.
 
@@ -848,7 +891,7 @@ two separate lists.
 | 2 | `install.add` at V1, then add the sample shop | 12 `shop.` actions and the Shop view. One change set with the full commit and hash | Yes; view in a browser |
 | 3 | Turn off another plugin, then turn it on, on each side | `shop` still runs on both (E2 and E10 today) | Yes; page in a browser |
 | 4 | `install.update` to V2 | Server and page both show V2's value. Data is the same. The page loaded its new `plan.ts` from V2's copy. Only `shop` has new bindings | Yes; page in a browser |
-| 5 | Update to B1 | `install.import`, which names `DAY`. No change set, and V2 was never unloaded | Yes |
+| 5 | Update to B1 | `install.import`, which names DAY. No change set, and V2 was never unloaded | Yes |
 | 6 | Update to B2 | V2 comes back. Two change sets: the update, and the one that puts it back, with the reason. The card says it | Yes; card in a browser |
 | 7 | Update to B3, without `misfits` | V2 comes back, says how many items don't fit, and data is unchanged | Yes |
 | 8 | `install.back` to V1. Update to V2, then `history.undo` that update | V1 both times, with nothing fetched and the same data | Yes |
@@ -867,7 +910,7 @@ two separate lists.
 - The server's pid and start time never change.
 - Only the changed plugins, and users of their capabilities, have new
   bindings. For `shop`, only `shop` does.
-- The open page's `window.__mark` stays. In every sample while connected
+- The open page's window.\_\_mark stays. In every sample while connected
   and answering, its Shop view is away or uses the copy the server runs.
   During the offline and frozen steps, the old view can stay on screen but
   its calls are refused.
@@ -879,7 +922,7 @@ stop. Steps marked "in a browser" need a real browser, since the in-memory
 tests don't draw views. The repository has no automated browser tests: its
 current browser page (`test/browser/`) is for manual use. Adding a browser
 runner is a decision below. Until then, those steps are checked by hand,
-and the rest with `node --test` in `test/install.test.ts`,
+and the rest with `node --test` in test/install.test.ts,
 `test/loader.test.ts`, `test/action.test.ts` and `test/bridge.test.ts`.
 Forced stops should run on Windows and Linux.
 
@@ -887,10 +930,10 @@ Forced stops should run on Windows and Linux.
 
 A plan only. None of it is scheduled, and no step on live is approved. Live
 can't use any of this until it runs a core that has it. That needs the
-careful switch in the live plan (map item `i_mx282xlci2tfa`, on hold), which
+careful switch in the live plan (map item i_mx282xlci2tfa, on hold), which
 stays separate. Nothing here changes it.
 
-1. Rehearse on a made-up map whose `plugins.json` lists made-up folders.
+1. Rehearse on a made-up map whose plugins.json lists made-up folders.
    Don't use a copy of live.
 2. With the map stopped, `npm run map -- plugins adopt <folder> --dry` says
    which commit the folder is at, its groups, where it comes from and
@@ -898,15 +941,15 @@ stays separate. Nothing here changes it.
    uncommitted or untracked code, or a commit its source doesn't have. It
    refuses entries with `"writes": true` too, so `archipelago-loop` can't
    be adopted until the ledger work is agreed.
-3. Without `--dry`, it makes the copies, backs up `plugins.json`, and writes
-   `running.json` with **the same commit that ran before**. It never updates
-   a version at the same time. The folder stays in `plugins.json`. The
+3. Without `--dry`, it makes the copies, backs up plugins.json, and writes
+   running.json with **the same commit that ran before**. It never updates
+   a version at the same time. The folder stays in plugins.json. The
    install wins for each entry they share, so it's reversible.
 4. Start the map. It runs the copies and adds the missing items with
    `install.settle`. Check the same plugins run, then take the folder out of
-   `plugins.json`.
-5. To go back, stop the map, restore `plugins.json`, and move
-   `running.json` aside. A core with `install` then starts none of its
+   plugins.json.
+5. To go back, stop the map, restore plugins.json, and move
+   running.json aside. A core with `install` then starts none of its
    copies and leaves the items as they were, as a missing file does
    [above](#after-a-forced-stop). An older core ignores `installed/`. Either
    way, the folder loads again.
@@ -1050,9 +1093,9 @@ goes in [action.md](../spec/action.md) and is discussed in the same issue.
 | | Decision | Pick |
 |---|---|---|
 | 1 | Which option? | **Chosen on 30 Nov 2026: B.** The five steps, starting with step 1, are still a proposal. Step 1's fixes help even if nothing else is built |
-| 2 | `loader.entries` and the small kernel change? | **Yes.** Being discussed in [issue 82](https://github.com/AlexReiner98/archipelago/issues/82) |
+| 2 | `loader.entries` and the small kernel change? | **Chosen on 30 Nov 2026: yes, to build and test on a branch.** The edition isn't accepted. Being discussed in [issue 82](https://github.com/AlexReiner98/archipelago/issues/82) |
 | 3 | Who can choose where plugins come from? | **A list on this computer, empty at first, changed only by a command.** Any commit from a listed source then installs with no review. Without the list, anything that can act on the map can install code from anywhere |
-| 4 | What if a plugin won't unload? | **Keep it off until a restart**, whatever effects it declares. That is safer than running two versions at once |
+| 4 | What if a plugin won't unload? | **Chosen on 30 Nov 2026: keep it off until a restart**, whatever effects it declares. That is safer than running two versions at once |
 | 5 | What if an update doesn't fit existing data? | **Put it back, unless the call says `misfits: true`.** Going back, undoing and removing always go ahead and report it |
 | 6 | Should a view that fails in one browser roll the server back? | **No.** Show the failure and a **Back** button |
 | 7 | Plugins that write files? | **Leave them out at first** (`install.writes`), so `written`, `placed` and `lean-write` can't be installed. Add them once ledger formats are agreed |
@@ -1103,7 +1146,7 @@ In the core at `c93a4cb`:
 Elsewhere: in `archipelago-apps` at `b7329c3`, the manifest, part of
 `shop`, and the imports, through Git objects; in `archipelago-loop` at
 `397ffbd`, the manifest and imports, the same way; issue 71; and map items
-`i_mx3ca7i3dvagw` and `i_mx282xlci2tfa`. Unmerged work wasn't read.
+i_mx3ca7i3dvagw and i_mx282xlci2tfa. Unmerged work wasn't read.
 
 ### Run
 
@@ -1127,10 +1170,10 @@ failure cases, E5 to E8 and the replacement in E3 used small test plugins.
 | E6 | Change a plugin while one of its actions is running | v1's action still saved its change |
 | E7 | Change a plugin whose undo takes 600 ms, with the limit set to 200 ms | Reported and skipped. Order: v1 wrote, v2 wrote, **v1's cleanup ran**. This used a list in memory, not a real file |
 | E8 | Add a plugin that serves a key to pages, watch the key over HTTP, then change the plugin | `/caps` listed it after it was added. Calls reached v2, but the watch heard **0** updates in 600 ms, after v1's had arrived. The test used HTTP, and didn't check the page's own client, whose single `/caps` read was found in the code |
-| E9 | Import `typed` from two copies | `CallFailed` differs between them, and `instanceof` is false |
+| E9 | Import `typed` from two copies | CallFailed differs between them, and `instanceof` is false |
 | E10 | In a browser page that stayed open, change `shop`'s view from v1 to v2 with `host.loader.edit`, then make an unrelated `page.set` | v2 and its `plan.ts` loaded, no other plugin reloaded, and the page didn't reload. After `page.set`, `shop` was **gone**. The server ran v1 throughout, and nothing here tested its order with the page |
 | E11 | Group the entries in each manifest with a throwaway script, and run the SDK's check on apps | The groups [above](#what-moves-together). 145 problems in apps, 3 of them in `shop`. The script doesn't follow imports worked out as they run. Its grouping by folder used each entry's first folder |
-| E12 | Compare `shop/plan.ts` from `git cat-file` and `git archive` | Different hashes with `core.autocrlf=true`. The same with it off |
+| E12 | Compare shop/plan.ts from `git cat-file` and `git archive` | Different hashes with `core.autocrlf=true`. The same with it off |
 | E13 | Import versions in a limited second process | As [above](#checking-before-the-switch): v1 took about 2.1 s, and the rest took 0.9 to 1.9 s. This imported modules and never ran `apply` |
 | E14 | Flush a folder with Node on this Windows computer | `EPERM` |
 
@@ -1138,14 +1181,14 @@ E1 to E7 and E9 ran three times. The last run had the sample input fixed
 and finished all of them, and `history.verify` found 0 differences at the
 end. The second run's output was only read up to E6.
 
-An earlier session's experiment (map item `i_mx3ca7i3dvagw`) added and
+An earlier session's experiment (map item i_mx3ca7i3dvagw) added and
 removed the same version of `shop` on cores `3839342` and `c93a4cb`. It
 also ran the shop's tests on `3839342`. Those weren't run again here.
 
 ### Assumed, or not tested
 
-- Nothing in this proposal was built: no swap, `install` plugin, copies,
-  `running.json`, page order or check on old pages. The acceptance test
+- Nothing in this proposal was built: no swap, install plugin, copies,
+  running.json, page order or check on old pages. The acceptance test
   wasn't run.
 - **Forced stops, power cuts, and flushing and renaming files** weren't
   tested. Their tables come from the proposed order.

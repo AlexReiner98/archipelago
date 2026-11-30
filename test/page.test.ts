@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ActionInvoke } from "../spec/action.ts";
 import type { GraphCommit, GraphRead } from "../spec/graph.ts";
-import type { LoaderEntry } from "../spec/loader.ts";
+import type { LoaderEntries, LoaderEntry } from "../spec/loader.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
 import action from "../plugins/action/index.ts";
@@ -10,6 +10,7 @@ import graph from "../plugins/graph/index.ts";
 import types from "../plugins/types/index.ts";
 import record from "../plugins/record/index.ts";
 import page from "../plugins/page/index.ts";
+import pageView from "../plugins/page/view.ts";
 import { merge, overlay, TYPE } from "../plugins/page/overlay.ts";
 
 const BASE: LoaderEntry[] = [
@@ -72,4 +73,43 @@ test("a page item written before spec edition 11 holds its changes as packs: rea
   assert.deepEqual(item!.fields.plugins, { tabs: { off: true }, map: { off: true } }, "the old changes are kept");
   assert.equal(item!.fields.packs, undefined, "the old field is gone");
   assert.equal(item!.fields.title, "The page's plugins");
+});
+
+test("the page keeps a plugin added by a swap when its item changes, and lays the item over it", async () => {
+  let changes: Record<string, { off?: boolean }> = {};
+  const watchers = new Set<() => void>();
+  // The page's copy of the map, as the page plugin reads it.
+  const find: Plugin = {
+    id: "find",
+    apply: (ctx) =>
+      void ctx.provide("find.index", () => ({
+        ready: () => true,
+        run: () => ({ items: [{ fields: { plugins: changes } }] }),
+        watch: (on: () => void) => (watchers.add(on), () => void watchers.delete(on)),
+      })),
+  };
+  const one = (id: string): Plugin => ({ id, apply() {} });
+  const modules: Record<string, Plugin> = { "find.ts": find, "page.ts": pageView, "map.ts": one("map"), "added.ts": one("added") };
+  const rt = new Runtime();
+  const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5)] }) });
+  await loader.apply(["find", "page", "map"].map((id) => ({ id, plugin: `${id}.ts` })));
+  const states = () => Object.fromEntries(loader.status().map((s) => [s.id, s.state]));
+  const set = async (next: typeof changes) => {
+    changes = next;
+    for (const on of [...watchers]) on();
+    // The page's edit is queued by now: this one comes after it.
+    await loader.edit((t) => t);
+  };
+
+  const entry = { id: "added", plugin: "added.ts" };
+  const entries = rt.root.get<LoaderEntries>("loader.entries");
+  assert.ok((await entries.swap({ put: [{ template: entry, now: entry }] })).ok);
+  const was = loader.fiber("added")!.committed;
+  await set({ map: { off: true } });
+  assert.deepEqual(states(), { find: "active", page: "active", map: "off", added: "active" });
+  assert.equal(loader.fiber("added")!.committed, was, "never reloaded");
+  await set({ added: { off: true } });
+  assert.deepEqual(states(), { find: "active", page: "active", map: "active", added: "off" });
+  await loader.apply([]);
+  assert.equal(watchers.size, 0);
 });

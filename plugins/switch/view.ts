@@ -105,6 +105,10 @@ const sw: Plugin = {
       const entries = plugin.entries ?? [];
       if (!entries.length) return null;
       const on = entries.some((e) => !e.off);
+      if (plugin.stuck) {
+        return html`<span class="sw" tabindex="0"><span class="sw-lock">restart</span>
+          <span class="sw-tip">${plugin.stuck}. Its switch can't turn it on before then.</span></span>`;
+      }
       if (on && needed(all).has(plugin.id)) {
         return html`<span class="sw" tabindex="0"><span class="sw-lock">needed</span>
           <span class="sw-tip">The Plugins view or its undo stands on it, so it stays on here.</span></span>`;

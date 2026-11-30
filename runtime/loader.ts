@@ -12,11 +12,15 @@
  *   live, so every broker orders contributions by the tree (`byPosition`).
  * - HMR (§5.2.2, Algorithm 10): `reload` re-imports changed modules first
  *   and swaps fibers only if every import succeeded.
+ * - `swap` changes a group of entries or none of them: it imports first,
+ *   and starts what ran before again when the new ones don't start. An
+ *   entry that doesn't unload is stuck: off until the host restarts.
  *
- * Isomorphic: the host gives it `import`. It provides `loader.tree`
- * (spec/loader.md) on the runtime's root, so a plugin can edit the tree too.
+ * Isomorphic: the host gives it `import`. It provides `loader.tree` and
+ * `loader.entries` (spec/loader.md) on the runtime's root, so a plugin can
+ * change the tree too.
  */
-import type { LoaderTree } from "../spec/loader.ts";
+import type { EntrySwap, LoaderEntries, LoaderTree, SwapResult } from "../spec/loader.ts";
 import type { Context, Fiber, Meta, Plugin, Runtime, State } from "./core.ts";
 
 export interface Entry {
@@ -87,13 +91,30 @@ const copy = (tree: Entry[]): Entry[] => tree.map((e) => ({ ...e, ...(e.children
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+const textOf = (e: unknown) => String((e as Error)?.message ?? e);
+
+/** An entry before a swap: what to compare with after it. */
+interface Was {
+  state: EntryStatus["state"];
+  committed: unknown;
+  /** The keys it provided, its children's included. */
+  provides: string[];
+  /** How much of it hadn't undone. */
+  left: number;
+}
+
+type Failed = Extract<SwapResult, { ok: false }>;
+
 export class Loader {
   readonly runtime: Runtime;
   readonly options: LoaderOptions;
   tree: Entry[] = [];
   /** The first tree applied: the host's template. */
   private first?: Entry[];
+  /** The host's template with every swap's changes. */
+  private template?: Entry[];
   private watchers = new Set<() => void>();
+  private templateWatchers = new Set<() => void>();
   private nodes = new Map<string, Node>();
   /** One apply or reload at a time. */
   private queue: Promise<unknown> = Promise.resolve();
@@ -112,6 +133,36 @@ export class Loader {
           return () => void this.watchers.delete(on);
         }),
     }));
+    runtime.root.provide<LoaderEntries>("loader.entries", (_caller, from) => ({
+      template: () => copy(this.template ?? this.tree),
+      swap: (change, keep) => this.swap(change, keep),
+      watch: (on) =>
+        from.effect(() => {
+          this.templateWatchers.add(on);
+          return () => void this.templateWatchers.delete(on);
+        }),
+    }));
+  }
+
+  private fire(watchers: Set<() => void>): void {
+    for (const on of [...watchers]) {
+      try {
+        on();
+      } catch (err) {
+        this.runtime.onError(this.runtime.rootFiber, err);
+      }
+    }
+  }
+
+  /** Why an entry stays off until the host restarts; undefined when it isn't stuck. */
+  private stuck(id: string): Error | undefined {
+    const note = this.runtime.swaps.get(id);
+    return note?.stuck ? new Error(note.message) : undefined;
+  }
+
+  /** Forgets that an entry was kept, once it has changed. A stuck one stays stuck. */
+  private changed(id: string): void {
+    if (!this.stuck(id)) this.runtime.swaps.delete(id);
   }
 
   private serial<T>(task: () => Promise<T>): Promise<T> {
@@ -154,13 +205,14 @@ export class Loader {
       if (!next || next.url !== node.url) {
         if (node.fiber) leaving.push(Promise.resolve(node.fiber.dispose()));
         this.nodes.delete(id);
+        this.changed(id);
       }
     }
     await Promise.all(leaving);
 
     const fresh = [...plan.values()].filter((p) => !this.nodes.has(p.entry.id));
     const imported = await Promise.allSettled(
-      fresh.map((p) => (p.url ? this.options.import(p.url).then((m) => pluginOf(m, p.url!)) : Promise.resolve(undefined))),
+      fresh.map((p) => (p.url && !this.stuck(p.entry.id) ? this.options.import(p.url).then((m) => pluginOf(m, p.url!)) : Promise.resolve(undefined))),
     );
 
     const changes: Promise<void>[] = [];
@@ -191,22 +243,19 @@ export class Loader {
         this.runtime.onError(this.runtime.rootFiber, r.reason);
       } else if (r.value) {
         node.fiber = this.instantiate(node, r.value);
+      } else {
+        node.error = this.stuck(p.entry.id);
       }
     });
 
     this.tree = tree;
     this.first ??= copy(tree);
+    this.template ??= copy(tree);
     // A move changes which provider is first: let every fiber look again.
     this.runtime.reorder();
     await Promise.all(changes);
     await this.runtime.settle();
-    for (const on of [...this.watchers]) {
-      try {
-        on();
-      } catch (err) {
-        this.runtime.onError(this.runtime.rootFiber, err);
-      }
-    }
+    this.fire(this.watchers);
   }
 
   private instantiate(node: Node, plugin: Plugin): Fiber {
@@ -224,12 +273,13 @@ export class Loader {
   reload(urls: Iterable<string>): Promise<string[]> {
     const set = new Set(urls);
     return this.serial(async () => {
-      const stale = [...this.nodes.values()].filter((n) => n.url && set.has(n.url));
+      const stale = [...this.nodes.values()].filter((n) => n.url && set.has(n.url) && !this.stuck(n.entry.id));
       const plugins = await Promise.all(stale.map((n) => this.options.import(n.url!).then((m) => pluginOf(m, n.url!))));
       await Promise.all(stale.map((n) => n.fiber?.dispose()));
       stale.forEach((n, i) => {
         n.error = undefined;
         n.fiber = this.instantiate(n, plugins[i]!);
+        this.changed(n.entry.id);
       });
       await this.runtime.settle();
       return stale.map((n) => n.entry.id);
@@ -240,6 +290,256 @@ export class Loader {
   edit(change: (tree: Entry[]) => Entry[]): Promise<void> {
     // Copied, configs shared: a server config holds functions, which structuredClone refuses.
     return this.serial(() => this.reconcile(change(copy(this.tree))));
+  }
+
+  /**
+   * Changes a group of entries, or none of them (spec/loader.md). It takes
+   * one turn, so no edit or hot reload runs partway through. The tree and
+   * the template change only once `keep` has finished.
+   */
+  swap(change: EntrySwap, keep?: () => Promise<void>): Promise<SwapResult> {
+    return this.serial(() => this.exchange(change, keep));
+  }
+
+  private async exchange(change: EntrySwap, keep?: () => Promise<void>): Promise<SwapResult> {
+    const puts = change.put ?? [];
+    const removed = new Set(change.remove ?? []);
+    const ids = [...new Set([...puts.map((p) => p.now.id), ...removed])];
+    /** Said on each entry that stays as it was. */
+    const kept = (result: Failed): Failed => {
+      for (const id of ids) {
+        if (this.nodes.has(id) && !this.stuck(id)) this.runtime.swaps.set(id, { stuck: false, message: result.message, time: new Date().toISOString() });
+      }
+      return result;
+    };
+    const no = (at: Failed["at"], message: string, stuck: string[] = []) => kept({ ok: false, at, message, stuck });
+
+    const template = this.template ?? this.tree;
+    const wrong = this.misfit(change, template);
+    if (wrong) return no("plan", wrong, puts.map((p) => p.now.id).filter((id) => this.stuck(id)));
+    const lay = (tree: Entry[], pick: "template" | "now"): Entry[] => {
+      const out = copy(tree);
+      for (const id of removed) {
+        const at = locate(out, id);
+        if (at) at.list.splice(at.index, 1);
+      }
+      for (const p of puts) {
+        const at = locate(out, p[pick].id);
+        if (at) at.list[at.index] = { ...p[pick] };
+        else out.push({ ...p[pick] });
+      }
+      return out;
+    };
+    const nextTemplate = lay(template, "template");
+    const next = lay(this.tree, "now");
+    let plan: Map<string, Planned>;
+    try {
+      this.plan(nextTemplate);
+      plan = this.plan(next);
+    } catch (err) {
+      return no("plan", textOf(err));
+    }
+
+    // An entry put as it already runs isn't touched; one that failed is tried again.
+    const fresh = puts.map((p) => plan.get(p.now.id)!).filter((p) => {
+      const n = this.nodes.get(p.entry.id);
+      return !n?.fiber || n.url !== p.url || n.disabled !== p.disabled || !same(n.meta, p.meta) || !same(n.entry.config, p.entry.config);
+    });
+    const imported = await Promise.allSettled(fresh.map((p) => this.options.import(p.url!).then((m) => pluginOf(m, p.url!))));
+    const bad = imported.findIndex((r) => r.status === "rejected");
+    if (bad >= 0) {
+      const reason = (imported[bad] as PromiseRejectedResult).reason;
+      this.runtime.onError(this.runtime.rootFiber, reason);
+      return no("import", `${fresh[bad]!.entry.id} didn't import: ${textOf(reason)}`);
+    }
+
+    const leaving = [...fresh.map((p) => p.entry.id), ...removed].map((id) => this.nodes.get(id)).filter((n) => !!n);
+    // Something of it may be running still, from when it last reloaded: it goes on as it is.
+    const unsure = leaving.find((n) => n.fiber?.left.length);
+    if (unsure) return no("unload", `${unsure.entry.id} didn't undo cleanly when it last reloaded (${textOf(unsure.fiber!.left[0])}): restart before changing it`);
+
+    const was = this.before();
+    const gone = new Map(leaving.map((n) => [n.entry.id, n] as const));
+    await Promise.all(leaving.map((n) => n.fiber?.dispose()));
+    for (const id of gone.keys()) this.nodes.delete(id);
+    await this.runtime.settle();
+    const hung = this.unclean(was, gone);
+    if (hung.size) return kept(await this.restore("unload", "", gone, hung, was));
+
+    for (const [id, node] of this.nodes) {
+      node.entry = plan.get(id)!.entry;
+      node.path = plan.get(id)!.path;
+    }
+    const made = fresh.map((p, i) => {
+      const node: Node = { entry: p.entry, url: p.url, path: p.path, disabled: p.disabled, meta: p.meta };
+      this.nodes.set(p.entry.id, node);
+      node.fiber = this.instantiate(node, (imported[i] as PromiseFulfilledResult<Plugin>).value);
+      return node;
+    });
+    this.runtime.reorder();
+    await this.runtime.settle();
+
+    let at: Failed["at"] = "apply";
+    // A plugin that used only what was taken out waits for it: that is what removing it means.
+    let why = this.broken(was, new Set([...removed].flatMap((id) => was.get(id)?.provides ?? [])), new Set(), fresh.map((p) => p.entry.id));
+    // One that moved to a new provider unloaded just now, too.
+    const late = this.unclean(was, new Map());
+    if (late.size && !why) {
+      at = "unload";
+      why = [...late].map(([id, r]) => `${id} didn't unload cleanly: ${r}`).join("; ");
+    }
+    if (!why && keep) {
+      try {
+        await keep();
+      } catch (err) {
+        at = "keep";
+        why = textOf(err);
+      }
+    }
+    if (why) {
+      await Promise.all(made.map((n) => n.fiber?.dispose()));
+      for (const n of made) this.nodes.delete(n.entry.id);
+      await this.runtime.settle();
+      return kept(await this.restore(at, why, gone, this.unclean(was, new Map(made.map((n) => [n.entry.id, n]))), was));
+    }
+
+    this.tree = next;
+    this.template = nextTemplate;
+    for (const id of ids) this.changed(id);
+    // In the tree's order: what loaded, or loaded again.
+    const reloaded = this.status().map((s) => s.id).filter((id) => {
+      const committed = this.fiber(id)?.committed;
+      return committed && committed !== was.get(id)?.committed;
+    });
+    this.fire(this.watchers);
+    this.fire(this.templateWatchers);
+    return { ok: true, reloaded };
+  }
+
+  /** What is wrong with a swap before anything is imported; undefined when it will do. */
+  private misfit({ put = [], remove = [] }: EntrySwap, template: Entry[]): string | undefined {
+    const entry = (id: string) => [template, this.tree].map((t) => locate(t, id)).find((at) => !!at);
+    const isGroup = (id: string) => {
+      const at = entry(id);
+      return !!at && !at.list[at.index]!.plugin;
+    };
+    const seen = new Set<string>();
+    for (const { template: t, now } of put) {
+      if (t.id !== now.id || t.plugin !== now.plugin) return `${t.id}: its template and what loads now are two plugins`;
+      if (!now.plugin || t.children || now.children || isGroup(now.id)) return `${now.id}: a swap changes plugins, not groups`;
+      if (seen.has(now.id)) return `${now.id} is there twice`;
+      seen.add(now.id);
+      const stuck = this.stuck(now.id);
+      if (stuck) return stuck.message;
+    }
+    for (const id of remove) {
+      if (seen.has(id)) return `${id} is both put and removed`;
+      if (!entry(id)) return `no entry ${id}`;
+      if (isGroup(id)) return `${id}: a swap changes plugins, not groups`;
+    }
+    return undefined;
+  }
+
+  /** Each entry as it is before a swap. */
+  private before(): Map<string, Was> {
+    const provides = new Map<Fiber, string[]>();
+    for (const f of this.runtime.fibers) {
+      let top = f;
+      while (top.parent && top.parent !== this.runtime.rootFiber) top = top.parent;
+      provides.set(top, [...(provides.get(top) ?? []), ...f.provided()]);
+    }
+    return new Map(
+      this.status().map((s) => {
+        const f = this.nodes.get(s.id)!.fiber;
+        return [s.id, { state: s.state, committed: f?.committed, provides: (f && provides.get(f)) ?? [], left: f?.left.length ?? 0 }];
+      }),
+    );
+  }
+
+  /** The entries with something that hasn't undone since `was`, and what: of those unloaded (`out`) and those still here. */
+  private unclean(was: Map<string, Was>, out: Map<string, Node>): Map<string, string> {
+    const found = new Map<string, string>();
+    for (const [id, n] of out) {
+      // What was unloaded is checked whole: one that just started had nothing to undo before.
+      if (n.fiber?.left.length) found.set(id, textOf(n.fiber.left[0]));
+    }
+    for (const [id, n] of this.nodes) {
+      const left = n.fiber?.left ?? [];
+      const had = was.get(id)?.left ?? 0;
+      if (left.length > had) found.set(id, textOf(left[had]));
+    }
+    return found;
+  }
+
+  /**
+   * Why a swap's entries won't do, or undefined. One that ran before must
+   * run now, unless it waits only for what was taken out (`lost`, and what
+   * those that wait for it provided) or is in `skip`. A new one (`fresh`)
+   * must start, or wait where the one it replaced did.
+   */
+  private broken(was: Map<string, Was>, lost: Set<string>, skip: Set<string>, fresh: string[] = []): string | undefined {
+    const now = this.status();
+    const fine = new Set(skip);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const s of now) {
+        if (fine.has(s.id) || fresh.includes(s.id) || s.state !== "waiting" || !s.missing!.every((k) => lost.has(k))) continue;
+        fine.add(s.id);
+        for (const k of was.get(s.id)?.provides ?? []) lost.add(k);
+        grew = true;
+      }
+    }
+    const bad = now.find((s) => {
+      if (fine.has(s.id)) return false;
+      if (fresh.includes(s.id)) return s.state === "failed" || (s.state === "waiting" && was.get(s.id)?.state !== "waiting");
+      return was.get(s.id)?.state === "active" && (s.state === "failed" || s.state === "waiting");
+    });
+    return bad && `${bad.id} ${bad.state === "failed" ? `failed: ${bad.error}` : `would wait for ${bad.missing!.join(", ")}`}`;
+  }
+
+  /** Keeps entries off until the host restarts. */
+  private async hold(hung: Map<string, string>): Promise<void> {
+    const time = new Date().toISOString();
+    for (const [id, reason] of hung) {
+      this.runtime.swaps.set(id, { stuck: true, message: `Off until a restart: ${id} didn't unload cleanly (${reason})`, time });
+      const node = this.nodes.get(id);
+      if (!node) continue;
+      await node.fiber?.dispose();
+      node.fiber = undefined;
+      node.error = this.stuck(id);
+    }
+    if (hung.size) await this.runtime.settle();
+  }
+
+  /**
+   * Starts what ran before a swap again, from the modules it had, except
+   * what `hung` names: those are stuck, since something of theirs may still
+   * be running.
+   */
+  private async restore(at: Failed["at"], why: string, gone: Map<string, Node>, hung: Map<string, string>, was: Map<string, Was>): Promise<Failed> {
+    await this.hold(hung);
+    for (const [id, node] of gone) {
+      this.nodes.set(id, node);
+      const plugin = node.fiber?.plugin;
+      const stuck = this.stuck(id);
+      if (stuck) node.error = stuck;
+      node.fiber = plugin && !stuck ? this.instantiate(node, plugin) : undefined;
+    }
+    for (const [id, p] of this.plan(this.tree)) {
+      const node = this.nodes.get(id);
+      if (node) (node.entry = p.entry), (node.path = p.path);
+    }
+    this.runtime.reorder();
+    await this.runtime.settle();
+    // Coming back can leave something running too: one that failed to start, or moved to another provider.
+    const again = this.unclean(was, new Map());
+    await this.hold(again);
+    for (const [id, r] of again) if (!hung.has(id)) hung.set(id, r);
+    const reason = why || [...hung].map(([id, r]) => `${id} didn't unload cleanly: ${r}`).join("; ");
+    const lost = new Set([...hung.keys()].flatMap((id) => was.get(id)?.provides ?? []));
+    const bad = again.size ? `${[...again.keys()].join(", ")} didn't unload cleanly` : this.broken(was, lost, new Set(hung.keys()));
+    const stuck = [...hung.keys()];
+    return bad ? { ok: false, at: "restore", message: `${reason}. Then, putting back what ran before, ${bad}`, stuck } : { ok: false, at, message: reason, stuck };
   }
 
   fiber(id: string): Fiber | undefined {

@@ -11,15 +11,17 @@ switch ─▶ switch.set ─▶ page item (as page.set writes it) ─▶ page fo
 
 | File | Runs | What it is |
 |---|---|---|
-| [server.ts](server.ts) | server | `switch.set`, the flavour `server`, and following it. Injects `types.define`, `graph.read`, `graph.watch`, `action.register`, `loader.tree` |
+| [server.ts](server.ts) | server | `switch.set`, the flavour `server`, and following it. Injects `types.define`, `graph.read`, `graph.watch`, `action.register`, `loader.tree`, `loader.entries` |
 | [view.ts](view.ts) | page | The switch: a fill of `docs.card.head`; the kinds without a plugin: a fill of `docs.list`. Injects `action.invoke`, `slot.fill` |
 | [ties.ts](ties.ts) | both | What stands on what between cards, what stops, what is needed, what a card leaves without a type, and which untyped kinds are no card's (`orphans`) |
 
 - **`switch.set`** takes `{ page?, server?, on }`: entry ids of each
   runtime's config tree, and `on` (`null`: as the template has it). The
   page's go into the item `page.set` writes; the server's into an item of
-  the flavour `server`, which this plugin lays over the tree the server
-  started with. One change set either way: `history.undo` takes it all
+  the flavour `server`, which this plugin lays over the server's template:
+  the tree it started with, and what a swap added since
+  ([spec/loader.md](../../spec/loader.md)). So switching one plugin doesn't
+  take an added one out. One change set either way: `history.undo` takes it all
   back, and both runtimes follow.
 - **A card is one switch.** It turns every entry of the card (`entries`,
   read by the docs plugin from each runtime's `loader.tree`) on or off.
@@ -50,6 +52,9 @@ switch ─▶ switch.set ─▶ page item (as page.set writes it) ─▶ page fo
 - **Needed** shows instead of a switch on what the Plugins view, the switch,
   the page following its item, undo and the frame stand on: turning one
   off here would stop the way back. An agent can still call `switch.set`.
+- **Restart** shows instead of a switch on a plugin that didn't unload
+  cleanly when it was changed. It is off until a restart, whatever its
+  switch says.
 - **Undo is flipping it back.** Each flip is its own change set in
   activity, where `history.undo` takes any of them back too.
 

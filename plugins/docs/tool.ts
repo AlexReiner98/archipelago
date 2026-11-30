@@ -29,7 +29,9 @@ export function brief(docs: PluginDoc[]): string {
       if (marked.length) parts.push(`irreversible: ${marked.join(", ")}`);
       if (d.places.length) parts.push(`speaks at ${d.places.length} place${d.places.length === 1 ? "" : "s"}`);
       if (d.missing?.length) parts.push(`waits for ${d.missing.join(", ")}`);
-      if (d.error) parts.push(`failed: ${d.error}${d.where?.file ?? d.where?.module ? ` (at ${d.where.file ?? d.where.module})` : ""}`);
+      if (d.stuck) parts.push(d.stuck);
+      else if (d.error) parts.push(`failed: ${d.error}${d.where?.file ?? d.where?.module ? ` (at ${d.where.file ?? d.where.module})` : ""}`);
+      if (d.kept) parts.push(`its last change failed and what ran before was kept: ${d.kept.message}`);
       return parts.join("; ");
     })
     .join("\n");

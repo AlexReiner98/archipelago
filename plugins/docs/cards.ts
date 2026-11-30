@@ -15,12 +15,17 @@ export const troubled = (doc: PluginDoc) => doc.state === "waiting" || doc.state
 
 /** What a plugin's state means to a person, when it isn't simply running. */
 export function stateWords(doc: PluginDoc): string | undefined {
+  if (doc.stuck) return doc.stuck;
   if (doc.error || doc.state === "failed") return `Failed to start${doc.error ? `: ${doc.error}` : "."}`;
   if (doc.state === "waiting") return "Waiting for another plugin to load.";
   if (doc.state === "off") return "Turned off.";
   if (doc.state !== "active") return `${doc.state[0]!.toUpperCase()}${doc.state.slice(1)}.`;
   return undefined;
 }
+
+/** Why its last change failed, when what ran before was kept: "Kept what ran before, 5 min ago: …". */
+export const keptWords = (doc: PluginDoc, now: number = Date.now()): string | undefined =>
+  doc.kept && `Kept what ran before, ${ago(doc.kept.time, now)}: ${doc.kept.message}`;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -62,7 +67,8 @@ export function originWords(doc: PluginDoc, now: number = Date.now()): string | 
 
 /** What went wrong for a failed plugin: its error, when it was seen, and where to look. Undefined when nothing failed. */
 export function failureOf(doc: PluginDoc, now: number = Date.now()): { error: string; when?: string; look: string[] } | undefined {
-  if (!doc.error && doc.state !== "failed") return undefined;
+  // A stuck one didn't fail to start: stateWords says what happened.
+  if (doc.stuck || (!doc.error && doc.state !== "failed")) return undefined;
   const w = doc.where ?? {};
   const look = [
     w.file ? `${shortPath(w.file)}, where it threw` : w.module ? `${shortPath(w.module)}, its module` : "",
@@ -85,6 +91,7 @@ export function undoTag(e: EffectDef): string {
 
 /** Why nothing is listed, when nothing is: none declared is not none. Undefined when effects are listed and all were read. */
 export function effectsMissing(doc: PluginDoc): string | undefined {
+  if (doc.stuck) return "It is off until a restart, so it may have more effects than are shown here.";
   if (doc.effectsUnread) return doc.effects?.length ? "Part of it failed to load, so there may be more." : "It failed to load, so its outside effects can't be read.";
   return doc.effects?.length ? undefined : "No outside effects declared.";
 }
@@ -186,7 +193,7 @@ export function listsOf(docs: PluginDoc[]): { key: string; title: string; doc: s
   const byName = (a: PluginDoc, b: PluginDoc) => a.id.localeCompare(b.id);
   const fine = docs.filter((d) => !troubled(d));
   return [
-    { key: "trouble", title: "Needs attention", doc: "Waiting for another plugin, or failed.", docs: docs.filter(troubled) },
+    { key: "trouble", title: "Needs attention", doc: "Waiting for another plugin, failed, or off until a restart.", docs: docs.filter(troubled) },
     { key: "features", title: "Features", doc: "What the system does.", docs: fine.filter((d) => !foundation(d)) },
     { key: "foundation", title: "Foundation", doc: "The spec's interfaces, which every feature stands on.", docs: fine.filter(foundation) },
   ]
@@ -204,7 +211,7 @@ export function matches(doc: PluginDoc, q: string): boolean {
 }
 
 const union = <T extends { key: string }>(a: T[], b: T[]) => [...a, ...b.filter((k) => !a.some((x) => x.key === k.key))];
-const worst = (docs: PluginDoc[]) => docs.find((d) => d.error || d.state === "failed") ?? docs.find(troubled) ?? docs.find((d) => d.state !== "active") ?? docs[0]!;
+const worst = (docs: PluginDoc[]) => docs.find((d) => d.stuck) ?? docs.find((d) => d.error || d.state === "failed") ?? docs.find(troubled) ?? docs.find((d) => d.state !== "active") ?? docs[0]!;
 
 /**
  * One card per plugin as a person sees it: the plugins in one folder (a server
@@ -231,6 +238,7 @@ export function byFolder(docs: PluginDoc[]): PluginDoc[] {
     const slots = ds.filter((d) => d.slots);
     // Where it came from: the half named for the folder, else any half the server read it for.
     const origin = (ds.find((d) => d.id === id && d.origin) ?? ds.find((d) => d.origin))?.origin;
+    const kept = ds.find((d) => d.kept)?.kept;
     return {
       ...ds[0]!,
       id,
@@ -239,6 +247,8 @@ export function byFolder(docs: PluginDoc[]): PluginDoc[] {
       effects: effects.length ? effects : undefined,
       effectsUnread: ds.some((d) => d.effectsUnread) || undefined,
       state: w.state,
+      ...(w.stuck ? { stuck: w.stuck } : {}),
+      ...(kept ? { kept } : {}),
       ...(w.missing ? { missing: w.missing } : {}),
       ...(w.error ? { error: w.error } : {}),
       ...(w.failedAt ? { failedAt: w.failedAt } : {}),

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { ActionInvoke, Outcome } from "../spec/action.ts";
 import type { Json } from "../spec/common.ts";
 import type { GraphRead } from "../spec/graph.ts";
+import type { LoaderEntries } from "../spec/loader.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
 import action from "../plugins/action/index.ts";
@@ -134,7 +135,8 @@ async function boot() {
   rt.onError = (_f, e) => errors.push(e);
   const low: Plugin = { id: "low", apply: (ctx) => ctx.provide("low.key", () => ({})) };
   const high: Plugin = { id: "high", inject: ["low.key"], apply() {} };
-  const modules: Record<string, Plugin> = { graph, action, types, record, history, switch: sw, low, high };
+  const added: Plugin = { id: "added", apply() {} };
+  const modules: Record<string, Plugin> = { graph, action, types, record, history, switch: sw, low, high, added };
   const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5, -3)] }) });
   const tree: Entry[] = [
     // A config with a function, as the server's has: an edit must keep it.
@@ -196,4 +198,41 @@ test("switch: an item that says a locked plugin is off is never followed at star
     low: { off: true },
     bridge: { off: false },
   });
+});
+
+test("switch: a plugin added by a swap stays when another is turned off and on, and can be turned off itself", async () => {
+  const { rt, loader, call, state, until, errors } = await boot();
+  const entries = rt.root.get<LoaderEntries>("loader.entries");
+  const entry = { id: "added", plugin: "added.ts" };
+  assert.ok((await entries.swap({ put: [{ template: entry, now: entry }] })).ok);
+  const was = loader.fiber("added")!.committed;
+
+  await call(SET, { server: ["low"], on: false });
+  await until(() => state("low") === "off");
+  await call(SET, { server: ["low"], on: null });
+  await until(() => state("low") === "active");
+  assert.equal(loader.fiber("added")?.committed, was, "still there, and never reloaded");
+
+  await call(SET, { server: ["added"], on: false });
+  await until(() => state("added") === "off");
+  assert.ok((await entries.swap({ remove: ["added"] })).ok);
+  // Added again as if nothing were saved: the switch follows the template, and lays what is saved over it.
+  assert.ok((await entries.swap({ put: [{ template: entry, now: entry }] })).ok);
+  await until(() => state("added") === "off");
+  assert.deepEqual(errors, []);
+});
+
+test("switch: a change that lands while a swap runs keeps the swap's entries", async () => {
+  const { rt, loader, call, state, until } = await boot();
+  const entries = rt.root.get<LoaderEntries>("loader.entries");
+  const entry = { id: "added", plugin: "added.ts" };
+  const out = await entries.swap({ put: [{ template: entry, now: entry }] }, async () => {
+    await call(SET, { server: ["low"], on: false });
+    // Long enough for the switch to read the old template and queue its edit.
+    await new Promise((r) => setTimeout(r, 50));
+  });
+  assert.ok(out.ok);
+  await until(() => state("low") === "off");
+  assert.equal(state("added"), "active");
+  assert.deepEqual(loader.tree.map((e) => e.id).slice(-1), ["added"]);
 });
