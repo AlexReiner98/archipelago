@@ -11,7 +11,7 @@ sessions report to:
 | | Live | Dev |
 |---|---|---|
 | Runs | a fixed commit, from its own git worktree (`../archipelago-live`, or `ARCHIPELAGO_LIVE`) | this checkout |
-| Hot reload | off | on |
+| Hot reload | off: nothing is watched | on: the core and every plugin folder |
 | Page, adapter, bridge | any free ones, from 5300 (`live:status` says which) | 5280, 5281, 5282 |
 | Data | map `live`: `~/.archipelago/maps/live/`, the real one | `app/.data/` here, copied from live on demand |
 | Writes skill and memory files | yes | no (`--no-write`) |
@@ -62,6 +62,13 @@ from live (`npm run map -- serve`) loads the same folders;
 `npm run map -- plugins add <dir>` with no `--map` adds one to the
 branch's map. `--plugins` or `ARCHIPELAGO_PLUGINS`, when given, win for
 that start.
+
+On dev, editing a folder's files reloads its plugins on the server and in
+open pages, each on its own
+([runtime](../runtime/README.md#editing-a-plugin-folder)). Adding or
+removing a folder, or changing its `archipelago.json`, needs a restart.
+Live watches nothing: after a folder changes, restart it. A page reloaded
+before then can run newer code than the server.
 
 An older live kept its map in `<worktree>/app/.data/` and ran on 5180. The
 first `live:start` with no map `live` yet stops that server and moves its

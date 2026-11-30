@@ -17,7 +17,7 @@ import { saveLedger } from "../plugins/project-files/write.ts";
 import { adapterOf, currentFile, currentOf, entryOf, reachOf, serverFile, type Served } from "../plugins/claude-code/registry.ts";
 import { proxy } from "../plugins/claude-code/proxy.ts";
 import { wanted } from "../plugins/connect/here.ts";
-import { foldersOf, lineOf } from "../plugins/serving/view.ts";
+import { foldersOf, hotOf, lineOf } from "../plugins/serving/view.ts";
 // @ts-expect-error: plain JavaScript, read before any TypeScript runs; no types of its own.
 import { newEnough } from "../bin/node-min.mjs";
 
@@ -531,4 +531,28 @@ test("the Plugins view says which folders loaded, from where, and which didn't",
   const f = foldersOf({ folders: { from: "map", loaded: [{ name: "loop", dir: "/home/me/archipelago-loop" }], missing: [{ dir: "/home/me/apps", why: "the folder isn't there" }] } });
   assert.equal(f?.said, "1 loaded, remembered by the map (npm run map -- plugins); 1 not loaded");
   assert.deepEqual(f?.rows, [{ name: "loop", dir: "/home/me/archipelago-loop" }, { dir: "/home/me/apps", why: "the folder isn't there" }]);
+});
+
+test("the Plugins view says whether each folder is watched, what reloaded on each side, and what is wrong", () => {
+  const about = (server: object = {}, page: object = {}, on = true) => ({ on, folders: { shop: { server: { problems: [], ...server }, page } } });
+  assert.equal(hotOf(undefined, "shop"), undefined);
+  assert.equal(hotOf(about(), "other"), undefined);
+  assert.deepEqual(hotOf(about(), "shop"), { watch: "watched: reloads as you edit", on: true, lines: [] });
+  // Off: it claims nothing, whatever is kept.
+  const off = hotOf(about({ unwatched: "hot reload is off" }, { unwatched: "hot reload is off" }, false), "shop")!;
+  assert.deepEqual([off.on, off.lines], [false, []]);
+  assert.match(off.watch, /^not watched, as hot reload is off/);
+  // Each side's own: one may be watched when the other isn't.
+  assert.deepEqual([hotOf(about({ unwatched: "EMFILE" }), "shop")!.watch, hotOf(about({}, { unwatched: "EMFILE" }), "shop")!.watch], [
+    "not watched on the server side: EMFILE; restart to watch it",
+    "not watched on the page side: EMFILE; restart to watch it",
+  ]);
+  assert.equal(hotOf(about({ unwatched: "gone" }, { unwatched: "gone" }), "shop")!.watch, "not watched: gone; restart to watch it");
+  assert.equal(hotOf(about({ unwatched: "a" }, { unwatched: "b" }), "shop")!.watch, "not watched: server: a; page: b; restart to watch it");
+  const { lines } = hotOf(about({ reloaded: { time: "2026-01-02T03:04:05.000Z", entries: ["shop", "stock"] }, problems: ["stock didn't start (no)"] }), "shop", { problems: ["kept the old version"] })!;
+  assert.match(lines[0]!.text, /^Server: reloaded shop, stock at /);
+  assert.deepEqual(lines.slice(1), [
+    { text: "Server: stock didn't start (no)", bad: true },
+    { text: "This page: kept the old version", bad: true },
+  ]);
 });

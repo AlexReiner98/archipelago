@@ -23,7 +23,7 @@
  * Node only. A folder's plugins are trusted like any other: there is no
  * sandbox.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { delimiter, isAbsolute, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Entry } from "./loader.ts";
@@ -211,6 +211,17 @@ export const serverEntries = (folders: Folder[], server: ServerOf = {}): Entry[]
       return out;
     }),
   );
+
+/** Whether a module's URL is one of a folder's files: as the folder was given, or with its links followed, as Node names it. */
+export function holds(folder: Pick<Folder, "dir">): (url: string) => boolean {
+  const at = [pathToFileURL(folder.dir + sep).href];
+  try {
+    at.push(pathToFileURL(realpathSync(folder.dir) + sep).href);
+  } catch {
+    // Gone since it was read.
+  }
+  return (url) => at.some((a) => url.startsWith(a));
+}
 
 /** Where the page server serves a folder. */
 export const mountOf = (name: string) => `/ext/${name}/`;

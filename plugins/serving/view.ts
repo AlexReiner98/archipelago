@@ -8,9 +8,15 @@
  * In the Plugins view (a fill of `docs.list`): "Plugin folders", each
  * folder the server loaded from outside this repository with its path,
  * where the list came from (--plugins, ARCHIPELAGO_PLUGINS, or remembered
- * by the map), and each named folder that didn't load, with why.
+ * by the map), and each named folder that didn't load, with why. Each
+ * loaded folder says whether an edit reloads it, on the server and on the
+ * page. Below it are its last reload and what is wrong, on each side: the
+ * server's from `serving.about`, this page's from its own host (config
+ * `hot`, app/boot.ts).
  *
- * Asks `serving.about` once. Injects action.invoke and slot.fill. Writes nothing.
+ * Asks `serving.about` once, then again when the page comes back into view
+ * and when hot reload did something on either side. Injects action.invoke
+ * and slot.fill. Writes nothing.
  */
 import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
@@ -18,12 +24,21 @@ import htm from "htm";
 import type { ActionInvoke } from "../../spec/action.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
+import type { HotState } from "../../runtime/hmr.ts";
+import type { Dispose } from "../../spec/common.ts";
 import { sheet } from "../../spec/style.ts";
 import type { About } from "./index.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
 export const ABOUT = "serving.about";
+
+/** What hot reload did in this page (app/boot.ts). */
+export interface PageHot {
+  folder(name: string): HotState;
+  /** Told when it may have changed, here or on the server. */
+  watch(on: () => void): Dispose;
+}
 
 /** The header's words and title, or nothing to show. */
 export function lineOf(a: About | undefined): { text: string; title: string; current?: boolean } | undefined {
@@ -55,6 +70,24 @@ const FROM: Record<string, string> = {
   map: "remembered by the map (npm run map -- plugins)",
 };
 
+const clock = (iso: string) => new Date(iso).toLocaleTimeString();
+
+/** What a loaded folder's row says of hot reload; nothing from a server that doesn't say. */
+export function hotOf(hot: About["hot"], name: string, page?: HotState): { watch: string; on: boolean; lines: { text: string; bad: boolean }[] } | undefined {
+  const f = hot?.folders[name];
+  if (!hot || !f) return undefined;
+  if (!hot.on) return { watch: "not watched, as hot reload is off: restart after an edit. Until then, a page you reload can run newer code than the server", on: false, lines: [] };
+  const off = [["server", f.server.unwatched] as const, ["page", f.page.unwatched] as const].filter(([, why]) => why);
+  const lines = ([["Server", f.server], ["This page", page]] as const).flatMap(([side, s]) => [
+    ...(s?.reloaded ? [{ text: `${side}: reloaded ${s.reloaded.entries.join(", ")} at ${clock(s.reloaded.time)}`, bad: false }] : []),
+    ...(s?.problems ?? []).map((p) => ({ text: `${side}: ${p}`, bad: true })),
+  ]);
+  if (!off.length) return { watch: "watched: reloads as you edit", on: true, lines };
+  const same = off.length === 2 && off[0]![1] === off[1]![1];
+  const why = same ? off[0]![1] : off.map(([side, w]) => `${side}: ${w}`).join("; ");
+  return { watch: `not watched${off.length === 1 ? ` on the ${off[0]![0]} side` : ""}: ${off.length === 1 ? off[0]![1] : why}; restart to watch it`, on: false, lines };
+}
+
 /** The Plugins view's section: its heading's words and its rows, or nothing when no folder is named. */
 export function foldersOf(a: About | undefined): { said: string; rows: { name?: string; dir: string; why?: string }[] } | undefined {
   const f = a?.folders;
@@ -68,16 +101,20 @@ const STYLE = sheet(`
 .sv-folders .sv-row { display:flex; gap:var(--space-2); align-items:baseline; padding:var(--space-1) 0; flex-wrap:wrap; }
 .sv-folders .sv-name { font-weight:var(--bold); min-width:8em; }
 .sv-folders .sv-dir { color:var(--dim); font-family:var(--mono, monospace); font-size:var(--text-s); overflow-wrap:anywhere; }
-.sv-folders .sv-why { color:var(--failed); }
+.sv-folders .sv-why { color:var(--failed); overflow-wrap:anywhere; }
+.sv-folders .sv-hot { color:var(--dim); font-size:var(--text-s); }
+.sv-folders .sv-said { flex-basis:100%; font-size:var(--text-s); }
+.sv-folders .sv-note { color:var(--dim); font-size:var(--text-s); margin:var(--space-1) 0 0; }
 .sv-line { color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:28em; }
 .sv-line.sv-elsewhere { color:var(--failed); }
 `);
 
-const servingView: Plugin = {
+const servingView: Plugin<{ hot?: PageHot } | undefined> = {
   id: "serving",
   about: "Shows which map, commit and checkout the page is talking to.",
   inject: ["action.invoke", "slot.fill"],
-  apply(ctx: Context) {
+  apply(ctx: Context, config) {
+    const hot = config?.hot;
     const invoke = ctx.get<ActionInvoke>("action.invoke");
     let asked: Promise<About | undefined> | undefined;
     const ask = () =>
@@ -86,42 +123,58 @@ const servingView: Plugin = {
         .then((out) => (out.ok ? (out.output as About) : undefined))
         .catch(() => undefined));
 
+    /** Those showing what was asked: told to ask again. */
+    const shown = new Set<() => void>();
+    const again = () => {
+      asked = undefined;
+      for (const on of shown) on();
+    };
+    if (hot) ctx.effect(() => hot.watch(again));
+    ctx.effect(() => {
+      const back = () => document.visibilityState === "visible" && again();
+      document.addEventListener("visibilitychange", back);
+      return () => document.removeEventListener("visibilitychange", back);
+    });
+
     const Line = () => {
       const l = lineOf(useAbout());
       return l ? html`<span class=${l.current === false ? "sv-line sv-elsewhere" : "sv-line"} data-current=${l.current === undefined ? "" : String(l.current)} title=${l.title}>${l.text}</span>` : null;
     };
 
-    /** Asked once, then again when the page comes back into view: the switch may have moved meanwhile. */
+    /** Asked once, then again when the page comes back into view (the switch may have moved meanwhile) or something reloaded. */
     const useAbout = () => {
       const [about, setAbout] = useState<About | undefined>();
       useEffect(() => {
         let live = true;
-        void ask().then((a) => live && setAbout(a));
-        const again = () => {
-          if (document.visibilityState !== "visible") return;
-          asked = undefined;
-          void ask().then((a) => live && setAbout(a));
-        };
-        document.addEventListener("visibilitychange", again);
+        // A new object each time: this page's own reloads are read as it draws.
+        const on = () => void ask().then((a) => live && setAbout(a && { ...a }));
+        on();
+        shown.add(on);
         return () => {
           live = false;
-          document.removeEventListener("visibilitychange", again);
+          shown.delete(on);
         };
       }, []);
       return about;
     };
     const Folders = () => {
-      const f = foldersOf(useAbout());
+      const about = useAbout();
+      const f = foldersOf(about);
       if (!f) return null;
+      const rows = f.rows.map((r) => ({ ...r, hot: r.name ? hotOf(about?.hot, r.name, hot?.folder(r.name)) : undefined }));
       return html`<section class="dk-list sv-folders">
         <h3>Plugin folders<span>${f.said}</span></h3>
-        ${f.rows.map(
+        ${rows.map(
           (r) => html`<div class="sv-row" key=${r.dir} data-folder=${r.name ?? ""}>
             <span class=${r.why ? "sv-name sv-why" : "sv-name"}>${r.name ?? "not loaded"}</span>
             <span class="sv-dir">${r.dir}</span>
             ${r.why && html`<span class="sv-why">${r.why}</span>`}
+            ${r.hot && html`<span class=${r.hot.on || !about?.hot?.on ? "sv-hot" : "sv-why"} data-watched=${String(r.hot.on)}>${r.hot.watch}</span>`}
+            ${r.hot?.lines.map((l) => html`<span class=${l.bad ? "sv-said sv-why" : "sv-said sv-hot"} key=${l.text}>${l.text}</span>`)}
           </div>`,
         )}
+        ${rows.some((r) => r.hot?.on) &&
+        html`<p class="sv-note">The server and each open page reload on their own, so they can differ: for a moment, or until a problem shown here is fixed. Adding or removing a folder, or changing its archipelago.json, needs a restart.</p>`}
       </section>`;
     };
 

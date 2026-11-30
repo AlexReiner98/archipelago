@@ -51,7 +51,8 @@ two to copy, off until turned on.
 
 A plugin that isn't the core's, such as an app built on the map, can live
 in a repository of its own: a plugin folder, loaded with `--plugins <dir>`
-([runtime](../runtime/README.md), "Plugin folders"). It reaches this
+([runtime](../runtime/README.md), "Plugin folders"), which dev reloads as
+you edit too. It reaches this
 repository only through the spec and the [SDK](../sdk/README.md), imported
 by package name. `plugins check` holds one made with the SDK to that.
 
