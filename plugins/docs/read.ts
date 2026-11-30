@@ -125,6 +125,10 @@ export interface PluginDoc {
   config?: Json;
   /** Plugins it loaded as its own children. */
   parts?: string[];
+  /** It didn't unload cleanly when it was changed: off until a restart, whatever its switch says (the loader's swap). */
+  stuck?: string;
+  /** Its last change failed, so what ran before was kept: why, and when (ISO). */
+  kept?: { message: string; time: string };
   /** Its entries in the config tree, which turn it on and off: a card of several plugins has one each. */
   entries?: EntryDoc[];
 }
@@ -282,6 +286,13 @@ export const shortPath = (path: string, keep = 3): string => {
   return parts.length > keep ? `…/${parts.slice(-keep).join("/")}` : path;
 };
 
+/** What the loader's last swap of an entry left, when it failed. */
+function swapOf(runtime: Runtime, id: string): Pick<PluginDoc, "stuck" | "kept"> {
+  const note = runtime.swaps.get(id);
+  if (!note) return {};
+  return note.stuck ? { stuck: note.message } : { kept: { message: note.message, time: note.time } };
+}
+
 /** An entry's module in the tree, by id. */
 function moduleOf(tree: LoaderEntry[] | undefined, id: string): string | undefined {
   for (const e of tree ?? []) {
@@ -422,10 +433,13 @@ export function reference(runtime: Runtime, src: Sources): PluginDoc[] {
     const parts = all.filter((x) => x !== f).map((x) => x.plugin.id);
     if (parts.length) doc.parts = parts;
     const entry = at.get(f.position().join("."));
-    if (entry) doc.entries = [{ id: entry.id, side: src.side, off: entry.state === "off" }];
+    if (entry) {
+      doc.entries = [{ id: entry.id, side: src.side, off: entry.state === "off" }];
+      Object.assign(doc, swapOf(runtime, entry.id));
+    }
     docs.push(doc);
   }
-  // An entry whose module failed to import has no fiber: it is read from the tree.
+  // An entry whose module failed to import has no fiber, nor has a stuck one: it is read from the tree.
   for (const e of src.entries ?? []) {
     if (e.state !== "failed" || placed.has(e.position.join("."))) continue;
     const module = moduleOf(src.tree, e.id);
@@ -446,11 +460,12 @@ export function reference(runtime: Runtime, src: Sources): PluginDoc[] {
       actions: [],
       places: [],
       entries: [{ id: e.id, side: src.side, off: false }],
+      ...swapOf(runtime, e.id),
     });
   }
   return docs.sort((a, b) => before(a.position, b.position));
 }
 
-/** What `reference` gives, as a digest: changes when a plugin comes, goes, or changes state or registrations. */
+/** What `reference` gives, as a digest: changes when a plugin comes, goes, or changes state or registrations, or when changing one fails. */
 export const digest = (runtime: Runtime) =>
-  [...runtime.fibers].map((f) => `${f.uid}:${f.state}:${f.disabled}:${f.provided().length}`).join(",");
+  [...[...runtime.fibers].map((f) => `${f.uid}:${f.state}:${f.disabled}:${f.provided().length}`), ...[...runtime.swaps].map(([id, n]) => `${id}:${n.time}:${n.message}`)].join(",");

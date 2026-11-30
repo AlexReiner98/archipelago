@@ -74,6 +74,13 @@ are any.
   stack, folded. A plugin whose module failed to import has no fiber: its
   card is read from the config tree (`loader.tree`'s status and tree),
   named for its folder.
+- **A change that failed** (the loader's swap,
+  [spec/loader.md](../../spec/loader.md)): the card says "Kept what ran
+  before", when and why, until a change works. A plugin that didn't unload
+  cleanly says "Off until a restart" instead of "Failed", and is in Needs
+  attention. Both are read from the runtime (`runtime.swaps`), shown on the
+  plugin's page, and said by the `plugins` tool. They are in memory, so a
+  restart clears them.
 - **When**, without a time in the spec: the loader's status
   ([spec/loader.md](../../spec/loader.md)) carries the error, not when, so
   whoever reads it notes the time it first sees each failure (`Seen`),

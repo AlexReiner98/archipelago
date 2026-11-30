@@ -7,7 +7,7 @@
  */
 import { h } from "preact";
 import htm from "htm";
-import { addsOf, ago, effectsMissing, failureOf, fieldsOf, IRREVERSIBLE, LABEL, originWords, stateWords, troubled, undoTag, usedBy, uses, type Named } from "./cards.ts";
+import { addsOf, ago, effectsMissing, failureOf, fieldsOf, IRREVERSIBLE, keptWords, LABEL, originWords, stateWords, troubled, undoTag, usedBy, uses, type Named } from "./cards.ts";
 import { irreversibleActions, type PluginDoc } from "./read.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
@@ -23,6 +23,7 @@ export function sections(Link: LinkView): [string, (p: Props) => unknown][] {
   const About = ({ plugin }: Props) => html`
     <p class=${`dk-lead${plugin.about ? "" : " none"}`}>${plugin.about ?? "It doesn't say what it is for."}</p>
     ${stateWords(plugin) && !failureOf(plugin) && html`<p class=${troubled(plugin) ? "dk-warn" : "dk-dim"}>${stateWords(plugin)}${plugin.missing ? ` It needs: ${plugin.missing.join(", ")}.` : ""}</p>`}
+    ${keptWords(plugin) && html`<p class="dk-warn" title=${plugin.kept?.time}>${keptWords(plugin)}</p>`}
     ${plugin.builtIn === false && html`<p class="dk-dim">Added from outside this repository.</p>`}
   `;
 

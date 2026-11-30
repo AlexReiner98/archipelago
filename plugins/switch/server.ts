@@ -6,16 +6,18 @@
  * The page's plugins are the `page` item `page.set` writes (plugins/page), and
  * the page follows it as ever. The server's are an item of the flavour
  * `server`, the same shape, which this plugin lays over the tree the server
- * started with (`loader.tree` base) whenever it changes. Undo the change
- * and both follow back.
+ * template (`loader.entries`: the tree the server started with, and what
+ * was added since) whenever either changes. Undo the change and both
+ * follow back.
  *
  * Injects types.define for the flavour, graph.read and graph.watch to find
- * and follow the item, action.register, and loader.tree to apply it.
+ * and follow the item, action.register, and loader.entries and loader.tree
+ * to apply it.
  */
 import type { ActionContext, ActionRegister } from "../../spec/action.ts";
 import type { Json } from "../../spec/common.ts";
 import type { GraphRead, GraphWatch } from "../../spec/graph.ts";
-import type { LoaderTree } from "../../spec/loader.ts";
+import type { LoaderEntries, LoaderTree } from "../../spec/loader.ts";
 import type { FlavourDef, TypesDefine } from "../../spec/types.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { fieldNow } from "../graph/renamed.ts";
@@ -73,12 +75,13 @@ export interface SwitchInput {
 const sw: Plugin<SwitchConfig> = {
   id: "switch",
   about: "Turns a plugin on or off, on the page and the server, as a change that can be undone.",
-  inject: ["types.define", "graph.read", "graph.watch", "action.register", "loader.tree"],
+  inject: ["types.define", "graph.read", "graph.watch", "action.register", "loader.tree", "loader.entries"],
   apply(ctx: Context, config: SwitchConfig = {}) {
     const more = config.locked ?? [];
     ctx.get<TypesDefine>("types.define").flavour(SERVER);
     const graph = ctx.get<GraphRead>("graph.read");
     const loader = ctx.get<LoaderTree>("loader.tree");
+    const entries = ctx.get<LoaderEntries>("loader.entries");
 
     ctx.get<ActionRegister>("action.register").register({
       name: SET,
@@ -106,19 +109,21 @@ const sw: Plugin<SwitchConfig> = {
       },
     });
 
-    // Follow the item: the tree the server started with, the changes laid over it.
+    // Follow the item and the template: the changes laid over it. The template is read
+    // again in the edit's own turn, as a swap may have changed it since.
     let last = "";
-    const follow = async () => {
+    const follow = async (again = false) => {
       const [item] = (await graph.of(TYPE, { limit: 1 })).items;
       const changes = unlocked((fieldNow(item?.fields, "plugins") ?? {}) as unknown as Changes, more);
       const key = JSON.stringify(changes);
-      if (key === last) return;
+      if (key === last && !again) return;
       last = key;
-      const next = overlay(loader.base(), changes);
-      if (JSON.stringify(next) !== JSON.stringify(loader.tree())) await loader.edit(() => next);
+      const next = () => overlay(entries.template(), changes);
+      if (JSON.stringify(next()) !== JSON.stringify(loader.tree())) await loader.edit(next);
     };
-    const run = () => void follow().catch((err) => ctx.runtime.report(ctx.fiber, err));
-    ctx.get<GraphWatch>("graph.watch").watch({ types: [TYPE] }, run);
+    const run = (again?: boolean) => void follow(again).catch((err) => ctx.runtime.report(ctx.fiber, err));
+    ctx.get<GraphWatch>("graph.watch").watch({ types: [TYPE] }, () => run());
+    entries.watch(() => run(true));
     run();
   },
 };

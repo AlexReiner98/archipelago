@@ -32,7 +32,7 @@ import type { LoaderTree } from "../../spec/loader.ts";
 import type { SlotDeclare, SlotFill, SlotRead } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
-import { byFolder, countsOf, effectsMissing, failureOf, LABEL, listsOf, matches, originWords, stateWords, troubled, undoTag, type Count, type Named } from "./cards.ts";
+import { byFolder, countsOf, effectsMissing, failureOf, keptWords, LABEL, listsOf, matches, originWords, stateWords, troubled, undoTag, type Count, type Named } from "./cards.ts";
 import { sections } from "./page.ts";
 import { digest, failures, KEY, reference, Seen, type DocsRead, type Origin as Came, type PluginDoc } from "./read.ts";
 
@@ -148,6 +148,7 @@ const view: Plugin = {
               ${f.look.length > 0 && html`<div class="dk-dim">Look at ${f.look.join("; ")}.</div>`}
             </div>`
           : stateWords(plugin) && html`<div class=${troubled(plugin) ? "dk-warn" : "dk-dim"}>${stateWords(plugin)}</div>`}
+        ${keptWords(plugin) && html`<div class="dk-warn dk-kept" title=${plugin.kept?.time}>${keptWords(plugin)}</div>`}
       `;
     };
 

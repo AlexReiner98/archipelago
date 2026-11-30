@@ -55,6 +55,15 @@ export type Meta = Record<string, unknown>;
 
 export type State = "inactive" | "loading" | "active" | "unloading" | "failed";
 
+/** The last swap of an entry that failed (loader.ts): what a person reads about it. */
+export interface SwapNote {
+  /** Off until the host restarts: something didn't unload. Otherwise what ran before was kept. */
+  stuck: boolean;
+  message: string;
+  /** When, ISO. */
+  time: string;
+}
+
 /** An inverse: what it returns is ignored, unless a promise, which is awaited. */
 type Undo = () => unknown;
 /** An inverse, or nothing to undo. */
@@ -306,6 +315,12 @@ export class Fiber {
   /** The digest of what it should be loaded against; null is ⊥. */
   target: string | null = null;
   error: unknown = undefined;
+  /**
+   * What didn't undo, its children's included: an inverse that threw or took
+   * too long, or a dependent it unloaded without. It may still be running,
+   * so the loader's swap starts nothing in its place. Never cleared.
+   */
+  readonly left: unknown[] = [];
   disabled = false;
   childCount = 0;
   /** Retires it (set by the parent's effect). */
@@ -429,7 +444,10 @@ export class Fiber {
     await Promise.all(
       dependents.map(async (f) => {
         if (!(await within(f.settled(), limit))) {
-          this.runtime.report(f, new Error(`${f.plugin.id}: teardown took over ${limit}ms; ${this.plugin.id} unloads without it`));
+          const late = new Error(`${f.plugin.id}: teardown took over ${limit}ms; ${this.plugin.id} unloads without it`);
+          f.leave(late);
+          this.leave(late);
+          this.runtime.report(f, late);
         }
       }),
     );
@@ -445,6 +463,11 @@ export class Fiber {
     }
   }
 
+  /** Notes what didn't undo, here and on every plugin this one is a part of. */
+  private leave(error: unknown): void {
+    for (let f: Fiber | null = this; f && f !== this.runtime.rootFiber; f = f.parent) f.left.push(error);
+  }
+
   /** Runs every inverse, last first. */
   private async flush(): Promise<void> {
     const all = [...this.disposables];
@@ -452,9 +475,12 @@ export class Fiber {
     for (let i = all.length - 1; i >= 0; i--) {
       try {
         if (!(await within(all[i]!(), this.runtime.teardownLimit))) {
-          this.runtime.report(this, new Error(`${this.plugin.id}: an undo took over ${this.runtime.teardownLimit}ms; skipped`));
+          const late = new Error(`${this.plugin.id}: an undo took over ${this.runtime.teardownLimit}ms; skipped`);
+          this.leave(late);
+          this.runtime.report(this, late);
         }
       } catch (e) {
+        this.leave(e);
         this.runtime.report(this, e);
       }
     }
@@ -495,6 +521,8 @@ export class Runtime {
   readonly fibers = new Set<Fiber>();
   readonly rootFiber: Fiber;
   readonly root: Context;
+  /** The loader's entries whose last swap failed, by id. The loader writes it; the Plugins view reads it. */
+  readonly swaps = new Map<string, SwapNote>();
   /** Where load errors go. Tests and hosts replace it. */
   onError: (fiber: Fiber, error: unknown) => void = (fiber, error) => {
     console.error(`[${fiber.plugin.id}]`, error);

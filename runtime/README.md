@@ -66,6 +66,13 @@ await loader.apply([
 
 A new url rebuilds an entry, a new config reloads it, `disabled` unloads it,
 `intercept` changes in place, and a move only changes order.
+`loader.swap({ put, remove }, keep)` changes a group of entries or none of
+them. It imports first, and starts what ran before again when the new ones
+don't start. An entry that doesn't unload cleanly is off until the host
+restarts, since something of it may still be running (`Fiber.left`, kept by
+the kernel). Plugins use it as `loader.entries`
+([spec/loader.md](../spec/loader.md)). `runtime.swaps` has why each entry's
+last swap failed, for the Plugins view.
 `loader.status()` gives each entry's state: `off` (disabled), `waiting`
 (with the capabilities it is `missing`), `active`, `failed` and so on.
 

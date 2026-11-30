@@ -6,15 +6,16 @@ import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import type { ActionInfo, ActionList } from "../spec/action.ts";
 import type { AgentTree, NodeInfo } from "../spec/agent.ts";
+import type { LoaderEntries } from "../spec/loader.ts";
 import type { SlotRead } from "../spec/slot.ts";
 import type { TypesRead } from "../spec/types.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader } from "../runtime/loader.ts";
 import docs, { KEY, type DocsRead } from "../plugins/docs/index.ts";
 import tool, { brief } from "../plugins/docs/tool.ts";
-import { ago, byFolder, countsOf, effectsMissing, failureOf, fieldsOf, foundation, listsOf, matches, originWords, stateWords, undoTag, usedBy, uses } from "../plugins/docs/cards.ts";
+import { ago, byFolder, countsOf, effectsMissing, failureOf, fieldsOf, foundation, keptWords, listsOf, matches, originWords, stateWords, undoTag, usedBy, uses } from "../plugins/docs/cards.ts";
 import { origins } from "../plugins/docs/origin.ts";
-import { activityOf, failureKey, folderOf, irreversibleActions, keyDoc, reference, Seen, shortPath, shownConfig, stackOf, type PluginDoc } from "../plugins/docs/read.ts";
+import { activityOf, digest, failureKey, folderOf, irreversibleActions, keyDoc, reference, Seen, shortPath, shownConfig, stackOf, type PluginDoc } from "../plugins/docs/read.ts";
 import type { ExchangeRead, ExchangeWatch } from "../spec/exchange.ts";
 import type { GraphRead, GraphWatch } from "../spec/graph.ts";
 import type { McpHost, ToolDef } from "../plugins/mcp/host.ts";
@@ -538,4 +539,49 @@ test("byFolder: a card carries its folder's origin, and the failing half's error
   assert.deepEqual(failureOf(card!)!.look, ["plugins/w/view.ts:3, where it threw", "the browser's console"]);
   assert.deepEqual(card!.stack, ["Error: boom"]);
   assert.equal(failureOf(doc({})), undefined);
+});
+
+test("a change that failed says what was kept, and a plugin that won't unload says it is off until a restart", async () => {
+  const rt = new Runtime();
+  rt.onError = () => {};
+  const good: Plugin = { id: "good", about: "Works.", apply() {} };
+  const hung: Plugin = { id: "hung", apply: (ctx) => void ctx.effect(() => () => { throw new Error("no undo"); }) };
+  const modules: Record<string, Plugin> = { "plugins/good/index.ts": good, "plugins/hung/index.ts": hung };
+  const loader = new Loader(rt, {
+    base: "mem:/",
+    import: async (url) => {
+      const m = modules[url.slice(5)];
+      if (!m) throw new Error("no such file");
+      return { default: m };
+    },
+  });
+  await loader.apply([{ id: "good", plugin: "plugins/good/index.ts" }, { id: "hung", plugin: "plugins/hung/index.ts" }]);
+  const entries = rt.root.get<LoaderEntries>("loader.entries");
+  const swap = (id: string, plugin: string) => entries.swap({ put: [{ template: { id, plugin }, now: { id, plugin } }] });
+  const cards = () => byFolder(reference(rt, { side: "server", root: "mem:/", entries: loader.status(), tree: loader.tree }));
+  const card = (id: string) => cards().find((d) => d.id === id)!;
+
+  const was = digest(rt);
+  assert.equal((await swap("good", "plugins/good/next.ts")).ok, false);
+  assert.notEqual(digest(rt), was, "the view reads again, though nothing reloaded");
+  const kept = card("good");
+  assert.equal(kept.state, "active");
+  assert.equal(keptWords(kept, Date.parse(kept.kept!.time) + 120_000), "Kept what ran before, 2 min ago: good didn't import: no such file");
+  assert.equal(stateWords(kept), undefined);
+  assert.match(brief([kept]), /its last change failed and what ran before was kept: good didn't import/);
+
+  assert.equal((await swap("hung", "plugins/good/index.ts")).ok, false);
+  const stuck = card("hung");
+  assert.equal(stateWords(stuck), "Off until a restart: hung didn't unload cleanly (no undo)");
+  assert.equal(failureOf(stuck), undefined, "it didn't fail to start");
+  assert.equal(keptWords(stuck), undefined, "nothing was kept");
+  assert.match(effectsMissing(stuck)!, /off until a restart/);
+  assert.match(brief([stuck]), /Off until a restart/);
+  assert.doesNotMatch(brief([stuck]), /failed:/);
+  assert.deepEqual(listsOf(cards())[0]!.docs.map((d) => d.id), ["hung"], "it needs attention");
+
+  // A card of several plugins shows both, whichever of them each is about.
+  const [joined] = byFolder([{ ...kept, folder: "x" }, { ...stuck, folder: "x" }]);
+  assert.ok(joined!.stuck && joined!.kept);
+  await loader.apply([]);
 });

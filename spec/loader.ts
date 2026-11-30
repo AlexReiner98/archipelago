@@ -46,10 +46,47 @@ export interface LoaderTree {
   watch(on: () => void): Dispose;
 }
 
+/** One entry, as its template has it and as it should load now. */
+export interface EntryPut {
+  /** What goes in the template. */
+  template: LoaderEntry;
+  /** The same entry with the saved changes laid over it: off, config. */
+  now: LoaderEntry;
+}
+
+export interface EntrySwap {
+  /** Entries added or replaced, by id. A new one goes last. */
+  put?: EntryPut[];
+  /** Ids taken out of the template and the tree. */
+  remove?: string[];
+}
+
+export type SwapResult =
+  /** Every entry changed, and `keep` finished. */
+  | { ok: true; reloaded: string[] }
+  /** Not changed. What ran before runs again, except what is `stuck`. */
+  | { ok: false; at: "plan" | "import" | "unload" | "apply" | "keep" | "restore"; message: string; stuck: string[] };
+
+/** `loader.entries`. */
+export interface LoaderEntries {
+  /** What `base()` gives, with every change made by `swap`. */
+  template(): LoaderEntry[];
+  /**
+   * Changes these entries, or none of them. `keep` runs after the new
+   * ones start and before another edit can run. If it throws, the old
+   * ones are put back. It must not edit the tree or swap.
+   */
+  swap(change: EntrySwap, keep?: () => Promise<void>): Promise<SwapResult>;
+  /** Calls `on` after the template changes. */
+  watch(on: () => void): Dispose;
+}
+
 export interface Capabilities {
   "loader.tree": LoaderTree;
+  "loader.entries": LoaderEntries;
 }
 
 export const capabilities: Capability[] = [
   { key: "loader.tree", since: 7, doc: "The config tree: read it, watch it, edit it." },
+  { key: "loader.entries", since: 13, doc: "The template with added entries, and a swap that changes a group of entries or none of them." },
 ];

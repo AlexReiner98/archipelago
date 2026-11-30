@@ -4,14 +4,14 @@ Changing the page's plugins as an action, so a person and an agent do it the
 same way and either can undo it.
 
 ```
-page.set ─▶ the page item (field plugins) ─▶ page copy of the map ─▶ overlay on boot.ts ─▶ loader.tree.edit
+page.set ─▶ the page item (field plugins) ─▶ page copy of the map ─▶ overlay on the template ─▶ loader.tree.edit
 ```
 
 | File | Runs | What it is |
 |---|---|---|
 | [overlay.ts](overlay.ts) | both | The flavour `page` (of record, field `plugins`), `merge` and `overlay` |
 | [index.ts](index.ts) | server | `page.set`, the action, and `record`, the write it makes, shared with `switch.set` ([plugins/switch](../switch/README.md)). Injects `types.define`, `graph.read`, `action.register` |
-| [view.ts](view.ts) | page | Lays the item's changes over the tree the page started with. Injects `find.index`, `loader.tree` |
+| [view.ts](view.ts) | page | Lays the item's changes over the page's template, when either changes. Injects `find.index`, `loader.tree`, `loader.entries` |
 
 - **`page.set`** takes `{ plugin, on?, config?, after? }`, where `plugin` is an
   entry id of the page's tree ([app/boot.ts](../../app/boot.ts)).
@@ -24,8 +24,10 @@ page.set ─▶ the page item (field plugins) ─▶ page copy of the map ─▶
 - **Rearranging is config too.** For example, `{ plugin: "renderer", config:
   { arrange: { "item/page": "left" } } }` moves a fill
   ([spec/frame.md](../../spec/frame.md)).
-- **The template is never changed.** `boot.ts` stays the default, and the
-  item only holds what differs from it. An id the template lacks is ignored.
+- **The item never changes the template.** The template is `boot.ts`, with
+  what a swap added since ([spec/loader.md](../../spec/loader.md)), so a
+  change to one plugin doesn't take an added one out. The item only holds
+  what differs from it. An id the template lacks is ignored.
 - Turning `find` or `page` off stops the page from following later changes.
   The item still holds them, and a fresh page applies them.
 - An item written before spec edition 11 holds its changes in `packs`; it
