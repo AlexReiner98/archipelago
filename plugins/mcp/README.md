@@ -56,4 +56,8 @@ of link), and that is said only when it is needed.
 `query` reads a copy of the map: every item and link of a type defined
 now, read in bounded pages through `graph.read` and kept live by
 `graph.watch`, as the page's find plugin does. An item it didn't hold that a
-change gives a shown type (a node moved to a record) is read whole.
+change gives a shown type (a node moved to a record) is read whole. When
+the types change, the copy is read again, one read at a time: types that
+change during a read are read once more after it, so the copy ends with the
+types there are and one watch. Once the plugin is unloading nothing more is
+read: a read already under way stops there and watches nothing.
