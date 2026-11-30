@@ -58,7 +58,9 @@ export function typeOf(schema: unknown, deep = DEEP): string {
   if (names.length > WIDE) return ANY;
   const required = own("required");
   const need = new Set(Array.isArray(required) ? required : []);
-  return `{ ${names.map((n) => `${member(n)}${need.has(n) ? "" : "?"}: ${typeOf((properties as Schema)[n], deep - 1)}`).join("; ")} }`;
+  const fixed = `{ ${names.map((n) => `${member(n)}${need.has(n) ? "" : "?"}: ${typeOf((properties as Schema)[n], deep - 1)}`).join("; ")} }`;
+  // Other members, when the schema says there are some: an item's own fields, beside its id.
+  return more === true || isSchema(more) ? `(${fixed} & { [key: string]: ${typeOf(more, deep - 1)} })` : fixed;
 }
 
 /** The declaration of `tools`. `args` or `out` false: every tool's input, or output, is written simply. */

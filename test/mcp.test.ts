@@ -28,7 +28,9 @@ import types from "../plugins/types/index.ts";
 import words from "../plugins/words/index.ts";
 import interchange from "../plugins/interchange/index.ts";
 import work from "../plugins/work/index.ts";
-import { fixIn } from "../plugins/action/input.ts";
+import { check, fixIn } from "../plugins/action/input.ts";
+import { LIMITS } from "../plugins/code/index.ts";
+import { describe, DESCRIPTION_MAX, typeOf } from "../plugins/code/sdk.ts";
 
 const BASE = "mem:/plugins/";
 const RUN = "run-1";
@@ -310,6 +312,43 @@ test("get and query read every base the same way, bounded, with walks along link
     assert.deepEqual((await s.call("query", { find: "as_of:2021-06-01" })).json.items.map((i: any) => i.id), [r]);
     const after = await s.call("query", { find: "as_of:2023-01-01" });
     assert.deepEqual([after.json.items, after.json.empty_by], [[], "as_of:2023-01-01"]);
+  } finally {
+    await s.close();
+  }
+});
+
+test("what get and query answer fits their outputSchema, which the code tool's description says whole", async () => {
+  const s = await setup();
+  try {
+    const make = async (type: string, title: string, part_of?: string) =>
+      (await s.call("act", { action: "items.create", input: { type, title, ...(part_of ? { part_of } : {}) } })).json.output.id as string;
+    const hub = await make("work", "Track three");
+    const task = await make("work", "Serve the map", hub);
+    const who = await make("actor", "Owner");
+    const link = (await s.call("act", { action: "items.link", input: { type: "waits_on", from: task, to: who, fields: { for: "a look" } } })).json.output.id as string;
+    for (let i = 0; i < GET_MAX; i++) await make("work", `Part ${i}`, hub);
+
+    /** A call's answer, once it fits its schema and has no key the schema doesn't give, except where it says there are more. */
+    const fit = async (name: string, args: object) => {
+      const { json } = await s.call(name, args);
+      const schema = s.served.get(name)!.outputSchema!;
+      const strict = JSON.parse(JSON.stringify(schema), (_k, v) => (v && typeof v === "object" && v.type === "object" && v.additionalProperties === undefined ? { ...v, additionalProperties: false } : v));
+      assert.deepEqual(check(strict, json)?.fix, undefined, `${name} ${JSON.stringify(args)}`);
+      return json;
+    };
+    const got = await fit("get", { ids: [task, hub, link, "i_none"] });
+    assert.deepEqual([got.items[0].title, got.items[1].more_links, got.items[2].from, got.missing], ["Serve the map", true, task, ["i_none"]], "each kind of answer is one that was checked");
+    assert.equal((await fit("get", { ids: [task], links: false })).items[0].links, undefined);
+    assert.ok((await fit("query", { find: `in:${hub}`, limit: 2 })).more > 0);
+    assert.ok((await fit("query", { find: `id:${task}`, walk: {} })).links.length > 0);
+    assert.deepEqual((await fit("query", { find: "zebra" })).missing, ["zebra"]);
+    assert.equal((await fit("query", { find: "as_of:1990-01-01" })).empty_by, "as_of:1990-01-01");
+
+    const tools = ["get", "query"].map((name) => s.served.get(name)!);
+    const text = describe(tools, LIMITS);
+    assert.ok(text.length <= DESCRIPTION_MAX, `${text.length} characters`);
+    for (const tool of tools) assert.ok(text.includes(`Promise<${typeOf(tool.outputSchema)}>`), `${tool.name}'s output, not made simpler`);
+    assert.match(text, /& \{ \[key: string\]: Json \}/, "an item's own fields, such as its title");
   } finally {
     await s.close();
   }

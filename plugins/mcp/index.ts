@@ -27,6 +27,7 @@
  */
 import type { ActionContext, ActionInvoke, ActionList, ActionRegister, InputRefusal } from "../../spec/action.ts";
 import { fixLine } from "../action/input.ts";
+import { GET_OUTPUT, QUERY_OUTPUT } from "./shapes.ts";
 import type { Facts, Place, RunInfo } from "../../spec/agent.ts";
 import { PLACES } from "../../spec/agent.ts";
 import type { Committed } from "../../spec/changeset.ts";
@@ -433,6 +434,7 @@ const mcp: Plugin<McpConfig> = {
           },
           required: ["ids"],
         },
+        outputSchema: GET_OUTPUT,
         async call(args) {
           const want = [...new Set(ids(args.ids))].slice(0, GET_MAX);
           if (!want.length) return no("Give ids.");
@@ -481,6 +483,7 @@ const mcp: Plugin<McpConfig> = {
             limit: { type: "number", description: `Default ${QUERY_LIMIT}, at most ${QUERY_MAX}.` },
           },
         },
+        outputSchema: QUERY_OUTPUT,
         async call(args) {
           const index: Index = current;
           const { items, links } = index;
