@@ -130,6 +130,14 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     { id: "docs", plugin: "plugins/docs/index.ts", ...(hosted ? {} : { config: { log: join(data, "server.log") } }) },
     { id: "docs-tool", plugin: "plugins/docs/tool.ts" },
     { id: "words-tool", plugin: "plugins/words/tool.ts" },
+    // The trial code tool, off until turned on (plugins/code). What runs its scripts isn't a security boundary, so a hosted
+    // map has neither the tool nor the executor: its entry loads another file, which no switch or config can change.
+    ...(hosted
+      ? [{ id: "code", plugin: "plugins/code/hosted.ts", disabled: true }]
+      : [
+          { id: "code-process", plugin: "plugins/code/process.ts", disabled: true },
+          { id: "code", plugin: "plugins/code/index.ts", config: { allow: ["query", "get"] }, disabled: true },
+        ]),
     {
       id: "bridge",
       plugin: "plugins/bridge/server.ts",

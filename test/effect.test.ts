@@ -68,7 +68,7 @@ async function registered(plugin: Plugin): Promise<string[]> {
 
 test("what this repository's plugins declare keeps the rules, and each action it names exists", async () => {
   const all = await declaring();
-  assert.deepEqual(all.map((x) => x.file).sort(), ["connect/index.ts", "connect/view.ts", "connect/write.ts"]);
+  assert.deepEqual(all.map((x) => x.file).sort(), ["code/process.ts", "connect/index.ts", "connect/view.ts", "connect/write.ts"]);
   for (const { file, plugin } of all) {
     assert.ok(plugin.effects?.length, `${file}: its effects are on the plugin itself`);
     for (const e of plugin.effects) {
