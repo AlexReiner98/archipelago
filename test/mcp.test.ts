@@ -349,6 +349,10 @@ test("what get and query answer fits their outputSchema, which the code tool's d
     assert.ok(text.length <= DESCRIPTION_MAX, `${text.length} characters`);
     for (const tool of tools) assert.ok(text.includes(`Promise<${typeOf(tool.outputSchema)}>`), `${tool.name}'s output, not made simpler`);
     assert.match(text, /& \{ \[key: string\]: Json \}/, "an item's own fields, such as its title");
+    // Written out, so a limit on how deep types go can't cut both sides alike.
+    const end = "{ id: string; type?: string; title?: (string | null); status?: string }";
+    assert.ok(text.includes(`to?: ${end}; from?: ${end}`), "the item at a link's other end, whole");
+    assert.ok(text.includes("items: { id: string; type: string; title: (string | null); status?: string }[]"), "what query finds, whole");
   } finally {
     await s.close();
   }

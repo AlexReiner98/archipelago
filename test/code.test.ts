@@ -107,7 +107,7 @@ test("typeOf: each kind of schema as a type, and Json for what it doesn't know",
   // However deep or wide a schema is, its type isn't.
   let deep: Args = { type: "string" };
   for (let i = 0; i < 5000; i++) deep = { type: "array", items: deep };
-  assert.equal(typeOf(deep), "Json[][][][][][]");
+  assert.equal(typeOf(deep), `Json${"[]".repeat(8)}`);
   assert.equal(typeOf({ type: "object", properties: Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`p${i}`, {}])) }), "{ [key: string]: Json }");
 });
 

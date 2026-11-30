@@ -17,7 +17,7 @@ export const DESCRIPTION_MAX = 2000;
 /** The names a tool can have here. */
 export const NAME = /^[A-Za-z][A-Za-z0-9_.-]{0,39}$/;
 /** How deep a type is written out, and how many members or choices it lists: past these it is Json. */
-const DEEP = 6;
+const DEEP = 8;
 const WIDE = 20;
 
 type Schema = { [key: string]: Json };
