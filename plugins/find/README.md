@@ -6,7 +6,12 @@ it.
 - Provides `find.index`: every item and link of a type defined now
   (`types.read`), read in bounded pages through `graph.read` and kept live
   by `graph.watch` (an item it didn't hold that a change gives a shown type,
-  such as a node moved to a record, is read whole); `run(query)` answers a query over it (query.ts).
+  such as a node moved to a record, is read whole). When the types change it
+  is read again, one read at a time: types that change during a read are read
+  once more after it, so it ends with the types there are and one watch. Once
+  the plugin is unloading nothing more is read: a read already under way stops
+  there and watches nothing. `run(query)` answers a query over it
+  (query.ts).
 - Declares `find.query` (page): the query the canvas draws. Its line, in
   the region `top` while Map or Landscape shows, sets it; anything else may too.
 - Provides `find.line`: the line, to draw anywhere (the
