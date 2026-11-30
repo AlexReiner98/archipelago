@@ -198,6 +198,80 @@ call as an act, and hands back what was said with the result. `DELETE /mcp`
 ends the run; a session the server doesn't know (it restarted) is a 404, and
 the client starts a new one.
 
+### A tool that calls other tools
+
+Claude Code's hooks see only the call the agent makes, not the calls a tool
+makes inside it. So a tool makes them through its run
+([host.ts](../mcp/host.ts)), and the adapter does for each what the hooks do
+for a direct call. The same code does it for a client without hooks.
+
+| In `mcp.host` | |
+|---|---|
+| `ToolRun.call(tool, args)` | calls another tool served here, in the same run |
+| `InnerResult` | `{ text, isError?, said? }`: the tool's own `text`, and apart from it what the nodes said |
+| `ToolRun.hooked` | the call's own tool use id is one the PreToolUse hook saw, used once |
+| `McpHost.tools()` | the tools served now |
+| `ToolDef.outputSchema` | the shape of the JSON in a result's `text`; not in `tools/list` yet |
+
+```
+outer call ─▶ run.call("get", args)
+                ├▶ reach tool:mcp__archipelago__get ── refused ─▶ act ok: false, the tool isn't run
+                └▶ get runs ─▶ act ─▶ reach tool_result:mcp__archipelago__get
+```
+
+- **Refused by a node:** `text` is empty, `isError` is true, and `said` is the
+  refusal. Otherwise `text` is exactly what the tool returned.
+- **`said` is for the agent.** The outer tool hands it on. The same words are
+  said once per context, so what it drops isn't said again until a
+  compaction.
+- **It never rejects.** An unknown tool, one removed since, one that throws,
+  and arguments that can't be copied are each an `isError` that says what
+  happened. All but the last are recorded as failed calls. A call made too
+  late answers the same way, and nothing is reached or recorded.
+- **One at a time,** in the order asked, each recorded before the next
+  starts. The outer tool may ask for several at once. Each gets a copy of its
+  arguments when asked, so the tool runs with what the nodes saw.
+- **Its queue.** A session's outer call holds its run's queue, so its inner
+  calls don't wait for it. Under Claude Code the outer call doesn't hold it:
+  reaching and recording take their turn among the run's hooks, and the tool
+  itself runs outside the queue, so a slow one never holds up a hook.
+- **They don't nest.** An inner call's run has no `call`, and no `hooked`: it
+  has no tool use id.
+- **They end with the outer call,** with its run, or when the adapter
+  unloads. A call already running when the outer tool returns is waited for,
+  so it is recorded first; one that hasn't started isn't made. An inner call
+  that never ends holds up the outer call's answer.
+- **Only in a known run:** one the hook's tool use id names, or an MCP
+  session. A guessed run (the last one about to call a tool here) has neither
+  `call` nor `hooked`, as its inner calls could go on another run's record.
+
+| The caller | `hooked` | `call` |
+|---|---|---|
+| Claude Code, with a tool use id its hook saw | true | yes |
+| the same id again, an unknown id, or none (the run is guessed, if any) | no | no |
+| an MCP session, whatever id it sends | no | yes |
+
+`hooked` tells clients apart, so that a tool can refuse one without the
+hooks. It is not a security boundary: whatever can post to `/mcp` can post to
+`/hook` too. Claude Code's permission rules, its prompts and any other hooks
+also see only the outer call, so allowing it allows the calls it makes. Only
+the map's nodes check each one.
+
+Each inner call is an act of its own, so it shows in the run and its
+[trail](../trail/README.md), before the outer call's act. **Nothing on the
+record ties the two:** an act (spec/agent.ts) has no id and no field for the
+call it was made in, and order can't stand in for one, since the agent's
+other calls can land in between. Putting it in `input` or `output` would
+change what their readers take as the tool's own. A tie needs a new edition
+of `agent.run` and the exchange's events: an optional call id on an act, and
+on an inner act the id of its outer call, set by the adapter. With it, the
+trail could draw inner calls under their outer one. At Stop, the adapter could
+also tell inner calls from the transcript's: now a recorded inner call counts
+as one of the turn's calls with the same tool and input, so if Claude Code
+rejects such a call before any hook runs, that failure isn't recorded.
+
+Tests: [test/claude-code-inner.test.ts](../../test/claude-code-inner.test.ts).
+
 ### A map by name
 
 A server that serves a map by name (`app/server.ts --map`) takes any free

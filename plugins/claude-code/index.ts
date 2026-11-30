@@ -25,7 +25,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { ActionInvoke, ActionList } from "../../spec/action.ts";
 import type { Dispose } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
-import type { McpHost, ToolDef, ToolResult, ToolRun } from "../mcp/host.ts";
+import type { InnerResult, McpHost, ToolDef, ToolResult, ToolRun } from "../mcp/host.ts";
 import { HOST } from "../mcp/host.ts";
 import type { AgentRun, AgentTree, Place } from "../../spec/agent.ts";
 import { CONTEXT_MAX, type Speakers } from "./context.ts";
@@ -132,6 +132,12 @@ interface RunState extends RunPort {
   /** Hooks of one run are handled one at a time, in the order they came. */
   queue: Promise<unknown>;
 }
+
+type Args = { [key: string]: Json };
+/** Takes one step of a run's record: in the run's turn, or at once in a call that holds it. */
+type Step = <T>(step: () => Promise<T>) => Promise<T>;
+
+const failure = (tool: string, err: unknown) => `${tool} failed: ${(err as Error)?.message ?? String(err)}`;
 
 async function transcript(input: HookInput): Promise<string | undefined> {
   if (!input.transcript_path) return undefined;
@@ -285,6 +291,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
           runs.delete(k);
           child.queue = child.queue.then(async () => {
             if (child.begun) await child.agent.end(k, new Date().toISOString());
+            child.begun = false;
           }).catch(() => {});
         }
       }
@@ -294,39 +301,115 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
     const sessions = new Map<string, Session>();
     const budget = config.contextMax ?? CONTEXT_MAX;
     const now = () => new Date().toISOString();
+    /** Takes a step of a run's record in its turn, after the hooks and calls that came before it. */
+    const queued = (st: RunState): Step => (step) => {
+      const next = st.queue.then(() => step());
+      st.queue = next.catch(() => {});
+      return next;
+    };
+    /** Takes a step at once, for a call that already holds its run's queue: waiting its turn, it would wait on itself. */
+    const held: Step = (step) => step();
+
+    /**
+     * One call of a tool, as the hooks would have it: `tool:` is reached, and
+     * a refusal is recorded and the tool not run (no `out`); else it is run,
+     * recorded, and `tool_result:` is reached. `said` is the nodes' words.
+     * Only reaching and recording go through `step`, not the tool itself, so
+     * a slow tool never holds up the run's hooks.
+     */
+    const recordedCall = async (c: { st: RunState; run: string; tool: string; args: Args; step: Step; check?(): void; call(): Promise<ToolResult> }): Promise<{ out?: ToolResult; said?: string }> => {
+      const { agent } = c.st;
+      const place = `tool:${prefix}${c.tool}`;
+      const after = `tool_result:${prefix}${c.tool}`;
+      const input = trim(c.args) ?? null;
+      const before = await c.step(async () => {
+        c.check?.();
+        const answer = await agent.reach({ run: c.run, places: [place], time: now(), input });
+        if (answer.refused) {
+          const { node, text, code } = answer.refused;
+          await agent.act({ run: c.run, place, time: now(), kind: "tool", by: "agent", input, output: { refused: node, text, ...(code ? { code } : {}) }, ok: false });
+        }
+        return answer;
+      });
+      if (before.refused) return { said: refusalText(before, speakers, [place], budget) };
+      let out: ToolResult;
+      try {
+        out = await c.call();
+      } catch (err) {
+        out = { text: failure(c.tool, err), isError: true };
+      }
+      const output = trim(out.text) ?? null;
+      const then = await c.step(async () => {
+        await agent.act({ run: c.run, place, time: now(), kind: "tool", by: "agent", input, output, ok: !out.isError });
+        return agent.reach({ run: c.run, places: [after], time: now(), input: output });
+      });
+      const said = [spoken(before, speakers, [place], budget), spoken(then, speakers, [after], budget)].filter(Boolean).join("\n\n");
+      return { out, ...(said ? { said } : {}) };
+    };
+
+    /**
+     * Calls a tool, with `run.call` for it to call others with until it is
+     * over. Its inner calls are made one at a time, in the order asked. One
+     * already running when it is over is waited for, so it is recorded first.
+     */
+    const withCalls = async (st: RunState, tool: ToolDef, args: Args, run: ToolRun, step: Step): Promise<ToolResult> => {
+      let over = false;
+      let last: Promise<unknown> = Promise.resolve();
+      const check = () => {
+        if (over || unloaded) throw new Error("the call it was made in is over");
+        if (!st.begun) throw new Error("its run is over");
+      };
+      // No `call` and no `hooked`: an inner call can't make calls, and has no tool use id of its own.
+      const own: ToolRun = { run: run.run, actor: run.actor, agent: run.agent, invoke: run.invoke };
+      const inner = async (name: string, input: Args): Promise<InnerResult> => {
+        const { out, said } = await recordedCall({
+          st,
+          run: run.run,
+          tool: name,
+          args: input,
+          step,
+          check,
+          // Found only now: a tool can go while its places are reached.
+          call: async () => (await tools.get(name)?.call(input, own)) ?? { text: `No tool ${name} is served now.`, isError: true },
+        });
+        return { text: out?.text ?? "", ...(!out || out.isError ? { isError: true } : {}), ...(said ? { said } : {}) };
+      };
+      const call = (name: string, given: Args): Promise<InnerResult> => {
+        const wrong = (err: unknown): InnerResult => ({ text: failure(name, err), isError: true });
+        try {
+          // A copy of its own, so the tool is called with what the nodes saw.
+          const input: Args = given && typeof given === "object" && !Array.isArray(given) ? structuredClone(given) : {};
+          const next = last.then(() => inner(name, input)).catch(wrong);
+          last = next;
+          return next;
+        } catch (err) {
+          return Promise.resolve(wrong(err));
+        }
+      };
+      try {
+        return await tool.call(args, { ...run, call });
+      } finally {
+        over = true;
+        await last;
+      }
+    };
+
     /** A call from a session's client: the adapter reaches and records what the hooks would. */
-    const sessionCall = (s: Session, tool: ToolDef, args: { [key: string]: Json }, run: ToolRun): Promise<ToolResult> => {
+    const sessionCall = (s: Session, tool: ToolDef, args: Args, run: ToolRun): Promise<ToolResult> => {
       const st = s.state;
-      const next = st.queue.then(async (): Promise<ToolResult> => {
-        const said: (string | undefined)[] = [];
+      return queued(st)(async (): Promise<ToolResult> => {
+        const start: (string | undefined)[] = [];
         if (!st.begun) {
           await st.agent.begin({ run: s.run, agent: s.actor, harness: s.client, reaches: MCP_REACHES, title: s.client });
           st.begun = true;
-          said.push(HOOKLESS);
-          said.push(spoken(await st.agent.reach({ run: s.run, places: ["session_start"], time: now() }), speakers, ["session_start"], budget));
+          start.push(HOOKLESS);
+          start.push(spoken(await st.agent.reach({ run: s.run, places: ["session_start"], time: now() }), speakers, ["session_start"], budget));
         }
-        const place = `tool:${prefix}${tool.name}`;
-        const input = trim(args) ?? null;
-        const before = await st.agent.reach({ run: s.run, places: [place], time: now(), input });
-        if (before.refused) {
-          const { node, text, code } = before.refused;
-          await st.agent.act({ run: s.run, place, time: now(), kind: "tool", by: "agent", input, output: { refused: node, text, ...(code ? { code } : {}) }, ok: false });
-          return { text: [refusalText(before, speakers, [place], budget), ...said].filter(Boolean).join("\n\n"), isError: true };
-        }
-        said.push(spoken(before, speakers, [place], budget));
-        let out: ToolResult;
-        try {
-          out = await tool.call(args, run);
-        } catch (err) {
-          out = { text: `${tool.name} failed: ${(err as Error)?.message ?? String(err)}`, isError: true };
-        }
-        await st.agent.act({ run: s.run, place, time: now(), kind: "tool", by: "agent", input, output: trim(out.text) ?? null, ok: !out.isError });
-        said.push(spoken(await st.agent.reach({ run: s.run, places: [`tool_result:${prefix}${tool.name}`], time: now(), input: trim(out.text) ?? null }), speakers, [`tool_result:${prefix}${tool.name}`], budget));
-        const words = said.filter(Boolean);
+        const { out, said } = await recordedCall({ st, run: s.run, tool: tool.name, args, step: held, call: () => withCalls(st, tool, args, run, held) });
+        if (!out) return { text: [said, ...start].filter(Boolean).join("\n\n"), isError: true };
+        const words = [...start, said].filter(Boolean);
         return words.length ? { ...out, text: `${out.text}\n\n${words.join("\n\n")}` } : out;
       });
-      st.queue = next.catch(() => {});
-      return next;
     };
     /** A client without hooks opens a session at `initialize`; Claude Code's calls are found through its hooks. */
     const sessionOf = (msg: JsonRpc): string | undefined => {
@@ -350,7 +433,11 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
       }).catch(() => {});
       await s.state.queue;
     };
-    ctx.effect(() => () => void sessions.clear());
+    let unloaded = false;
+    ctx.effect(() => () => {
+      unloaded = true;
+      sessions.clear();
+    });
     // A client that never says DELETE (a script, a crash, a dropped line) is ended once quiet: its id then answers 404, MCP's sign to start again.
     const idle = (config.idleMinutes ?? 10) * 60_000;
     ctx.effect(() => {
@@ -370,18 +457,26 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
     const mcp = (msg: JsonRpc) =>
       rpc(msg, {
         runFor(toolUseId) {
-          const session = (toolUseId && hearing.get(toolUseId)) || lastHearing;
+          const seen = toolUseId ? hearing.get(toolUseId) : undefined;
+          const session = seen ?? lastHearing;
           if (toolUseId) hearing.delete(toolUseId);
           if (!session) return undefined;
           const state = runOf(session);
-          return { run: session, actor, agent: state.agent, invoke: state.invoke };
+          return { run: session, actor, agent: state.agent, invoke: state.invoke, ...(seen ? { hooked: true } : {}) };
         },
         tools: () => [...tools.values()],
+        // The hooks record this call; the calls it makes are recorded here. A guessed run gets none: they might be another's.
+        call: (tool, args, run) => {
+          if (!run?.hooked) return tool.call(args, run);
+          const st = runOf(run.run);
+          return withCalls(st, tool, args, run, queued(st));
+        },
       });
 
     ctx.provide<McpHost>(HOST, (_caller, from) => ({
       harness: "claude-code",
       place: (tool) => `tool:${prefix}${tool}`,
+      tools: () => [...tools.values()],
       add(def): Dispose {
         if (tools.has(def.name)) {
           throw new Refused({ code: "mcp.tool_taken", message: `A tool ${def.name} is already served.`, by: { plugin: "claude-code" } });
