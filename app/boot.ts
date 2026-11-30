@@ -85,6 +85,8 @@ const host = await startBrowser({
     // How each plugin reads the map, on its page in Plugins, and a run's scoped reads in the harness view (plugins/graph-scope).
     { id: "graph-scope", plugin: "plugins/graph-scope/view.ts" },
     { id: "switch", plugin: "plugins/switch/view.ts" },
+    // The view Scripts: what an agent ran with the code tool. Off with the server's half; its card's switch turns both on (plugins/code).
+    { id: "code", plugin: "plugins/code/view.ts", disabled: true },
     ...(await folderEntries()),
   ],
 });

@@ -12,6 +12,9 @@
  * chat) gets an MCP session on `initialize`, and each session is a run of
  * its own: the adapter hands its calls to `ports.call`, which reaches the
  * tool's places and records the call, as the hooks would.
+ *
+ * A tool can call other tools (`ToolRun.call`). No hook sees those calls, so
+ * for either client the adapter reaches their places and records them.
  */
 import type { Json } from "../../spec/common.ts";
 import type { ToolDef, ToolResult, ToolRun } from "../mcp/host.ts";
@@ -31,7 +34,7 @@ export interface McpPorts {
   tools(): ToolDef[];
   /** The run a tool call belongs to, or nothing if no run is known. */
   runFor(toolUseId: string | undefined): ToolRun | undefined;
-  /** Makes the call itself, when the adapter records it (a client without hooks); absent, `tool.call`. */
+  /** Makes the call itself, when the adapter records it (a client without hooks) or the calls it makes; absent, `tool.call`. */
   call?(tool: ToolDef, args: { [key: string]: Json }, run: ToolRun | undefined): Promise<ToolResult>;
   /** What `initialize` tells the client to keep in mind (MCP's `instructions`). */
   instructions?: string;

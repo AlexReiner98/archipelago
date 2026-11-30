@@ -83,6 +83,11 @@ const WHOLE = new Map<string, { id: string; type: string; fields: Record<string,
 let watcher: ((c: { facts: [string, string, string, unknown][] }) => void) | undefined;
 
 async function boot() {
+  /** The graph watches open now, and find's watches of the types: each its effect, as the bridge makes them. */
+  const watching = new Set<object>();
+  const typesOn = new Set<() => void>();
+  /** What each read of the graph waits for, by the read's name. */
+  const wait: { now?: Promise<void>; of?: Promise<void> } = {};
   const g = globalThis as Record<string, unknown>;
   g.document ??= { createElement: () => ({ remove() {} }), head: { append() {} } };
   const fills: FillDef<unknown>[] = [];
@@ -90,15 +95,38 @@ async function boot() {
   const host: Plugin = {
     id: "host",
     apply(ctx) {
-      const of = async (type: string) => ({
-        items: [
-          ...ITEMS.filter((i) => i[1] === type).map(([id, , title, status]) => ({ id, type, fields: { title, status } })),
-          ...LINKS.map(([t, from, to], i) => ({ id: `l${i}`, type: t, fields: { from, to } })).filter((l) => l.type === type),
-        ],
-      });
-      ctx.provide("graph.read", () => ({ of, now: async () => "0", get: async (ids: string[]) => ids.map((id) => WHOLE.get(id) ?? null) }) as any);
-      ctx.provide("graph.watch", () => ({ watch: (_f: unknown, on: typeof watcher) => ((watcher = on), () => {}) }));
-      ctx.provide("types.read", () => ({ all: () => all, get: () => undefined, watch: () => () => {} }));
+      const of = async (type: string) => {
+        await wait.of;
+        return {
+          items: [
+            ...ITEMS.filter((i) => i[1] === type).map(([id, , title, status]) => ({ id, type, fields: { title, status } })),
+            ...LINKS.map(([t, from, to], i) => ({ id: `l${i}`, type: t, fields: { from, to } })).filter((l) => l.type === type),
+          ],
+        };
+      };
+      const now = async () => {
+        await wait.now;
+        return "0";
+      };
+      ctx.provide("graph.read", () => ({ of, now, get: async (ids: string[]) => ids.map((id) => WHOLE.get(id) ?? null) }) as any);
+      ctx.provide("graph.watch", (_c, from) => ({
+        watch: (_f: unknown, on: typeof watcher) =>
+          from.effect(() => {
+            const w = {};
+            watcher = on;
+            watching.add(w);
+            return () => watching.delete(w);
+          }),
+      }));
+      ctx.provide("types.read", (_c, from) => ({
+        all: () => all,
+        get: () => undefined,
+        watch: (on: () => void) =>
+          from.effect(() => {
+            typesOn.add(on);
+            return () => typesOn.delete(on);
+          }),
+      }));
       ctx.provide("types.mark", () => ({ marks: () => ({ work: "square" }), mark: () => () => {}, watch: () => () => {} }));
       ctx.provide<SlotFill>("slot.fill", () => ({ fill: (def) => (fills.push(def as FillDef<unknown>), () => {}) }));
     },
@@ -111,7 +139,7 @@ async function boot() {
   const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5)]! }) });
   await loader.apply(["host", "here", "find"].map((id) => ({ id, plugin: id })));
   for (let i = 0; i < 20 && !rt.root.get<FindLine | undefined>("find.line"); i++) await new Promise((r) => setTimeout(r, 5));
-  return { index: rt.root.get<{ item(id: string): { fields: Record<string, unknown> } | undefined }>("find.index"), line: rt.root.get<FindLine>("find.line"), read: rt.root.get<HereRead>("here.read"), set: rt.root.get<HereSet>("here.set"), fills };
+  return { fiber: loader.fiber("find")!, all, watching, typesOn, wait, index: rt.root.get<{ item(id: string): { fields: Record<string, unknown> } | undefined }>("find.index"), line: rt.root.get<FindLine>("find.line"), read: rt.root.get<HereRead>("here.read"), set: rt.root.get<HereSet>("here.set"), fills };
 }
 
 test("find.line jumps: the item is looked at, shown in the view, and the line sits in top where the query is drawn", async () => {
@@ -283,4 +311,63 @@ test("the line offers as_of: with today's date to edit", () => {
   const terms = suggest(QIX, "as_of:").filter((s) => s.kind === "term").map((s) => (s.kind === "term" ? s.term : ""));
   assert.deepEqual(terms, [`as_of:${new Date().toISOString().slice(0, 10)}`]);
   assert.ok(suggest(QIX, "as").some((s) => s.kind === "term" && s.term === "as_of:"));
+});
+
+for (const read of ["now", "of"] as const) {
+  // A read that fails here is a rejection nothing handles, which fails the test.
+  const begin = async () => {
+    const b = await boot();
+    let release!: () => void;
+    b.wait[read] = new Promise<void>((ok) => (release = ok));
+    for (const on of [...b.typesOn]) on();
+    await new Promise((r) => setTimeout(r, 5));
+    delete b.wait[read];
+    return { ...b, release };
+  };
+
+  test(`find unloaded while it reads the map again (graph.${read}) watches nothing after, and nothing fails`, async () => {
+    const { fiber, watching, release } = await begin();
+    assert.equal(watching.size, 1);
+    await fiber.setDisabled(true);
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(watching.size, 0);
+  });
+
+  test(`find reloaded while it reads the map again (graph.${read}) has only the new load's watch`, async () => {
+    const { fiber, watching, release } = await begin();
+    await fiber.update({});
+    const now = [...watching];
+    assert.equal(now.length, 1);
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(watching.size === 1 && watching.has(now[0]!), `one watch, the new load's: ${watching.size}`);
+  });
+}
+
+test("types that change several times at once leave find one watch", async () => {
+  const { watching, typesOn } = await boot();
+  for (let round = 0; round < 3; round++) {
+    for (let i = 0; i < 5; i++) for (const on of [...typesOn]) on();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(watching.size, 1);
+  }
+});
+
+test("types that change while find reads the map are in its copy once it is done", async () => {
+  const { all, wait, typesOn, watching, index } = await boot();
+  const types = all.types;
+  let release!: () => void;
+  wait.of = new Promise<void>((ok) => (release = ok));
+  all.types = types.filter((t) => t.name !== "question");
+  for (const on of [...typesOn]) on();
+  await new Promise((r) => setTimeout(r, 5));
+  delete wait.of;
+  all.types = types;
+  for (const on of [...typesOn]) on();
+  await new Promise((r) => setTimeout(r, 5));
+  release();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(index.item("q"), "the earlier read's types didn't replace the later ones");
+  assert.equal(watching.size, 1);
 });

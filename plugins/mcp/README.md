@@ -20,6 +20,25 @@ Injects `mcp.host`, `graph.read`, `graph.watch`, `types.read`,
 Writes go only through actions, in the run's context: the journal's header
 names the agent and the run.
 
+## What a tool says of itself, and calling another
+
+`get` and `query` each give an `outputSchema`, the shape of the JSON they
+answer ([shapes.ts](shapes.ts)). An item or a link also has its own fields,
+which the schema allows without naming them. The tool list doesn't send
+these schemas. The [code](../code/README.md) tool makes its types from them.
+
+Three more parts of `mcp.host` are optional, so a host can leave them out:
+
+- `McpHost.tools()` gives the tools served now.
+- `ToolRun.call(tool, args)` calls another served tool in the same run. It
+  answers with an `InnerResult`: the tool's own `text`, and in `said` what
+  the nodes said, for the caller to pass on to the agent.
+- `ToolRun.hooked` is true only for a call the harness's own hook saw. It
+  isn't a security boundary.
+
+How Claude Code's adapter provides them:
+[claude-code](../claude-code/README.md), "A tool that calls other tools".
+
 ## The descriptions are nodes
 
 What a tool's description says is said to the agent, so it is a node like
@@ -56,4 +75,8 @@ of link), and that is said only when it is needed.
 `query` reads a copy of the map: every item and link of a type defined
 now, read in bounded pages through `graph.read` and kept live by
 `graph.watch`, as the page's find plugin does. An item it didn't hold that a
-change gives a shown type (a node moved to a record) is read whole.
+change gives a shown type (a node moved to a record) is read whole. When
+the types change, the copy is read again, one read at a time: types that
+change during a read are read once more after it, so the copy ends with the
+types there are and one watch. Once the plugin is unloading nothing more is
+read: a read already under way stops there and watches nothing.

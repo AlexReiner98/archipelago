@@ -146,6 +146,11 @@ const find: Plugin = {
       byType = new Map(all.types.map((t) => [t.name, t]));
       linkTypes = all.links;
     };
+    // Whether this load of the plugin is over: from when it starts to unload, and still once it has loaded again
+    // (its context is the same then). A read begun before may end after.
+    let undone = false;
+    const leaving = () => undone || !ctx.fiber.accepting();
+    /** Reads the copy again, and says the types it holds; nothing once the plugin is leaving. */
     const load = async () => {
       loadTypes();
       const names = [...byType.keys(), ...linkTypes.map((l) => l.name)];
@@ -154,6 +159,7 @@ const find: Plugin = {
         let after: string | undefined;
         do {
           const page = await graph.of(name, { limit: 500, ...(after ? { after } : {}) });
+          if (leaving()) return;
           fresh.push(...page.items);
           after = page.next;
         } while (after);
@@ -167,13 +173,40 @@ const find: Plugin = {
     };
 
     let stopLive: Dispose | undefined;
-    const follow = async () => {
+    const readAll = async () => {
       const cursor = await graph.now();
+      if (leaving()) return;
       const names = await load();
+      if (!names) return;
       await stopLive?.();
+      if (leaving()) return;
       stopLive = live.watch({ types: names, after: cursor }, (c) => apply(c));
     };
-    ctx.effect(() => () => void stopLive?.());
+    // One read at a time: two at once would each leave a watch, and the older could end last, with the types as they
+    // were. Types that change during one are read once more after it, which also makes up for that one failing.
+    let reading = false;
+    let again = false;
+    const follow = async () => {
+      again = true;
+      if (reading) return;
+      reading = true;
+      try {
+        while (again && !leaving()) {
+          again = false;
+          try {
+            await readAll();
+          } catch (err) {
+            if (!again) throw err;
+          }
+        }
+      } finally {
+        reading = false;
+      }
+    };
+    ctx.effect(() => () => {
+      undone = true;
+      void stopLive?.();
+    });
     typesRead.watch(() => void follow());
     await follow();
 

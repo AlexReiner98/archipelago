@@ -27,6 +27,7 @@
  */
 import type { ActionContext, ActionInvoke, ActionList, ActionRegister, InputRefusal } from "../../spec/action.ts";
 import { fixLine } from "../action/input.ts";
+import { GET_OUTPUT, QUERY_OUTPUT } from "./shapes.ts";
 import type { Facts, Place, RunInfo } from "../../spec/agent.ts";
 import { PLACES } from "../../spec/agent.ts";
 import type { Committed } from "../../spec/changeset.ts";
@@ -172,8 +173,13 @@ const mcp: Plugin<McpConfig> = {
       }
     };
     let stopLive: Dispose | undefined;
-    const follow = async () => {
+    // Whether this load is over: from when it starts to unload, and still once the plugin has loaded again (its
+    // context is the same then). The types leave while it does, and a read begun before may end after.
+    let undone = false;
+    const leaving = () => undone || !ctx.fiber.accepting();
+    const readAll = async () => {
       const cursor = await graph.now();
+      if (leaving()) return;
       const all = typesRead.all();
       byType = new Map(all.types.map((t) => [t.name, t]));
       linkTypes = all.links;
@@ -181,6 +187,7 @@ const mcp: Plugin<McpConfig> = {
       const fresh: Item[] = [];
       for (const name of names) {
         for (let p = await graph.of(name, { limit: LIMIT_MAX }); ; p = await graph.of(name, { limit: LIMIT_MAX, after: p.next })) {
+          if (leaving()) return;
           fresh.push(...p.items);
           if (!p.next) break;
         }
@@ -189,9 +196,34 @@ const mcp: Plugin<McpConfig> = {
       links.clear();
       for (const it of fresh) put(it.id, it.type, it.fields);
       await stopLive?.();
+      if (leaving()) return;
       stopLive = live.watch({ types: names, after: cursor }, apply);
     };
-    ctx.effect(() => () => void stopLive?.());
+    // One read at a time: two at once would each leave a watch, and the older could end last, with the types as they
+    // were. Types that change during one are read once more after it, which also makes up for that one failing.
+    let reading = false;
+    let again = false;
+    const follow = async () => {
+      again = true;
+      if (reading) return;
+      reading = true;
+      try {
+        while (again && !leaving()) {
+          again = false;
+          try {
+            await readAll();
+          } catch (err) {
+            if (!again) throw err;
+          }
+        }
+      } finally {
+        reading = false;
+      }
+    };
+    ctx.effect(() => () => {
+      undone = true;
+      void stopLive?.();
+    });
     typesRead.watch(() => void follow().catch((err) => ctx.runtime.report(ctx.fiber, err)));
     await follow();
 
@@ -402,6 +434,7 @@ const mcp: Plugin<McpConfig> = {
           },
           required: ["ids"],
         },
+        outputSchema: GET_OUTPUT,
         async call(args) {
           const want = [...new Set(ids(args.ids))].slice(0, GET_MAX);
           if (!want.length) return no("Give ids.");
@@ -450,6 +483,7 @@ const mcp: Plugin<McpConfig> = {
             limit: { type: "number", description: `Default ${QUERY_LIMIT}, at most ${QUERY_MAX}.` },
           },
         },
+        outputSchema: QUERY_OUTPUT,
         async call(args) {
           const index: Index = current;
           const { items, links } = index;
