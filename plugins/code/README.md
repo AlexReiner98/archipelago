@@ -64,15 +64,17 @@ return whole.map((w) => w.items[0].title);
 
 ## What the agent gets back
 
-JSON, then a blank line and what nodes said during the calls, each thing
-once (9000 characters at most, `SAID_MAX`):
+JSON, then a blank line and what nodes said during the calls: every word the
+host passed on, each thing once. It is never cut, as a node may not say the
+same words again in this context.
 
 - **`value`**, what the script returned; or **`error`**, with `limit` when
   it went over one.
 - **`calls`**, also after an error or a limit: each call's `tool`, `ms`
   (its wait for a turn included), `ok` and `bytes`, or `unfinished` when the
   script ended first.
-- **`ms`**, the script's whole time, starting its process included.
+- **`ms`**, the whole time: starting the process, the script, and any wait
+  for its last calls.
 
 ## Who can use it, and what a script can call
 
@@ -87,8 +89,10 @@ once (9000 characters at most, `SAID_MAX`):
   run, the actor, an action or a credential.
 - **Once a script ends, its calls stop working.** Those waiting their turn
   are never made. One that has reached its tool can't be taken back, so the
-  answer waits for it for what is left of the script's time, to pass on
-  what nodes say. The script never gets its result.
+  answer waits for it, to pass on what nodes say. That holds after an error
+  or a limit too, when the process is already gone. The script never gets
+  its result. After 30 s (`grace`), or when the plugin unloads, the answer
+  stops waiting, so what nodes say later is lost.
 - **A caller that stops waiting isn't noticed,** as `mcp.host` doesn't say.
   The script runs until it ends or reaches its time limit.
 
@@ -111,9 +115,10 @@ the process is never started.
 A tool's answer to a script isn't limited here: each tool limits its own.
 
 The other config keys are `allow` (default `query` and `get`), `scripts`
-(how many run at once for every agent together, default 2) and `keep` (how
-many scripts the record keeps, default 20). A config that isn't valid stops
-the plugin from loading.
+(how many run at once for every agent together, default 2), `keep` (how
+many scripts the record keeps, default 20) and `grace` (how many ms the
+answer waits for calls still running after the script, default 30,000, at
+most 60,000). A config that isn't valid stops the plugin from loading.
 
 ## What the process stops
 
@@ -215,7 +220,8 @@ them by name. The view reads the script that is open with the action
 characters of each text in a call, too few for a long script or its trace.
 So the plugin keeps the latest 20 scripts itself, and they go when the
 server restarts or the plugin reloads. It keeps the first 4000 characters of
-a result, and 300 of each call's arguments and error. The action writes
+a result, 9000 of what nodes said, and 300 of each call's arguments and
+error. The action writes
 nothing to the map, and anyone who can call this map's actions can read
 every script that is kept.
 

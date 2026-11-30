@@ -23,7 +23,7 @@ import type { Json } from "../../spec/common.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { deeper, EXECUTOR, type Ended, type Executor, type Limits, type Reply } from "./executor.ts";
 import { HOST, type McpHost, type ToolDef, type ToolResult, type ToolRun } from "./host.ts";
-import { ARGS_KEPT, ERROR_KEPT, READ, RESULT_KEPT, type Call, type CodeState, type Script } from "./log.ts";
+import { ARGS_KEPT, ERROR_KEPT, READ, RESULT_KEPT, SAID_KEPT, type Call, type CodeState, type Script } from "./log.ts";
 import { describe, NAME } from "./sdk.ts";
 
 export const TOOL = "code";
@@ -39,8 +39,9 @@ export const MOST: Limits = { source: 100_000, time: 60_000, memory: 512, calls:
 const ALLOW_MOST = 20;
 /** How long an error or a refusal is, at most, for the script and the agent, in characters. */
 const ERROR_MAX = 2000;
-/** How much of what nodes said goes back to the agent, in characters. */
-export const SAID_MAX = 9000;
+/** How long the answer waits for calls still running once a script is over, in ms, and the most a config can set. */
+const GRACE = 30_000;
+const GRACE_MOST = 60_000;
 
 export interface CodeConfig {
   /** The tools a script can call. Default ALLOW. A tool in NEVER is left out. */
@@ -51,6 +52,8 @@ export interface CodeConfig {
   scripts?: number;
   /** How many scripts the record keeps. Default 20. */
   keep?: number;
+  /** How long the answer waits, once a script is over, for calls that are still running, in ms. Default 30000. */
+  grace?: number;
 }
 
 const whole = (name: string, v: unknown, most: number): number => {
@@ -78,11 +81,8 @@ const cut = (text: string, most: number) => (text.length > most ? `${text.slice(
 const bytes = (text: string) => Buffer.byteLength(text);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** What nodes said, each thing once, and how much was left out. */
-export function saidOf(all: readonly string[]): string {
-  const text = [...new Set(all)].join("\n\n");
-  return text.length > SAID_MAX ? `${text.slice(0, SAID_MAX)}…\n\n(${text.length - SAID_MAX} more characters of what nodes said were left out. The words tool gives a node's words in full.)` : text;
-}
+/** What nodes said, each thing once. Never cut: a node may not say the same words again in this context. */
+export const saidOf = (all: readonly string[]): string => [...new Set(all)].join("\n\n");
 
 /** The trace the agent gets: each call's name, how long it took, whether it worked, and its size. */
 const traceOf = (calls: readonly Call[]): Json =>
@@ -99,6 +99,7 @@ const code: Plugin<CodeConfig> = {
     const allow = allowOf(config.allow);
     const most = whole("scripts", config.scripts ?? 2, 8);
     const keep = whole("keep", config.keep ?? 20, 100);
+    const grace = whole("grace", config.grace ?? GRACE, GRACE_MOST);
 
     const since = new Date().toISOString();
     const scripts: Script[] = [];
@@ -219,19 +220,18 @@ const code: Plugin<CodeConfig> = {
         else if (bytes(json) > limits.output) how = { state: "limit", limit: "output", error: `The script returned more than ${limits.output} bytes. Return less.` };
         else result = json;
       }
-      // A call the script didn't wait for has still reached its tool, so what nodes say to it belongs in the answer:
-      // it has what is left of the script's time to end.
-      const left = limits.time - (now() - began);
-      if (flying.size && left > 0 && how.state !== "stopped") {
+      // However the script ended, a call that was handed over can still reach nodes, and what they say belongs in the
+      // answer. So it waits for those calls, but not forever, and not when the plugin unloads.
+      if (flying.size) {
         let timer: ReturnType<typeof setTimeout> | undefined;
-        await Promise.race([Promise.all(flying), unloading, new Promise<void>((ok) => void (timer = setTimeout(ok, left)))]);
+        await Promise.race([Promise.all(flying), unloading, new Promise<void>((ok) => void (timer = setTimeout(ok, grace)))]);
         clearTimeout(timer);
       }
       answered = true;
 
       const ms = now() - began;
       const heard = saidOf(said);
-      Object.assign(script, { state: how.state, ms, ...(heard ? { said: heard } : {}) });
+      Object.assign(script, { state: how.state, ms, ...(heard ? { said: cut(heard, SAID_KEPT) } : {}) });
       const tail = { calls: traceOf(script.calls), ms };
       let text: string;
       if (how.state === "done") {

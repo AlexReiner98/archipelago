@@ -13,10 +13,10 @@ import type { Json } from "../spec/common.ts";
 import { Loader } from "../runtime/loader.ts";
 import { Runtime } from "../runtime/core.ts";
 import { serverTree } from "../app/tree.ts";
-import code, { allowOf, LIMITS, limitsOf, MOST, SAID_MAX, saidOf, type CodeConfig } from "../plugins/code/index.ts";
+import code, { allowOf, LIMITS, limitsOf, MOST, saidOf, type CodeConfig } from "../plugins/code/index.ts";
 import { DEPTH, deeper, EXECUTOR, type Ended, type Executor, type Job } from "../plugins/code/executor.ts";
 import { HOST, type InnerResult, type McpHost, type ToolDef, type ToolRun } from "../plugins/code/host.ts";
-import { READ, type CodeState, type Script } from "../plugins/code/log.ts";
+import { READ, SAID_KEPT, type CodeState, type Script } from "../plugins/code/log.ts";
 import { declaration, describe, DESCRIPTION_MAX, literal, typeOf } from "../plugins/code/sdk.ts";
 import { barOf, callOf, size, stateOf, took, usedOf } from "../plugins/code/words.ts";
 import { overlay } from "../plugins/page/overlay.ts";
@@ -188,7 +188,7 @@ test("the config: the tools that write are never allowed, and a limit can't be u
   for (const bad of ["get", ["a b"], [3], Array(21).fill("get")]) assert.throws(() => allowOf(bad as string[]), /allow is a list/);
   assert.deepEqual(limitsOf({ calls: 3 }), { ...LIMITS, calls: 3 });
   for (const bad of [{ calls: 0 }, { time: MOST.time + 1 }, { memory: 1.5 }, { output: "9" as unknown as number }, { toString: 4 }]) assert.throws(() => limitsOf(bad as object));
-  for (const config of [{ limits: { time: -1 } }, { scripts: 0 }, { keep: 1000 }]) {
+  for (const config of [{ limits: { time: -1 } }, { scripts: 0 }, { keep: 1000 }, { grace: 0 }, { grace: 60_001 }]) {
     const s = await setup(async () => done(1), { config });
     assert.equal(s.fiber.state, "failed", JSON.stringify(config));
     assert.equal(s.served(), undefined);
@@ -271,11 +271,35 @@ test("an inner refusal, a failure, and an answer that isn't JSON are each a clea
   await s.stop();
 });
 
-test("what nodes said is bounded, and says how much was left out", () => {
+test("the agent gets every word nodes say, each thing once, and only the record is cut", async () => {
   assert.equal(saidOf(["a", "b", "a"]), "a\n\nb");
-  const long = saidOf(["x".repeat(SAID_MAX + 5)]);
-  assert.match(long, /\(5 more characters of what nodes said were left out/);
-  assert.ok(long.length < SAID_MAX + 200);
+  const s = await setup(async (j) => (await j.call("get", { i: 1 }), await j.call("get", { i: 2 }), done(1)));
+  const words = ["x".repeat(SAID_KEPT), "y".repeat(SAID_KEPT)];
+  const out = await s.use(s.caller((_n, { i }) => ({ text: "1", said: words[(i as number) - 1]! })));
+  assert.equal(out.said, words.join("\n\n"));
+  const { script } = await s.state("s1");
+  assert.ok(script.said!.startsWith(words[0]!) && script.said!.length < SAID_KEPT + 40);
+  await s.stop();
+});
+
+test("what nodes say to a call still running when a script fails or reaches a limit is in the answer", async () => {
+  const ends: Ended[] = [
+    { state: "error", error: "it threw" },
+    { state: "limit", limit: "time", error: "too long" },
+    { state: "limit", limit: "memory", error: "too much" },
+  ];
+  for (const how of ends) {
+    const first = gate<InnerResult>();
+    // The script's own time is up at once: the wait doesn't depend on what is left of it.
+    const s = await setup(async (j) => (void j.call("get", {}), await settle(), how), { config: { limits: { time: 1 } } });
+    const out = s.use(s.caller(() => first.wait));
+    await settle();
+    await settle();
+    first.open({ text: "", isError: true, said: "Not that one." });
+    const answer = await out;
+    assert.deepEqual([answer.isError, answer.said, answer.body.calls[0].ok], [true, "Not that one.", false], how.state);
+    await s.stop();
+  }
 });
 
 // ── the limits it keeps itself ──────────────────────────────────────────
@@ -353,10 +377,10 @@ test("a script that ends early: its waiting calls are never made, and a running 
   assert.deepEqual(await job.call("query", {}), { ok: false, error: "The script has ended." });
   assert.deepEqual(s.made.map((m) => m[0]), ["query"]);
 
-  // One that never ends is waited for only as long as the script had left, and the record then stays as it is.
+  // One that never ends is waited for only so long (`grace`), and the record then stays as it is.
   await s.stop();
   const never = gate<InnerResult>();
-  const t = await setup(async (j) => (void j.call("get", {}), await settle(), done(1)), { config: { limits: { time: 30 } } });
+  const t = await setup(async (j) => (void j.call("get", {}), await settle(), done(1)), { config: { grace: 30 } });
   const unfinished = await t.use(t.caller(() => never.wait));
   assert.deepEqual(unfinished.body.calls, [{ tool: "get", unfinished: true }]);
   never.open({ text: "{}", said: "Too late." });

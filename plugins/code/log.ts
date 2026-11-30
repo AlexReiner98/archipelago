@@ -36,7 +36,7 @@ export interface Brief {
   state: "running" | "done" | "error" | "limit" | "stopped";
   /** The limit it went over. */
   limit?: keyof Limits;
-  /** How long it took, starting its process included. Absent while it runs. */
+  /** How long it took, starting its process and waiting for its last calls included. Absent until it is answered. */
   ms?: number;
   /** How many calls it made. */
   made: number;
@@ -51,7 +51,7 @@ export interface Script extends Brief {
   /** What it returned, as JSON, cut to RESULT_KEPT, and its whole size. */
   result?: string;
   bytes?: number;
-  /** What nodes said during its calls, as the agent got it. */
+  /** What nodes said during its calls, cut to SAID_KEPT. The agent got all of it. */
   said?: string;
 }
 
@@ -81,3 +81,4 @@ export interface CodeState {
 export const ARGS_KEPT = 300;
 export const ERROR_KEPT = 300;
 export const RESULT_KEPT = 4000;
+export const SAID_KEPT = 9000;
