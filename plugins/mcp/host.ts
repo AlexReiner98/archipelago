@@ -19,6 +19,20 @@ export interface ToolRun {
   actor: Actor;
   agent: AgentRun;
   invoke: ActionInvoke;
+  /**
+   * True only when the call's own tool use id is one Claude Code's PreToolUse
+   * hook saw, used once. Never for a run that was guessed, an MCP session or an
+   * inner call: a tool that needs the hooks refuses without it.
+   */
+  hooked?: boolean;
+  /**
+   * Calls another tool this host serves, in the same run: its places are
+   * reached and it is recorded, as a call of its own. One at a time, in the
+   * order made. Every failure is answered as `isError`; it never rejects. It
+   * works until the call this was handed to is over. Absent when the run was
+   * guessed, and in an inner call: calls don't nest.
+   */
+  call?(tool: string, args: { [key: string]: Json }): Promise<InnerResult>;
 }
 
 export interface ToolResult {
@@ -26,12 +40,23 @@ export interface ToolResult {
   isError?: boolean;
 }
 
+/**
+ * What an inner call answers. `text` is the tool's own, as it returned it;
+ * `said` is what the nodes said at its places, for the caller to hand on to
+ * the agent (the same words aren't said again in this context). When a node
+ * refuses, the tool doesn't run: `text` is empty, `isError` is true, and
+ * `said` holds the refusal.
+ */
+export type InnerResult = ToolResult & { said?: string };
+
 export interface ToolDef {
   /** Short, unique on the host: `get`. */
   name: string;
   /** Said to the agent in the tool list; read each time the list is asked for. */
   description(): string | Promise<string>;
   inputSchema: { [key: string]: Json };
+  /** The shape of the JSON in a result's `text`. Not in the tool list yet. */
+  outputSchema?: { [key: string]: Json };
   /** `run` is absent when the host can't tell whose call it is. */
   call(args: { [key: string]: Json }, run: ToolRun | undefined): Promise<ToolResult>;
 }
@@ -43,4 +68,6 @@ export interface McpHost {
   place(tool: string): Place;
   /** Serves a tool, as the calling plugin's; a taken name is refused. */
   add(def: ToolDef): Dispose;
+  /** The tools served now, in the order they were added. */
+  tools?(): ToolDef[];
 }
