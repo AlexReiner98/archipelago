@@ -5,20 +5,29 @@
  */
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
+import { randomInt } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { graph, NodeHost, type HotResult } from "../runtime/node.ts";
 import { holds } from "../runtime/folders.ts";
-import { freePort, letPortGo } from "../scripts/maps.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const tmp = mkdtempSync(join(tmpdir(), "reload-"));
-const children: ChildProcess[] = [];
+/** The servers running now. */
+const children = new Set<ChildProcess>();
+/** Stops a server, and waits until it has. A hard stop: its data goes with `tmp`. */
+const end = (child: ChildProcess) =>
+  new Promise<void>((ok) => {
+    if (!children.has(child)) return ok();
+    child.on("close", () => ok());
+    child.kill("SIGKILL");
+  });
 after(async () => {
-  await Promise.all(children.filter((c) => c.exitCode === null).map((c) => new Promise((ok) => (c.on("exit", ok), c.kill()))));
+  await Promise.all([...children].map(end));
   rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
@@ -192,49 +201,117 @@ test("a folder that isn't there is said once and the rest are watched; with none
   await off.host.stop();
 });
 
-test("the server: one edit to a helper in a plugin folder reaches both the server's plugin and the pages", { timeout: 60_000 }, async () => {
+/** Has a server stop when this process does, however it ends: its stdin closes. */
+const WITH_US = `data:text/javascript,${encodeURIComponent('process.stdin.on("end", () => process.exit()).on("error", () => process.exit()).resume();')}`;
+
+/**
+ * A page port to try; the adapter and bridge have the two after it. These
+ * are below the ports a system gives out itself (from 32768 on Linux and
+ * 49152 on Windows), and away from a map's (5180 to 6000) and the ones
+ * test/maps.test.ts holds (7100 to 7900).
+ */
+const somePort = () => 20000 + 3 * randomInt(3333);
+
+/**
+ * Starts the whole server, with its home folder in `tmp`. When it says its
+ * ports are taken, others are tried, up to ten times in all. Anything else
+ * that stops it throws at once, with what it said. Once `signal` says the
+ * test is over, no other is started.
+ */
+async function serveApp(args: string[], signal: AbortSignal, first = somePort()) {
+  const home = join(tmp, "home");
+  mkdirSync(home, { recursive: true });
+  for (let n = 1, port = first; ; n++, port = somePort()) {
+    const child = spawn(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", "--import", WITH_US, join(root, "app", "server.ts"), "--data", join(tmp, `data-${port}`), "--port", String(port), "--no-write", ...args],
+      {
+        env: { ...process.env, HOME: home, USERPROFILE: home, ARCHIPELAGO_HOME: join(home, ".archipelago"), ARCHIPELAGO_MAP: "", ARCHIPELAGO_PORT: "", ARCHIPELAGO_PLUGINS: "", ARCHIPELAGO_WATCH: "", ARCHIPELAGO_CHECKOUT: "" },
+        windowsHide: true,
+      },
+    );
+    children.add(child);
+    let out = "";
+    let closed = false;
+    child.stdout.on("data", (c) => (out += c));
+    child.stderr.on("data", (c) => (out += c));
+    // Once all it said has been read.
+    child.on("close", () => {
+      closed = true;
+      children.delete(child);
+    });
+    const says = (want: RegExp) =>
+      new Promise<void>((ok, no) => {
+        const stopped = () => no(new Error(`the server stopped: ${out}`));
+        const look = () => want.test(out) && ok();
+        child.stdout.on("data", look);
+        child.stderr.on("data", look);
+        child.on("close", stopped);
+        look();
+        if (closed) stopped();
+      });
+    let error: unknown;
+    try {
+      // The last line of its start.
+      await says(/^plugin folder \S+: \d+ server, /m);
+    } catch (e) {
+      error = e;
+    }
+    // Refused before it started, or one was taken in between: by the page, which stops, or by the adapter or bridge, which fails alone.
+    const taken =
+      (closed && new RegExp(`^refused: ports? [\\d, ]+ (is|are) already taken .*can't use ${port}-${port + 2}\\.`, "m").test(out)) ||
+      [port, port + 1, port + 2].some((p) => new RegExp(`(EADDRINUSE|EACCES)\\b[^\\n]*127\\.0\\.0\\.1:${p}\\b`).test(out));
+    if (!taken && !error) return { port, says, tries: n };
+    await end(child);
+    if (!taken) throw error;
+    if (signal.aborted) throw new Error(`the test is over: ${out}`);
+    if (n === 10) throw new Error(`ten sets of ports were taken, the last from ${port}: ${out}`);
+  }
+}
+
+test("a server that stops for anything but its ports fails at once, with what it said", async (t) => {
+  const before = children.size;
+  // Refused before it looks at its ports.
+  await assert.rejects(serveApp(["--map", "not a name"], t.signal), /the server stopped: refused: "not a name" is not a map name/);
+  assert.equal(children.size, before);
+});
+
+test("the server: one edit to a helper in a plugin folder reaches both the server's plugin and the pages", { timeout: 60_000 }, async (t) => {
   const dir = join(tmp, "app");
   const f = shop("app");
   f.put("archipelago.json", JSON.stringify({ name: "app", server: [{ id: "app-shop", plugin: "app.ts" }], page: [{ id: "app-view", plugin: "view.ts" }] }));
   const runs = join(tmp, "runs.txt");
   writeFileSync(runs, "");
   f.put("app.ts", `import { appendFileSync } from "node:fs";\nimport { plan } from "./plan.ts";\nexport default { id: "app-shop", apply() { appendFileSync(${JSON.stringify(runs)}, plan + "\\n"); } };\n`);
-  const port = await freePort();
-  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", join(root, "app", "server.ts"), "--data", join(tmp, "data"), "--port", String(port), "--no-write", "--plugins", dir], {
-    env: { ...process.env, ARCHIPELAGO_HOME: join(tmp, "home"), ARCHIPELAGO_MAP: "", ARCHIPELAGO_PORT: "", ARCHIPELAGO_PLUGINS: "", ARCHIPELAGO_WATCH: "" },
-    windowsHide: true,
+  // Something else has one of its first ports, so the server starts on others.
+  const holder = createServer();
+  // Not in a finally: one that runs out of time never gets there.
+  t.after(async () => {
+    await Promise.all([...children].map(end));
+    await new Promise((ok) => holder.close(ok));
   });
-  children.push(child);
-  let out = "";
-  const says = (want: RegExp) =>
-    new Promise<void>((ok, no) => {
-      const look = () => want.test(out) && ok();
-      child.stdout.on("data", look);
-      child.stderr.on("data", look);
-      child.on("exit", () => no(new Error(`the server stopped: ${out}`)));
-      look();
-    });
-  child.stdout.on("data", (c) => (out += c));
-  child.stderr.on("data", (c) => (out += c));
-  try {
-    await says(/plugin folder app: 1 server, 1 page entries/);
-    const at = `http://127.0.0.1:${port}/`;
-    await (await fetch(`${at}ext/app/view.ts`)).text();
-    const reader = (await fetch(`${at}@hmr`)).body!.getReader();
-    await reader.read(); // the greeting comment
-    const sent = async (text = ""): Promise<{ accepted: string[] }> => {
-      const all = text + new TextDecoder().decode((await reader.read()).value);
-      const m = [...all.matchAll(/data: (.*)\n\n/g)].map((x) => JSON.parse(x[1]!)).find((e) => e.accepted.length);
-      return m ?? sent(all);
-    };
-    f.put("plan.ts", 'export const plan: string = "two";\n');
-    const [event] = await Promise.all([sent(), says(/reloaded app-shop/)]);
-    assert.deepEqual(event.accepted.sort(), ["/ext/app/plan.ts", "/ext/app/view.ts"]);
-    const ran = readFileSync(runs, "utf8").trim().split("\n");
-    assert.equal(ran[0], "one");
-    assert.equal(ran.at(-1), "two");
-    await reader.cancel();
-  } finally {
-    letPortGo(port);
-  }
+  let first = somePort();
+  while (!(await new Promise<boolean>((ok) => holder.once("error", () => ok(false)).listen(first + 1, "127.0.0.1", () => ok(true))))) first = somePort();
+  const { port, says, tries } = await serveApp(["--plugins", dir], t.signal, first);
+  assert.ok(tries > 1, "the first ports were taken");
+  assert.notEqual(port, first);
+  await says(/plugin folder app: 1 server, 1 page entries/);
+  const at = `http://127.0.0.1:${port}/`;
+  await (await fetch(`${at}ext/app/view.ts`)).text();
+  const reader = (await fetch(`${at}@hmr`)).body!.getReader();
+  await reader.read(); // the greeting comment
+  const sent = async (text = ""): Promise<{ accepted: string[] }> => {
+    const { value, done } = await reader.read();
+    if (done) throw new Error("the page's stream ended");
+    const all = text + new TextDecoder().decode(value);
+    const m = [...all.matchAll(/data: (.*)\n\n/g)].map((x) => JSON.parse(x[1]!)).find((e) => e.accepted.length);
+    return m ?? sent(all);
+  };
+  f.put("plan.ts", 'export const plan: string = "two";\n');
+  const [event] = await Promise.all([sent(), says(/reloaded app-shop/)]);
+  assert.deepEqual(event.accepted.sort(), ["/ext/app/plan.ts", "/ext/app/view.ts"]);
+  const ran = readFileSync(runs, "utf8").trim().split("\n");
+  assert.equal(ran[0], "one");
+  assert.equal(ran.at(-1), "two");
+  await reader.cancel();
 });
