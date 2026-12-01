@@ -1147,14 +1147,15 @@ with this text. If the two differ later, go by the issue.
 ## Comment on calls and watches
 
 Posted on 30 Nov 2026 as [a comment on issue 82](https://github.com/AlexReiner98/archipelago/issues/82#issuecomment-7282881562),
-with this text. If the two differ later, go by the comment. It says "step 2"
-for calls and watches, which was its number in an earlier version of this
-page. Its questions are open, and it doesn't approve building that part.
+and edited on 1 Dec to name the part instead of numbering it, with this
+text. If the two differ later, go by the comment. Its questions are open,
+and it doesn't approve building that part.
 
 > **For discussion: `action.changed`, for a call whose plugin changes while
 > it runs**
 >
-> This is step 2 of the plugin install design. Nothing is built.
+> This is the first half of calls and watches, one part of the plugin
+> install design. Nothing is built.
 >
 > **Why**
 >
