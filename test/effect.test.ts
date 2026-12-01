@@ -3,8 +3,11 @@
  * this repository's plugins declare keeps the format's rules.
  */
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
-import { test } from "node:test";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
 import type { ActionDef, ActionRegister } from "../spec/action.ts";
 import { irreversible, type EffectDef } from "../spec/effect.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
@@ -25,7 +28,8 @@ test("an action is irreversible when any effect naming it can't be undone", () =
 });
 
 /** Config that has a plugin register every action its effects name. */
-const CONFIG: Record<string, unknown> = { connect: { token: "tokens.make" } };
+const CONFIG: Record<string, unknown> = { connect: { token: "tokens.make" }, living: { dir: mkdtempSync(join(tmpdir(), "effect-living-")) } };
+after(() => rmSync((CONFIG.living as { dir: string }).dir, { recursive: true, force: true }));
 
 /** The plugins in this repository that declare effects. Only a file that holds both a plugin and effects is imported: some others run when they are. */
 async function declaring(): Promise<{ file: string; plugin: Plugin }[]> {
@@ -68,7 +72,7 @@ async function registered(plugin: Plugin): Promise<string[]> {
 
 test("what this repository's plugins declare keeps the rules, and each action it names exists", async () => {
   const all = await declaring();
-  assert.deepEqual(all.map((x) => x.file).sort(), ["code/process.ts", "connect/index.ts", "connect/view.ts", "connect/write.ts"]);
+  assert.deepEqual(all.map((x) => x.file).sort(), ["code/process.ts", "connect/index.ts", "connect/view.ts", "connect/write.ts", "living/index.ts", "living/view.ts"]);
   for (const { file, plugin } of all) {
     assert.ok(plugin.effects?.length, `${file}: its effects are on the plugin itself`);
     for (const e of plugin.effects) {

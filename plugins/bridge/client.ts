@@ -5,13 +5,19 @@
  * effects and go when it unloads. If the stream drops and comes back (the
  * server restarted), every watch is made again and the copies refreshed.
  *
+ * A key the server starts serving later is provided then. When one is handed
+ * over again (its plugin reloaded), its watches are made again and its copy
+ * refreshed. A key that is gone stays provided, and its calls fail, so a
+ * reload on the server doesn't unload what uses the key here.
+ *
  * A stream the browser gives up on is opened again: an EventSource retries
  * by itself only after a network error, and closes for good on an answer
  * that isn't the stream, such as a proxy's 502 while the server restarts
  * behind it. The page would then stay on its old copy of the map.
  *
  * `bridge.link` says whether the stream is up now: `state()` is `open` or
- * `down`, and `watch(on)` calls `on` when it changes.
+ * `down`, and `watch(on)` calls `on` when it changes. `settled()` ends once
+ * every key the server has said so far is provided.
  */
 import type { Dispose } from "../../spec/common.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
@@ -28,6 +34,25 @@ export interface BridgeLink {
   state(): "open" | "down";
   /** When it changes; returns the disposer. */
   watch(on: (state: "open" | "down") => void): Dispose;
+  /** Once every key the server has said so far is provided. */
+  settled(): Promise<void>;
+}
+
+interface Caps {
+  keys: string[];
+  sync: Record<string, string>;
+  /** How many times each key was handed over to the bridge. */
+  made?: Record<string, number>;
+}
+
+/** The path of the versioned copy a caller's module is in (under /ext/@…); undefined for any other. */
+function codeOf(from: Context): string | undefined {
+  for (let f: typeof from.fiber | null = from.fiber; f; f = f.parent) {
+    if (!f.source) continue;
+    const path = new URL(f.source, "http://x").pathname;
+    return path.startsWith("/ext/@") ? path : undefined;
+  }
+  return undefined;
 }
 
 interface Watch {
@@ -35,6 +60,7 @@ interface Watch {
   method: string;
   args: unknown[];
   on: (...args: any[]) => void;
+  code?: string;
 }
 
 const client: Plugin<BridgeClientConfig> = {
@@ -46,23 +72,33 @@ const client: Plugin<BridgeClientConfig> = {
       const res = await fetch(url + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(msg) });
       return res.json();
     };
-    const call = async (key: string, method: string, args: unknown[]) => {
-      const out = await post("call", { key, method, args });
+    const call = async (key: string, method: string, args: unknown[], code?: string) => {
+      const out = await post("call", { key, method, args, ...(code ? { code } : {}) });
       if ("error" in out) throw Object.assign(new Error(out.error), out.refusal ? { refusal: out.refusal } : {});
       return out.value;
     };
 
-    const caps = (await (await fetch(url + "caps")).json()) as { keys: string[]; sync: Record<string, string> };
+    const caps = (await (await fetch(url + "caps")).json()) as Caps;
     const watches = new Map<number, Watch>();
     let n = 0;
     let stream: string | undefined;
     const copies = new Map<string, unknown>();
     const local = new Map<string, Set<() => void>>();
 
-    const subscribe = (id: number, w: Watch) => stream && post("watch", { stream, id, key: w.key, method: w.method, args: w.args });
+    const subscribe = (id: number, w: Watch) => stream && post("watch", { stream, id, key: w.key, method: w.method, args: w.args, ...(w.code ? { code: w.code } : {}) });
     const refresh = async (key: string) => {
       copies.set(key, await call(key, caps.sync[key]!, []));
       for (const on of [...(local.get(key) ?? [])]) on();
+    };
+
+    /** Changes to the keys, one at a time, once the first are provided. */
+    let keeping: Promise<void> = Promise.resolve();
+    let started = false;
+    let pending: Caps | undefined;
+    const heard = (next?: Caps) => {
+      if (!next) return;
+      if (!started) pending = next;
+      else keeping = keeping.then(() => adopt(next)).catch((err) => ctx.runtime.report(ctx.fiber, err));
     };
 
     let opened!: () => void;
@@ -85,9 +121,11 @@ const client: Plugin<BridgeClientConfig> = {
         stream = m.stream;
         for (const [id, w] of watches) void subscribe(id, w);
         if (again) for (const key of Object.keys(caps.sync)) void refresh(key);
+        heard(m.caps);
         opened();
         return;
       }
+      if (m.caps) return heard(m.caps);
       const w = watches.get(m.watch);
       if (!w) return;
       try {
@@ -121,13 +159,14 @@ const client: Plugin<BridgeClientConfig> = {
     await ready;
 
     // The synchronous reads: a copy, kept fresh by the key's own watch.
-    for (const key of Object.keys(caps.sync)) {
+    const copy = async (key: string) => {
       local.set(key, new Set());
       const id = ++n;
       watches.set(id, { key, method: "watch", args: [], on: () => void refresh(key) });
       void subscribe(id, watches.get(id)!);
       await refresh(key);
-    }
+    };
+    for (const key of Object.keys(caps.sync)) await copy(key);
 
     ctx.provide("bridge.link", (_caller, from): BridgeLink => ({
       state: () => link,
@@ -136,10 +175,12 @@ const client: Plugin<BridgeClientConfig> = {
           linkOn.add(on);
           return () => void linkOn.delete(on);
         }),
+      settled: () => keeping,
     }));
 
-    for (const key of caps.keys) {
+    const provide = (key: string) => {
       ctx.provide(key, (_caller, from) => {
+        const code = codeOf(from);
         const sync = caps.sync[key];
         return new Proxy(
           {},
@@ -158,7 +199,7 @@ const client: Plugin<BridgeClientConfig> = {
                   }
                   return from.effect(() => {
                     const id = ++n;
-                    const w = { key, method: name, args, on };
+                    const w: Watch = { key, method: name, args, on, ...(code ? { code } : {}) };
                     watches.set(id, w);
                     void subscribe(id, w);
                     return () => {
@@ -168,12 +209,40 @@ const client: Plugin<BridgeClientConfig> = {
                   });
                 };
               }
-              return (...args: unknown[]) => call(key, name, args);
+              return (...args: unknown[]) => call(key, name, args, code);
             },
           },
         );
       });
+    };
+    for (const key of caps.keys) provide(key);
+
+    /** Provides the keys there weren't before, and makes the watches of those handed over again. */
+    async function adopt(next: Caps): Promise<void> {
+      // Gone for now. A restarted server counts from nothing, so when it is back its count may be the same.
+      for (const key of Object.keys(caps.made ?? {})) if (!next.keys.includes(key)) caps.made![key] = 0;
+      for (const key of next.keys) {
+        if (done) return;
+        const isNew = !caps.keys.includes(key);
+        const again = !isNew && (caps.made?.[key] ?? 0) !== (next.made?.[key] ?? 0);
+        if (isNew) {
+          const sync = next.sync[key];
+          if (sync) {
+            caps.sync[key] = sync;
+            await copy(key);
+            if (done) return;
+          }
+          caps.keys.push(key);
+          provide(key);
+        } else if (again) {
+          for (const [id, w] of watches) if (w.key === key) void subscribe(id, w);
+          if (caps.sync[key]) await refresh(key);
+        }
+        (caps.made ??= {})[key] = next.made?.[key] ?? 0;
+      }
     }
+    started = true;
+    heard(pending);
   },
 };
 

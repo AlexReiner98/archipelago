@@ -94,11 +94,15 @@ const action: Plugin = {
           return { ok: false, refused: { code: "action.unknown", message: `No action ${call.action} is registered now.`, by: { plugin: "action" } } };
         }
         const facts: Fact[] = [];
+        /** Every action this call used, as it was registered then. */
+        const used = new Map<string, Registered>();
         /** The set the reserved undo action undid in this call, for the header's `undoes`. */
         let undoes: string | undefined;
         const run = async (name: string, input: Json): Promise<Json> => {
           const r = actions.get(name);
           if (!r) throw new Refused({ code: "action.unknown", message: `No action ${name} is registered now.`, by: { plugin: "action" } });
+          // One already used and registered again since: the first is what the check below compares.
+          if (!used.has(name)) used.set(name, r);
           // An input that doesn't fit the declared schema: what to fix, and the input fixed (edition 11).
           const wrong = check(r.def.input, input);
           if (wrong) throw new Refused({ code: "action.input", message: message(name, wrong), by: { plugin: "action" }, detail: wrong as unknown as Json });
@@ -117,6 +121,16 @@ const action: Plugin = {
         try {
           const output = (await run(call.action, call.input)) as O;
           if (!facts.length) return { ok: true, output };
+          // An action replaced or gone since this call used it: its old code saves nothing (proposed, issue 82).
+          const replaced = [...used].filter(([name, r]) => actions.get(name) !== r).map(([name]) => name);
+          if (replaced.length) {
+            throw new Refused({
+              code: "action.changed",
+              message: `${replaced.join(", ")} changed while this ran, so nothing was saved to the map. Anything it did outside the map wasn't undone: check before trying again.`,
+              by: { plugin: "action" },
+              detail: { changed: replaced },
+            });
+          }
           const actor: Actor = by ?? caller.actor ?? { id: `plugin:${caller.plugin}`, kind: "agent" };
           const committed = await commit.commit({
             header: {

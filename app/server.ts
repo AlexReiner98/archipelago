@@ -60,7 +60,10 @@
  * Point Claude Code at the adapter (plugins/claude-code/README.md) and open
  * http://127.0.0.1:5180/app/.
  *
- *   node app/server.ts [--map name [--from map|dir]] [--data dir] [--port 5180] [--no-watch] [--no-write] [--checkout dir] [--plugins dir]…
+ * --living keeps plugins' code on the map and runs it (plugins/living): a
+ * trial, off unless given, and not for the live map.
+ *
+ *   node app/server.ts [--living] [--map name [--from map|dir]] [--data dir] [--port 5180] [--no-watch] [--no-write] [--checkout dir] [--plugins dir]…
  */
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -85,6 +88,7 @@ const { values } = parseArgs({
     write: { type: "boolean", default: process.env.ARCHIPELAGO_WRITE !== "0" },
     checkout: { type: "string", default: process.env.ARCHIPELAGO_CHECKOUT || undefined },
     plugins: { type: "string", multiple: true },
+    living: { type: "boolean", default: false },
   },
 });
 const map = values.map;
@@ -169,7 +173,10 @@ const tree = [...serverTree({
   write: values.write,
   serving: { root, ...(map ? { map } : {}), ...(commit ? { commit } : {}), folders: pluginFolders, hot },
   ...(values.checkout ? { checkout: values.checkout } : {}),
-}), ...serverEntries(folders, { write: values.write, data })];
+}), ...serverEntries(folders, { write: values.write, data }),
+  // Plugins whose code is on the map: a trial, only when asked for (plugins/living).
+  ...(values.living ? [{ id: "living", plugin: "plugins/living/index.ts", config: { dir: join(data, "living") } }] : []),
+];
 
 const host = new NodeHost({
   tree,
@@ -198,8 +205,9 @@ const served = (page = await serve({
   watch: values.watch,
   files: join(data, "files"),
   bridge: PAGE + 2,
-  mounts: mounts(folders),
-  plugins: pageEntries(folders),
+  // No folder can be named @living: its name starts with a letter or digit.
+  mounts: { ...mounts(folders), ...(values.living ? { "@living": join(data, "living", "copies") } : {}) },
+  plugins: [...pageEntries(folders), ...(values.living ? [{ id: "living", plugin: "plugins/living/view.ts" }] : [])],
   log: (line) => console.log(line),
   onUnwatched: unwatched("page"),
   ...pageAccess({ port: PAGE }),

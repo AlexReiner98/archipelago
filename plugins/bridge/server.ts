@@ -12,6 +12,15 @@
  *   callback last, whose calls go down the stream as `{ watch: id, args }`.
  *   `POST /unwatch` `{ stream, id }` stops it; so does the stream closing.
  *
+ * A key handed over later (bridge.serve), or handed over again when its
+ * plugin reloads, goes down every stream as `{ caps: { keys, sync, made } }`:
+ * `made` counts each key's times, so a page makes its watches again on a new one.
+ *
+ * A page's module kept as a versioned copy (under `/ext/@…`) says its path as
+ * `code` in `/call` and `/watch`. `bridge.serve`'s `guard` can refuse one,
+ * and what goes to its watches: a page with an old copy never uses a new
+ * server's plugin (plugins/living).
+ *
  * Every call is made from this plugin's context, intercepted with
  * `config.actor`: whoever is at the page acts as that person. There is no
  * sign-in yet; the server listens on 127.0.0.1 and the runtime's guard
@@ -56,11 +65,12 @@ export const SERVE = "bridge.serve";
  * by a plugin that injects it (a plugin folder's, such as the learning
  * loop's `verdict.read`). It is served until that plugin unloads, or the
  * Dispose; `sync` names a synchronous read the client keeps a copy of.
- * A page reads the keys as it loads (`/caps`): one served later is there
- * on its next load.
+ * A page reads the keys as it loads (`/caps`), and hears of one served later.
  */
 export interface BridgeServe {
   serve(key: string, cap: object, sync?: string): Dispose;
+  /** Checks the copy a page's call comes from (its path): why it is refused, or undefined. */
+  guard(check: (code: string) => string | undefined): Dispose;
 }
 
 export interface BridgeConfig {
@@ -110,14 +120,38 @@ const bridge: Plugin<BridgeConfig> = {
     const streams = new Map<string, { res: ServerResponse; watches: Map<number, Dispose> }>();
     // Keys served besides the core's, each by the plugin that handed it over (bridge.serve).
     const more = new Map<string, { cap: Record<string, unknown>; sync?: string }>();
+    /** How many times each of those has been handed over. */
+    const made: Record<string, number> = Object.create(null);
+    const guards = new Set<(code: string) => string | undefined>();
+    const barred = (code: unknown): string | undefined => {
+      if (typeof code !== "string") return undefined;
+      for (const check of guards) {
+        const why = check(code);
+        if (why) return why;
+      }
+      return undefined;
+    };
+    const capsNow = () => {
+      const sync = { ...SYNC };
+      for (const [k, m] of more) if (m.sync) sync[k] = m.sync;
+      return { keys: [...KEYS, ...more.keys()], sync, made };
+    };
     ctx.provide(SERVE, (_caller, from): BridgeServe => ({
       serve: (key, cap, sync) => {
         if ((KEYS as readonly string[]).includes(key) || more.has(key)) throw new Error(`${key} is served already`);
         return from.effect(() => {
           more.set(key, { cap: cap as Record<string, unknown>, ...(sync ? { sync } : {}) });
+          made[key] = (made[key] ?? 0) + 1;
+          // Before anything the plugin that serves it says next, so a page has the key by then.
+          for (const s of streams.values()) push(s.res, { caps: capsNow() });
           return () => void more.delete(key);
         });
       },
+      guard: (check) =>
+        from.effect(() => {
+          guards.add(check);
+          return () => void guards.delete(check);
+        }),
     }));
 
     const method = (key: string, name: string, from: Context = as): ((...a: unknown[]) => unknown) => {
@@ -149,21 +183,21 @@ const bridge: Plugin<BridgeConfig> = {
       const path = (req.url ?? "/").split("?")[0];
       try {
         if (req.method === "GET" && path === "/caps") {
-          const sync = { ...SYNC };
-          for (const [k, m] of more) if (m.sync) sync[k] = m.sync;
-          return send(res, 200, { keys: [...KEYS, ...more.keys()], sync });
+          return send(res, 200, capsNow());
         }
         if (req.method === "GET" && path === "/events") {
           const id = Math.random().toString(36).slice(2);
           res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
           streams.set(id, { res, watches: new Map() });
-          push(res, { stream: id });
+          push(res, { stream: id, caps: capsNow() });
           req.on("close", () => close(id));
           return;
         }
         if (req.method !== "POST") return send(res, 404, { error: "not found" });
         const msg = await body(req);
         if (path === "/call") {
+          const old = barred(msg.code);
+          if (old) return send(res, 200, { error: old, refusal: { code: "bridge.code", message: old, by: { plugin: "bridge" } } });
           const who = agentActor(msg.actor);
           if (who && "error" in who) return send(res, 200, { error: who.error });
           try {
@@ -177,8 +211,12 @@ const bridge: Plugin<BridgeConfig> = {
         if (path === "/watch") {
           const s = streams.get(msg.stream);
           if (!s) return send(res, 404, { error: "no such stream" });
+          const old = barred(msg.code);
+          if (old) return send(res, 200, { error: old });
           s.watches.get(msg.id)?.();
-          const dispose = method(msg.key, msg.method)(...(msg.args ?? []), (...args: unknown[]) => push(s.res, { watch: msg.id, args })) as Dispose;
+          const dispose = method(msg.key, msg.method)(...(msg.args ?? []), (...args: unknown[]) => {
+            if (!barred(msg.code)) push(s.res, { watch: msg.id, args });
+          }) as Dispose;
           s.watches.set(msg.id, dispose);
           return send(res, 200, { ok: true });
         }

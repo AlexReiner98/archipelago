@@ -12,7 +12,16 @@ by calling it. Plugins in the page inject them as if they ran there.
   that plugin unloads. The learning loop's served plugin (archipelago-loop) serves
   `verdict.read`, `profile.read` and `profile.hears` this way. `bridge.serve`
   is this plugin's key, not a spec contract. A page reads the keys as it
-  loads (`GET /caps`), so a key served later is there on its next load.
+  loads (`GET /caps`), and hears on its stream of one served later. When
+  the plugin behind a key reloads, the page makes that key's watches again
+  and refreshes its copy, and what uses the key stays loaded. A key that is
+  gone stays provided in open pages, and its calls fail until it is back.
+- A page's module in a versioned copy (under `/ext/@…`,
+  [living](../living/README.md)) says its path as `code` in its calls and
+  watches. `bridge.serve`'s `guard(check)` can refuse one: the call fails
+  with `bridge.code`, and its watches hear nothing. Other callers send no
+  `code`, and nothing is checked. It keeps versions from mixing, and isn't
+  a security boundary.
 
 - Calls are made from the server plugin's context intercepted with
   `config.actor`: whoever is at the page acts as that person. There is no
@@ -34,5 +43,6 @@ by calling it. Plugins in the page inject them as if they ran there.
   such as a proxy's 502 while the server behind it restarts) is opened
   again, after `config.retry` ms (1000), doubling to 30 s.
 - The client also provides `bridge.link`, its own key: `state()` is
-  `open` while the stream is up and `down` once it errs, and `watch(on)`
-  hears each change. The status region shows it (plugins/activity).
+  `open` while the stream is up and `down` once it errs, `watch(on)`
+  hears each change, and `settled()` ends once every key the server has
+  said so far is provided. The status region shows it (plugins/activity).

@@ -14,6 +14,13 @@ only plugin given it, and `graph.read`, to find an attestation's test.
 - What an action and the actions it `call`s write is one change set,
   committed when the outermost returns, or nothing. A refusal anywhere comes
   back as `{ ok: false, refused }`.
+- **A trial, proposed in
+  [issue 82](https://github.com/AlexReiner98/archipelago/issues/82) and not
+  in the spec:** just before it commits, each action the call used must
+  still be registered as it was. If one was replaced, reloaded or turned
+  off meanwhile, the call is refused `action.changed` and nothing is saved
+  to the map. What it did outside the map isn't undone. A call that writes
+  nothing still answers. A change already given to the graph is still saved.
 - An input is checked against the action's declared `input` before it
   runs ([input.ts](input.ts)): `type`, `required`, `properties`,
   `additionalProperties`, `items`, `enum` and `const`; anything else
