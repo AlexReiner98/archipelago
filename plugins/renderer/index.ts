@@ -5,6 +5,9 @@
  * the fill of `root` into the page. A fill's `when` is read from `here`;
  * `config.arrange` moves or hides fills. Unloading it unmounts everything.
  *
+ * A view whose code is a versioned copy is guarded, and can be drawn out of
+ * sight first: `renderer.draws` (guard.ts).
+ *
  * Plugins write components with htm over the same Preact the page's import
  * map names, so there is no build step and one copy.
  */
@@ -16,6 +19,8 @@ import type { HereRead } from "../../spec/here.ts";
 import type { Arrange, FillDef, FillInfo, SlotArrange, SlotDeclare, SlotDef, SlotFill, SlotRead } from "../../spec/slot.ts";
 import { REGIONS, ROOT, fillKey } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
+import { codeOf } from "../bridge/code.ts";
+import { DRAWS, drawn, guarded, type DrawFailed, type Draws } from "./guard.ts";
 
 export interface RendererConfig {
   /** Where to mount, a CSS selector. Default `#app`. */
@@ -38,7 +43,8 @@ const renderer: Plugin<RendererConfig> = {
       for (const slot of slots.keys()) changed(slot);
     };
     const slots = new Map<string, { def: SlotDef; plugin: string }>();
-    const fills: { def: FillDef<any>; caller: Caller; n: number }[] = [];
+    const fills: { def: FillDef<any>; caller: Caller; n: number; code?: string; raw: FillDef<any>["view"] }[] = [];
+    const failures = new Set<(f: DrawFailed) => void>();
     const watchers = new Map<string, Set<() => void>>();
     let n = 0;
 
@@ -113,7 +119,12 @@ const renderer: Plugin<RendererConfig> = {
     ctx.provide<SlotFill>("slot.fill", (caller, from) => ({
       fill(def): Dispose {
         return from.effect(() => {
-          const f = { def, caller, n: n++ };
+          const code = codeOf(from);
+          const name = fillKey({ plugin: caller.plugin, name: def.name });
+          const failed = (error: string) => {
+            for (const on of [...failures]) on({ code: code!, fill: name, error });
+          };
+          const f = { def: code ? { ...def, view: guarded(def.view as FillDef<any>["view"], def.title ?? name, failed) } : def, caller, n: n++, ...(code ? { code } : {}), raw: def.view as FillDef<any>["view"] };
           fills.push(f);
           for (const key of Object.keys(def.when ?? {})) hear(key);
           const at = slotOf(f);
@@ -125,6 +136,20 @@ const renderer: Plugin<RendererConfig> = {
           };
         });
       },
+    }));
+
+    ctx.provide<Draws>(DRAWS, (_caller, from) => ({
+      draw: (path) =>
+        drawn(
+          fills
+            .filter((f) => f.code?.startsWith(path) && f.def.slot !== ROOT && slots.has(f.def.slot) && !slots.get(f.def.slot)!.def.props)
+            .map((f) => ({ name: f.def.title ?? fillKey({ plugin: f.caller.plugin, name: f.def.name }), view: f.raw })),
+        ),
+      watch: (on) =>
+        from.effect(() => {
+          failures.add(on);
+          return () => void failures.delete(on);
+        }),
     }));
 
     ctx.provide<SlotArrange>("slot.arrange", (_caller, from) => ({

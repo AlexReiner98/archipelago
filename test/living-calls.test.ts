@@ -271,3 +271,59 @@ test("a page that comes back to a restarted server before a plugin has its key t
     g.fetch = was.fetch;
   }
 });
+
+test("many changes at once refresh a page's copy once, and once more for all that came meanwhile", async () => {
+  const g = globalThis as Record<string, unknown>;
+  const was = { EventSource: g.EventSource, fetch: g.fetch };
+  let source!: { onmessage: ((e: { data: string }) => void) | null };
+  g.EventSource = class {
+    static CLOSED = 2;
+    readyState = 1;
+    onmessage: ((e: { data: string }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor() {
+      source = this;
+    }
+    close() {}
+  };
+  let reads = 0;
+  let value = 0;
+  let watch = 0;
+  g.fetch = async (url: string, init?: { body?: string }) => {
+    const msg = init?.body ? JSON.parse(init.body) : {};
+    if (url.endsWith("/watch")) watch = msg.id;
+    if (!url.endsWith("/call")) return { json: async () => (url.endsWith("/caps") ? { keys: ["late.list"], sync: { "late.list": "names" } } : { ok: true }) } as Response;
+    reads++;
+    const now = value;
+    await new Promise((r) => setTimeout(r, 10));
+    return { json: async () => ({ value: now }) } as Response;
+  };
+  let names!: () => number;
+  const user: Plugin = { id: "user", inject: ["late.list"], apply: (ctx: Context) => void (names = () => ctx.get<{ names(): number }>("late.list").names()) };
+  const rt = new Runtime();
+  const loader = new Loader(rt, { base: "http://page/", import: async (url) => ({ default: url.endsWith("bridge.ts") ? client : user }) });
+  const send = (m: unknown) => source.onmessage!({ data: JSON.stringify(m) });
+  try {
+    const applied = loader.apply([{ id: "bridge", plugin: "bridge.ts", config: { url: "http://bridge/" } }, { id: "user", plugin: "user.ts" }]);
+    await until(() => !!source);
+    send({ stream: "s1" });
+    await applied;
+    await until(() => !!names);
+    reads = 0;
+    for (let i = 1; i <= 24; i++) {
+      value = i;
+      send({ watch, args: [] });
+    }
+    await until(() => names() === 24);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(reads, 2, "one under way, and one for the rest");
+    value = 25;
+    send({ watch, args: [] });
+    await until(() => names() === 25);
+    assert.equal(reads, 3, "a later change is read as before");
+  } finally {
+    await loader.apply([]);
+    g.EventSource = was.EventSource;
+    g.fetch = was.fetch;
+  }
+});

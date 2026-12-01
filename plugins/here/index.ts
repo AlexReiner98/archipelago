@@ -10,6 +10,19 @@ import type { Change, HereDeclare, HereRead, HereSet, KeyDef } from "../../spec/
 import { KEYS } from "../../spec/here.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 
+/** The key `hold` is provided as: this plugin's own, not a spec contract. */
+export const HOLD = "here.hold";
+
+/** `here.hold`: keeps what a plugin's own keys held while it is replaced. */
+export interface HereHold {
+  /**
+   * Until the Dispose, a key undeclared and then declared again by the same
+   * plugin has the value it had first: a version that is tried and put away
+   * leaves nothing behind.
+   */
+  hold(): Dispose;
+}
+
 const here: Plugin = {
   id: "here",
   about: "Remembers what you are looking at, so every view can follow it.",
@@ -18,6 +31,9 @@ const here: Plugin = {
     const values = new Map<string, Json>();
     const watchers = new Map<string, Set<(c: Change) => void>>();
     let last = new Map<string, Change>();
+    /** While held, what each undeclared key first held, and whose it was. */
+    let holds = 0;
+    const held = new Map<string, { plugin: string; value?: Json; last?: Change }>();
 
     const tell = (change: Change) => {
       last.set(change.key, change);
@@ -38,13 +54,29 @@ const here: Plugin = {
         if (defs.has(def.key)) throw new Refused({ code: "here.key_taken", message: `${def.key} is already declared.`, by: { plugin: "here" } });
         return from.effect(() => {
           defs.set(def.key, def);
+          const had = held.get(def.key);
+          if (had?.plugin === caller.plugin) {
+            if (had.value !== undefined) values.set(def.key, had.value);
+            if (had.last) last.set(def.key, had.last);
+          }
           return () => {
+            if (holds && !held.has(def.key)) held.set(def.key, { plugin: caller.plugin, value: values.get(def.key), last: last.get(def.key) });
             defs.delete(def.key);
             values.delete(def.key);
             last.delete(def.key);
           };
         });
       },
+    }));
+
+    ctx.provide<HereHold>(HOLD, (_caller, from) => ({
+      hold: () =>
+        from.effect(() => {
+          holds++;
+          return () => {
+            if (!--holds) held.clear();
+          };
+        }),
     }));
 
     ctx.provide<HereRead>("here.read", (_caller, from) => ({

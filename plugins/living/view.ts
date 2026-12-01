@@ -7,8 +7,12 @@
  * Opened with `?living=off`, the page loads none of that code and switches
  * don't wait for it: the way back in when a view hangs the page.
  *
- * Injects living.pages, bridge.link, loader.entries, action.invoke and
- * slot.fill. It writes nothing itself: its buttons are actions.
+ * A new version's views are drawn once out of sight before it is kept. One
+ * that fails later says so in its place, and the server is told. What its
+ * page keys held is kept through a switch.
+ *
+ * Injects living.pages, bridge.link, loader.entries, renderer.draws,
+ * here.hold, action.invoke and slot.fill. It writes nothing itself: its buttons are actions.
  */
 import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
@@ -21,6 +25,8 @@ import type { SlotFill } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import type { BridgeLink } from "../bridge/client.ts";
+import { HOLD, type HereHold } from "../here/index.ts";
+import { DRAWS, type Draws } from "../renderer/guard.ts";
 import { PAGES, SERVED, type LivingPages, type PluginState, type Version } from "./state.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
@@ -55,6 +61,10 @@ export interface FollowDeps {
   page: string;
   entries: LoaderEntries;
   served: Pick<LivingPages, "did">;
+  /** Draws a plugin's views out of sight, given where its version's code is. Says why one can't. */
+  draw(path: string): Promise<string | undefined>;
+  /** Keeps what page keys hold until it is undone. */
+  hold(): () => unknown;
   /** Once every key the server has said so far is here. */
   settled(): Promise<void>;
   import(url: string): Promise<unknown>;
@@ -75,6 +85,12 @@ export function follower(d: FollowDeps) {
   /** What this page runs of each. */
   const runs = new Map<string, { version: string; ids: string[] }>();
   const problems = new Map<string, string>();
+  /** Each plugin in a switch, and what lets go of what its page keys held. */
+  const holds = new Map<string, () => unknown>();
+  const letGo = (name: string) => {
+    holds.get(name)?.();
+    holds.delete(name);
+  };
   let busy = false;
   let stopped = false;
 
@@ -110,11 +126,20 @@ export function follower(d: FollowDeps) {
         // Its server half may serve keys that its page half waits for.
         await d.settled();
         const want = s.phase === "away" ? undefined : s.load;
+        // Held until it is steady, so a version that is tried and put away changes nothing.
+        if (want?.version !== runs.get(s.name)?.version && !holds.has(s.name)) holds.set(s.name, d.hold());
+        const fresh = want && want.version !== runs.get(s.name)?.version;
         error = await load(s.name, want);
         // Two versions can't both run: what couldn't be replaced goes.
         if (error && want && runs.has(s.name)) error = (await load(s.name, undefined)) ?? (await load(s.name, want));
+        if (!error && want && (s.phase === "trying" || (fresh && s.trial))) {
+          error = await d.draw(`${SERVED}${s.name}/${want.version}/`);
+          // The server goes back, and then so does this page. In its trial it stays until then: its views say what is wrong.
+          if (error && s.phase === "trying") await load(s.name, undefined);
+        }
         if (error) problems.set(s.name, error);
         else problems.delete(s.name);
+        if (s.phase === "steady") letGo(s.name);
       }
     } catch (err) {
       error = textOf(err);
@@ -155,6 +180,7 @@ export function follower(d: FollowDeps) {
     problem: (name: string) => problems.get(name),
     stop() {
       stopped = true;
+      for (const name of [...holds.keys()]) letGo(name);
       const remove = [...runs.values()].flatMap((r) => r.ids);
       runs.clear();
       // Not waited for: this may be unloading in the loader's own turn.
@@ -171,6 +197,7 @@ export function statusOf(s: PluginState, here: string | undefined, problem: stri
   if (!loads) return { text: "the server runs it; off in this page", tone: "busy" };
   if (s.load?.page.length && here !== s.running) return { text: problem ? "this page couldn't load it" : "this page is loading it", tone: problem ? "bad" : "busy" };
   if (s.error) return { text: "running an earlier version", tone: "bad" };
+  if (s.view) return { text: "running, but a view can't draw", tone: "bad" };
   return { text: "running the map's version", tone: "ok" };
 }
 
@@ -178,7 +205,7 @@ const living: Plugin = {
   id: "living",
   about: "Loads the page half of plugins whose code is on the map, and shows what runs of each.",
   effects: [{ does: "Runs saved code in this page, with the page's full rights.", starts: "When the server switches to a version, and when the page opens.", undo: "partly", note: "Undo brings the earlier code back. Anything the code did stays." }],
-  inject: [PAGES, "bridge.link", "loader.entries", "action.invoke", "slot.fill"],
+  inject: [PAGES, "bridge.link", "loader.entries", DRAWS, HOLD, "action.invoke", "slot.fill"],
   apply(ctx: Context) {
     const served = ctx.get<LivingPages>(PAGES);
     const link = ctx.get<BridgeLink>("bridge.link");
@@ -189,16 +216,25 @@ const living: Plugin = {
     const drawn = new Set<() => void>();
     const changed = () => drawn.forEach((on) => on());
 
+    const draws = ctx.get<Draws>(DRAWS);
+    const here = ctx.get<HereHold>(HOLD);
     const follow = follower({
       page,
       entries: ctx.get<LoaderEntries>("loader.entries"),
       served,
+      draw: (path) => draws.draw(path),
+      hold: () => here.hold(),
       settled: () => link.settled(),
       import: (url) => import(/* @vite-ignore */ url),
       resolve: (path) => new URL(path, location.origin).href,
       changed,
     });
     ctx.effect(() => () => follow.stop());
+    draws.watch(({ code, fill, error }) => {
+      if (!code.startsWith(SERVED)) return;
+      const [name, version] = code.slice(SERVED.length).split("/");
+      void Promise.resolve(served.failed(page, name!, version!, `${fill} couldn't draw: ${error}`)).catch(() => {});
+    });
     served.watch(page, loads, (now) => {
       states = now;
       if (loads) void follow.heard(now).catch((err) => ctx.runtime.report(ctx.fiber, err));
@@ -231,7 +267,7 @@ const living: Plugin = {
           <dt>this page</dt><dd>${!loads ? "off (?living=off)" : s.load && !s.load.page.length ? "has no page half" : v(here)}</dd>
           <dt>files</dt><dd>${s.files.join(", ") || "none"}</dd>
           ${s.last && html`<dt>last switch</dt><dd>${s.last.ok ? "worked" : "went back"} in ${s.last.ms} ms · ${s.last.pages ? `${s.last.pages - s.last.late} of ${s.last.pages} open page${s.last.pages === 1 ? "" : "s"} started it` : "no page started it"}</dd>`}
-          ${(s.error || problem) && html`<dt>problem</dt><dd class="lv-bad">${s.error ?? problem}</dd>`}
+          ${(s.error || s.view || problem) && html`<dt>problem</dt><dd class="lv-bad">${s.error ?? s.view ?? problem}</dd>`}
           ${said && html`<dt>asked</dt><dd>${said}</dd>`}
         </dl>
       </section>`;

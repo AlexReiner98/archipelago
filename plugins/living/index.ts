@@ -41,6 +41,8 @@ export interface LivingConfig {
   dir: string;
   /** How long a switch waits for the open pages at each step, in ms. Default 2000, and 4000 for them to start. */
   wait?: { check?: number; away?: number; start?: number };
+  /** How long after a page has started a version a view that can't draw still sends both sides back, in ms. Default 10000. */
+  trial?: number;
 }
 
 /** A plugin as the map has it. */
@@ -84,6 +86,7 @@ const living: Plugin<LivingConfig> = {
     for (const f of FLAVOURS) ctx.get<TypesDefine>("types.define").flavour(f);
     const copies = new Copies(config.dir);
     const wait = { check: 2000, away: 2000, start: 4000, ...config.wait };
+    const trial = config.trial ?? 10_000;
     let stopped = false;
 
     // ── What the map has ──────────────────────────────────────────────
@@ -141,6 +144,7 @@ const living: Plugin<LivingConfig> = {
     };
     const all = () => [...states.values()].filter((s) => s.map || s.running || s.error).sort((a, b) => (a.name < b.name ? -1 : 1));
     const tell = () => {
+      for (const s of states.values()) s.trial = !!copies.of(s.name).before;
       const now = structuredClone(all());
       for (const p of [...pages.values()]) p.on(now);
       for (const on of [...watchers]) on();
@@ -148,6 +152,44 @@ const living: Plugin<LivingConfig> = {
     const gone = (page: string) => {
       if (asked?.left.delete(page) && !asked.left.size) asked.done();
     };
+
+    /** The end of each version's trial, once a page has started it. */
+    const trials = new Map<string, ReturnType<typeof setTimeout>>();
+    const endTrial = (name: string) => {
+      clearTimeout(trials.get(name));
+      trials.delete(name);
+    };
+    const startTrial = (name: string, version: string) => {
+      if (trials.has(name) || !copies.of(name).before) return;
+      trials.set(
+        name,
+        setTimeout(() => {
+          trials.delete(name);
+          if (stopped || copies.of(name).running !== version) return;
+          copies.set(name, (k) => void delete k.before);
+          tell();
+        }, trial),
+      );
+    };
+    ctx.effect(() => () => [...trials.keys()].forEach(endTrial));
+
+    /** A page found something wrong with the version that runs. In its trial, both sides go back; after it, it is only said. */
+    const wrong = (name: string, version: string, error: string) =>
+      later(async () => {
+        const s = stateOf(name);
+        if (s.running !== version) return;
+        const { before } = copies.of(name);
+        const files = before && copies.allows(name, before) ? copies.read(name, before) : undefined;
+        if (!before || !files) {
+          s.view = error;
+          return tell();
+        }
+        copies.set(name, (k) => (k.failed[version] = error));
+        const why = await change(name, before, files, performance.now());
+        // Its own words, unless the version before couldn't come back either.
+        s.error = `${short(version)} didn't work: ${error}${why ? `. Going back to ${short(before)} failed too: ${why}` : ""}`;
+        tell();
+      });
 
     /** Has the open pages do a step, and waits for them, at most `ms`. */
     const step = async (s: PluginState, phase: Phase, ms: number): Promise<{ errors: string[]; pages: number; late: number }> => {
@@ -188,19 +230,12 @@ const living: Plugin<LivingConfig> = {
           return;
         }
         if (phase !== "steady" || s.phase !== "steady" || !s.running) return;
-        const before = copies.of(name).before;
-        if (!before) return;
-        // No page was open when it switched, so this is the first to load it.
-        const version = s.running;
-        if (!error) return copies.set(name, (k) => void delete k.before);
-        later(async () => {
-          if (stateOf(name).running !== version || copies.of(name).before !== before) return;
-          copies.set(name, (k) => (k.failed[version] = `A page couldn't load it: ${error.slice(0, 500)}`));
-          const files = copies.read(name, before);
-          if (files && copies.allows(name, before)) await change(name, before, files, performance.now());
-          s.error = `${short(version)} didn't work: ${copies.of(name).failed[version]}`;
-          tell();
-        });
+        // Its first page, when none was open as it switched.
+        if (!error) startTrial(name, s.running);
+        else if (copies.of(name).before) wrong(name, s.running, `a page couldn't load it: ${error.slice(0, 500)}`);
+      },
+      failed(page, name, version, error) {
+        if (pages.has(page) && states.has(name)) wrong(name, version, error.slice(0, 500));
       },
     };
     ctx.effect(() => bridge.serve(PAGES, served));
@@ -251,6 +286,7 @@ const living: Plugin<LivingConfig> = {
       s.n = Math.max(s.n + 1, Date.now());
       delete s.error;
       delete s.elsewhere;
+      endTrial(name);
       let seen = { pages: 0, late: 0 };
       /** `lost`: what ran before couldn't be put back, so nothing of it runs until a restart. */
       const failed = (why: string, lost = false) => {
@@ -270,6 +306,7 @@ const living: Plugin<LivingConfig> = {
           delete k.trying;
           if (version) k.failed[version] = why;
         });
+        if (s.running) startTrial(name, s.running);
         tell();
         return why;
       };
@@ -300,8 +337,8 @@ const living: Plugin<LivingConfig> = {
           }
           copies.set(name, (k) => {
             delete k.trying;
-            // Until a page has started it, the version before it is kept to go back to.
-            if (version && was.running && next!.page.length && seen.pages === seen.late) k.before = was.running;
+            // Through its trial, the version before it is kept to go back to: not one that failed.
+            if (version && was.running && !k.failed[was.running] && next!.page.length) k.before = was.running;
             else delete k.before;
             if (version) k.running = version;
             else delete k.running;
@@ -311,6 +348,8 @@ const living: Plugin<LivingConfig> = {
         ours.set(name, swap.put.map((p) => p.now.id));
         if (version) s.running = version;
         else delete s.running;
+        delete s.view;
+        if (version && seen.pages > seen.late) startTrial(name, version);
         s.phase = "steady";
         s.last = { ms: Math.round(performance.now() - since), ok: true, ...seen };
         tell();

@@ -14,7 +14,7 @@ runs at once. That is meant for code written on this computer.
 | File | Runs | What it is |
 |---|---|---|
 | [index.ts](index.ts) | server | The actions, and following the map. Injects `action.register`, `graph.read`, `graph.watch`, `types.define`, `loader.entries` and `bridge.serve` |
-| [view.ts](view.ts) | page | Loads the page halves, and the view **Living code**. Injects `living.pages`, `bridge.link`, `loader.entries`, `action.invoke` and `slot.fill` |
+| [view.ts](view.ts) | page | Loads the page halves, and the view **Living code**. Injects `living.pages`, `bridge.link`, `loader.entries`, `renderer.draws`, `here.hold`, `action.invoke` and `slot.fill` |
 | [code.ts](code.ts) | server | What may be saved, and the version some files make |
 | [copies.ts](copies.ts) | server | What is kept on this computer: copies, and what may run |
 | [merge.ts](merge.ts) | both | Merging two edits of the same files |
@@ -73,24 +73,43 @@ time (2 s, or 4 s to start) is left behind.
 2. **away**: pages unload the old one. From here no page's code for this
    plugin may call the server.
 3. The server swaps its half (`loader.entries`). Before that is final:
-4. **trying**: pages start the new one. When one can't, the server puts the
-   old one back from memory, and then the pages do.
-5. **steady**: the new version is kept as the one that runs.
+4. **trying**: pages start the new one and draw its views once, out of
+   sight. When one can't, the server puts the old one back from memory, and
+   then the pages do.
+5. **steady**: the new version is kept as the one that runs. Its **trial**
+   starts: for 10 s after a page has started it, a view that can't draw
+   still sends both sides back.
 
 - **One version.** A page's calls say which copy its code is in, and the
   bridge refuses any other than the one the server runs, and the plugin's
   updates to it. So a page that was frozen through a switch can't use the
   new server with old code. What it already shows stays until it catches up.
-- **No page open.** The version before is kept until a page has started the
-  new one. If the first page to open can't, both go back.
+- **No page open.** The trial starts once a page has started the new
+  version. If the first page to open can't, or its views can't draw, both
+  go back.
 - **A call still running** when its plugin changes saves nothing
   (`action.changed`, [action](../action/README.md)). What it did outside the
   map stays done.
 - **A version that failed** stays on the map, so that it can be fixed from
   there. The last one that worked keeps running, and the failed one isn't
   tried again by itself. Undoing back to it doesn't run it either.
-- **What isn't checked:** that a view draws, or that the code does the right
-  thing. Only that each half imports and starts.
+- **A view that can't draw** ([renderer](../renderer/README.md)) says why in
+  its own place, and the rest of the page goes on. After the trial nothing
+  goes back by itself: Living code says it, and Undo is there.
+- **A save can be reported as running, then go back** in its trial. Ask
+  `living.wait` about that version again to hear why.
+- **Drawn out of sight, a view's effects run too,** for about 60 ms, beside
+  the one on the page. A view has to clean up after itself: one that sets a
+  global leaves it set to the copy that is gone. A view whose slot hands it
+  props isn't drawn this way, though one that fails on the page is caught.
+- **Your place is kept.** What the plugin's declared page keys held is there
+  for the new version, and for the old one if it goes back: not what the
+  failed one changed. What only a component holds, such as words typed into
+  a form and not saved, is lost in every switch. Keep what should stay in a
+  page key.
+- **What isn't checked:** that the code does the right thing, or an error in
+  a click, a timer or a request. Only that each half imports and starts, and
+  its views draw.
 - **An old version that doesn't unload cleanly** is off until a restart.
 
 ## On this computer
@@ -129,6 +148,21 @@ code, switches don't wait for it, and the view can still undo.
 Undoing a save brings the earlier code back on both sides. It doesn't undo
 what the code did: not its changes to the map (each is a change set of its
 own), nor anything outside it.
+
+**Data in a field the earlier code doesn't have stays, and isn't reported.**
+A save gave a plugin's type a new field, the field was set on an item, and
+the save was undone. The value stayed on the item, and the item still
+worked, but the field couldn't be changed, and `schema.untyped` and
+`schema.quarantined` didn't name it. Bringing the code back brings the
+field back. Set it to nothing first to leave nothing behind.
+
+## Tried with a real plugin
+
+The shop plugin from archipelago-apps ran as it is, with only a manifest
+added: five modules, its own types and link, page keys, panels and a planner
+both halves use. What it showed is fixed here: page keys lost their values
+in each switch, and the 12 actions it registers had the page read its
+lists dozens of times, which held up its answer to the server.
 
 ## Not yet
 

@@ -15,7 +15,7 @@ import { NAME, VERSION, versionOf, type Files } from "./code.ts";
 export interface Kept {
   /** The version that runs, and that a start runs. */
   running?: string;
-  /** The version before it, until a page has loaded the one that runs. */
+  /** The version before it, until the one that runs has been on a page for a while with no view failing. */
   before?: string;
   /** Set while a version is tried: still set at a start, that version stopped the server. */
   trying?: string;

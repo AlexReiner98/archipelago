@@ -122,9 +122,19 @@ const guidePlugin: Plugin = {
     // The chapters, read once a page and again when the server's plugins change.
     let entries: GuideEntry[] = [];
     const listeners = new Set<() => void>();
+    // Changes come in bursts (a plugin with many actions reloads): one read at a time, and one more for all that came during it.
+    let loading = false;
+    let stale = false;
     const load = async () => {
-      entries = await server.guide().catch(() => entries);
-      for (const on of [...listeners]) on();
+      stale = true;
+      if (loading) return;
+      loading = true;
+      while (stale) {
+        stale = false;
+        entries = await server.guide().catch(() => entries);
+        for (const on of [...listeners]) on();
+      }
+      loading = false;
     };
     void load();
     ctx.effect(() => server.watch(() => void load()) as () => void);

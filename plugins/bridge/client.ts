@@ -21,6 +21,7 @@
  */
 import type { Dispose } from "../../spec/common.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
+import { codeOf } from "./code.ts";
 
 export interface BridgeClientConfig {
   /** The bridge server, ending in `/`. Default http://127.0.0.1:5182/. */
@@ -43,16 +44,6 @@ interface Caps {
   sync: Record<string, string>;
   /** How many times each key was handed over to the bridge. */
   made?: Record<string, number>;
-}
-
-/** The path of the versioned copy a caller's module is in (under /ext/@…); undefined for any other. */
-function codeOf(from: Context): string | undefined {
-  for (let f: typeof from.fiber | null = from.fiber; f; f = f.parent) {
-    if (!f.source) continue;
-    const path = new URL(f.source, "http://x").pathname;
-    return path.startsWith("/ext/@") ? path : undefined;
-  }
-  return undefined;
 }
 
 interface Watch {
@@ -86,9 +77,28 @@ const client: Plugin<BridgeClientConfig> = {
     const local = new Map<string, Set<() => void>>();
 
     const subscribe = (id: number, w: Watch) => stream && post("watch", { stream, id, key: w.key, method: w.method, args: w.args, ...(w.code ? { code: w.code } : {}) });
-    const refresh = async (key: string) => {
-      copies.set(key, await call(key, caps.sync[key]!, []));
-      for (const on of [...(local.get(key) ?? [])]) on();
+    /** The refresh of each key that is under way, and those asked for again since it began. */
+    const refreshing = new Map<string, Promise<void>>();
+    const stale = new Set<string>();
+    /** Changes come in bursts (a plugin with many actions reloads): one refresh at a time, and one more for all that came during it. */
+    const refresh = (key: string): Promise<void> => {
+      const now = refreshing.get(key);
+      if (now) {
+        stale.add(key);
+        return now;
+      }
+      const run = (async () => {
+        do {
+          stale.delete(key);
+          copies.set(key, await call(key, caps.sync[key]!, []));
+          for (const on of [...(local.get(key) ?? [])]) on();
+        } while (stale.has(key));
+      })().finally(() => {
+        stale.delete(key);
+        refreshing.delete(key);
+      });
+      refreshing.set(key, run);
+      return run;
     };
 
     /** Changes to the keys, one at a time, once the first are provided. */

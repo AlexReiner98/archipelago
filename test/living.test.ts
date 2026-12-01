@@ -10,11 +10,13 @@ import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import type { ActionInvoke, Outcome } from "../spec/action.ts";
+import type { HereDeclare, HereRead, HereSet } from "../spec/here.ts";
 import type { LoaderEntries } from "../spec/loader.ts";
 import { NodeHost } from "../runtime/node.ts";
 import { Runtime, type Context, type Plugin } from "../runtime/core.ts";
 import { Loader } from "../runtime/loader.ts";
 import { SERVE } from "../plugins/bridge/server.ts";
+import here, { HOLD, type HereHold } from "../plugins/here/index.ts";
 import { manifestOf, problemsOf, versionOf, type Files } from "../plugins/living/code.ts";
 import { Copies } from "../plugins/living/copies.ts";
 import { merge3, mergeFiles } from "../plugins/living/merge.ts";
@@ -159,13 +161,13 @@ interface Bench {
   /** Writes facts as a sync does: not through living.save. */
   put(facts: any[]): Promise<Outcome<any>>;
   /** A page with a real loader. `broke`: what its import of a module throws; `frozen`: it never answers. */
-  page(id: string, opts?: { broke?: (url: string) => string | undefined; frozen?: boolean; loads?: boolean }): Promise<{ loader: Loader; follow: ReturnType<typeof follower>; close(): void }>;
+  page(id: string, opts?: { broke?: (url: string) => string | undefined; frozen?: boolean; loads?: boolean; draw?: (path: string) => string | undefined }): Promise<{ loader: Loader; follow: ReturnType<typeof follower>; close(): void }>;
   stop(): Promise<void>;
 }
 
 const root = new URL("../", import.meta.url).href;
 
-async function bench(t: TestContext, dir: string, wait = { check: 400, away: 400, start: 400 }): Promise<Bench> {
+async function bench(t: TestContext, dir: string, wait = { check: 400, away: 400, start: 400 }, trial = 150): Promise<Bench> {
   const g = globalThis as any;
   g.demo ??= {};
   let invoker!: ActionInvoke;
@@ -198,7 +200,7 @@ async function bench(t: TestContext, dir: string, wait = { check: 400, away: 400
       { id: "history", plugin: "plugins/history/index.ts", config: { db: join(dir, "history.sqlite") } },
       { id: "bridge", plugin: stand("bridge") },
       { id: "probe", plugin: stand("probe") },
-      { id: "living", plugin: "plugins/living/index.ts", config: { dir: join(dir, "living"), wait } },
+      { id: "living", plugin: "plugins/living/index.ts", config: { dir: join(dir, "living"), wait, trial } },
     ],
   });
   host.runtime.onError = () => {};
@@ -224,7 +226,7 @@ async function bench(t: TestContext, dir: string, wait = { check: 400, away: 400
       return served.get(PAGES) as LivingPages;
     },
     guard: (code) => [...guards].map((c) => c(code)).find((x) => x),
-    async page(id, { broke, frozen, loads = true } = {}) {
+    async page(id, { broke, frozen, loads = true, draw } = {}) {
       const rt = new Runtime();
       rt.onError = () => {};
       let entries!: LoaderEntries;
@@ -241,6 +243,8 @@ async function bench(t: TestContext, dir: string, wait = { check: 400, away: 400
         page: id,
         entries,
         served: b.pages,
+        draw: async (path) => draw?.(path),
+        hold: () => () => {},
         settled: async () => {},
         import: load,
         resolve: (path) => new URL(path.slice(SERVED.length), copies).href,
@@ -559,3 +563,98 @@ test("the page: ?living=off, and what a plugin's line says", () => {
   assert.equal(statusOf({ ...s, phase: "trying" }, undefined, undefined, true).text, "switching");
   assert.equal(statusOf(s, undefined, undefined, false).tone, "busy");
 });
+
+test("a view that can't draw out of sight sends both sides back before the switch is final", async (t) => {
+  const b = await bench(t, temp());
+  let bad = "";
+  const p = await b.page("p1", { draw: (path) => (bad && path.includes(bad) ? "Demo couldn't draw: no draw" : undefined) });
+  const one = await good(b, null, demo("one"));
+  bad = versionOf(demo("two"));
+  const out = await b.save(one.version, demo("two"));
+  assert.ok(out.ok);
+  const went = await b.wait(out.output.version);
+  assert.deepEqual([went.ok, went.running], [false, one.version]);
+  assert.match(went.error, /no draw/);
+  await until(() => p.follow.version("demo") === one.version && runsNow().page === "one", "the page is back");
+  assert.deepEqual(runsNow(), { server: "one", page: "one" });
+});
+
+test("a view that fails on the page: in the version's trial both sides go back; after it, it is only said", async (t) => {
+  const b = await bench(t, temp(), undefined, 300);
+  const p = await b.page("p1");
+  const one = await good(b, null, demo("one"));
+  const two = await good(b, one.version, demo("two"));
+  assert.equal(b.told.at(-1)![0]!.trial, true);
+  // About a version that isn't the one that runs, or from a page that isn't open: nothing.
+  await b.pages.failed("p1", "demo", one.version, "an old one");
+  await b.pages.failed("gone", "demo", two.version, "a stranger");
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(runsNow().server, "two");
+  await b.pages.failed("p1", "demo", two.version, "demo/view couldn't draw: late");
+  await until(() => runsNow().server === "one" && p.follow.version("demo") === one.version, "both go back");
+  const went = await b.wait(two.version);
+  assert.deepEqual([went.ok, went.running], [false, one.version]);
+  assert.match(went.error, /late/);
+  // It went back from a version that failed: that one is never what a failure goes back to.
+  assert.equal(b.told.at(-1)![0]!.trial, false);
+  await b.pages.failed("p1", "demo", one.version, "demo/view couldn't draw: old trouble");
+  await until(() => !!b.told.at(-1)![0]!.view, "it is said");
+  assert.equal(runsNow().server, "one");
+
+  const three = await good(b, two.version, demo("three"));
+  assert.equal(b.told.at(-1)![0]!.view, undefined, "a new version starts with nothing said");
+  await until(() => b.told.at(-1)![0]!.trial === false, "its trial ends");
+  await b.pages.failed("p1", "demo", three.version, "demo/view couldn't draw: much later");
+  await until(() => /much later/.test(b.told.at(-1)![0]!.view ?? ""), "it is said");
+  assert.deepEqual(runsNow(), { server: "three", page: "three" });
+});
+
+test("what a plugin's page keys held is kept through a switch, and a version that is put away leaves nothing in them", async () => {
+  const rt = new Runtime();
+  rt.root.plugin(here);
+  await rt.settle();
+  const read = rt.root.get<HereRead>("here.read");
+  const holder = rt.root.get<HereHold>(HOLD);
+  /** One version of a plugin that has a page key. */
+  const start = async (id = "shop") => {
+    let set!: (v: string) => void;
+    const fiber = rt.root.plugin({
+      id,
+      inject: ["here.declare", "here.set"],
+      apply(ctx: Context) {
+        ctx.get<HereDeclare>("here.declare").declare({ key: "shop.window", scope: "page" });
+        set = (v) => ctx.get<HereSet>("here.set").set("shop.window", v);
+      },
+    } as Plugin);
+    await rt.settle();
+    return { set, stop: async () => (await fiber.dispose(), await rt.settle()) };
+  };
+  const window = () => read.get("shop.window");
+
+  const one = await start();
+  one.set("14 days");
+  let release = holder.hold();
+  await one.stop();
+  assert.equal(window(), undefined, "nothing of it is there while it is away");
+  const bad = await start();
+  assert.equal(window(), "14 days");
+  bad.set("broken");
+  await bad.stop();
+  const back = await start();
+  assert.equal(window(), "14 days", "as it was before the one that was put away");
+  await release();
+  back.set("7 days");
+
+  // Let go: it goes with its plugin, as before.
+  await back.stop();
+  const after = await start();
+  assert.equal(window(), undefined);
+  after.set("1 day");
+  release = holder.hold();
+  await after.stop();
+  await release();
+  const late = await start();
+  assert.equal(window(), undefined, "not once it was let go");
+  await late.stop();
+});
+

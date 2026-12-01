@@ -40,6 +40,10 @@ export interface PluginState {
   error?: string;
   /** The map's version wasn't saved on this computer: a person can allow it. */
   elsewhere?: boolean;
+  /** Just switched: if a view of it can't draw, both sides go back to the version before. */
+  trial?: boolean;
+  /** A view that couldn't draw once it was kept. */
+  view?: string;
   /** The last switch: how long it took from the save, the pages that took part, and those that didn't answer in time. */
   last?: { ms: number; ok: boolean; pages: number; late: number };
   /** The last save still in place: what Undo takes back. */
@@ -52,4 +56,6 @@ export interface LivingPages {
   watch(page: string, loads: boolean, on: (states: PluginState[]) => void): Dispose;
   /** A page did its part of switch `n` in `phase`, or why it couldn't. */
   did(page: string, name: string, n: number, phase: Phase, error?: string | null): Promise<void> | void;
+  /** A view of this version, on the page, couldn't draw. */
+  failed(page: string, name: string, version: string, error: string): Promise<void> | void;
 }
