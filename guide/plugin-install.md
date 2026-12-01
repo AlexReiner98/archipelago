@@ -1,16 +1,24 @@
 # Changing one plugin on a running map
 
-**A proposal. Option B, pinned copies, was chosen on 30 Nov 2026. Step 1, the
-safe swap, is merged ([what is built](#step-1-as-built), main `416d20f`).
-Its spec change is in
-[issue 82](https://github.com/AlexReiner98/archipelago/issues/82) and the
-edition isn't accepted. Step 2 isn't built: its `action.changed` is
-[being discussed](#comment-for-step-2).
-Step 3 is merged too ([what is built](#step-3-as-built), main `72d0afd`).
-Steps 4 and 5 and any step on live aren't approved. The other decisions are
-open. Apart from steps 1 and 3 as built, "Developing a plugin", step 3 in
-the steps table, the comment for step 2 and experiments C1 to C7, this page
-describes core `c93a4cb`, before step 1.** It is based on core
+**A proposal, partly built. Option B, pinned copies, was chosen on 30 Nov
+2026. It has five [parts](#parts):**
+
+- **Safe swap:** a plugin that fails to import or start as it is changed is
+  put back. Merged ([what is built](#safe-swap-as-built), main `416d20f`).
+  Its spec change is in
+  [issue 82](https://github.com/AlexReiner98/archipelago/issues/82), and the
+  edition isn't accepted.
+- **Folder reload:** while you build a plugin, you can usually edit its code
+  and see the change without restarting the server or reloading the page.
+  Merged ([what is built](#folder-reload-as-built), main `72d0afd`).
+- **Calls and watches:** not built. Its `action.changed` is
+  [being discussed](#comment-on-calls-and-watches).
+- **Copies and checks**, and **Install:** not built or approved.
+
+Nothing on live is approved, and the other decisions are open. What is said
+here about the two merged parts, "Developing a plugin", the comment on calls
+and watches, and experiments C1 to C7 are newer. The rest of this page
+describes core `c93a4cb`, before any of it was built. It is based on core
 `c93a4cb` (`origin/main`, 30 Nov 2026) and on `archipelago-apps` at
 `b7329c3`. Once it is settled, what is true moves into the READMEs and this
 file goes.
@@ -85,8 +93,8 @@ switch plan, which is on hold, and it isn't scheduled here.
 
 ## Recommendation
 
-Build option B below, in five steps. Steps 1, 2 and 3 are useful without
-the rest.
+Build option B below, in five [parts](#parts). Safe swap, calls and
+watches, and folder reload are useful without the rest.
 
 | Piece | Where | Why there |
 |---|---|---|
@@ -216,7 +224,7 @@ new one, they share:
 - a **top folder** of the repository. The Plugins view already does this for
   the core's `plugins/`, but groups plugins from other folders only by id
   (`folderOf` in [docs/read.ts](../plugins/docs/read.ts), `byFolder` in
-  [docs/cards.ts](../plugins/docs/cards.ts)), so step 5 changes that too, or
+  [docs/cards.ts](../plugins/docs/cards.ts)), so Install changes that too, or
 - **a file that runs**, through relative imports. Type-only imports don't
   count.
 
@@ -321,7 +329,7 @@ straight from disk. This is for development, and the view calls it
 
 At `c93a4cb`, the server watches only the core's `plugins/`, and the page
 server doesn't watch mounted folders. A page can then load a new helper file
-while the server still runs the old one. Step 3 changes this:
+while the server still runs the old one. Folder reload changes this:
 
 - While hot reload is on, the server and the page server each watch every
   loaded folder. They reload separately, so they can differ for a moment,
@@ -335,7 +343,7 @@ while the server still runs the old one. Step 3 changes this:
   newer files.
 
 Use copies for anything that must always match. The view still calls these
-**Plugin folders**: step 5 renames them, when there are copies to tell them
+**Plugin folders**: Install renames them, when there are copies to tell them
 apart from.
 
 If a folder and an install use the same entry id:
@@ -423,9 +431,9 @@ A page reads `/caps` once, as it loads
 ([client.ts](../plugins/bridge/client.ts)). It gets no keys added later
 until it reloads. When a plugin that serves a key changes, calls reach the
 new version, but the old watch stays silent: it got v1's updates, then none
-from v2 (E8). Step 2 makes the bridge send its keys when they change. The
-client adds and removes them, makes watches again when a served key
-changes, and refreshes its copies. `shop` serves no key and doesn't need
+from v2 (E8). Calls and watches makes the bridge send its keys when they
+change. The client adds and removes them, makes watches again when a served
+key changes, and refreshes its copies. `shop` serves no key and doesn't need
 this, but `stream` does.
 
 ## Checking before the switch
@@ -577,7 +585,7 @@ action still saved its change. Two changes fix the saving:
 
 The check runs just before the action plugin gives the change to the graph.
 A change already in the graph's queue is still saved if its plugin changes
-while it waits (C7). The [comment](#comment-for-step-2) asks about this,
+while it waits (C7). The [comment](#comment-on-calls-and-watches) asks about this,
 and about paid work that a refusal would lose.
 
 This covers changes made by actions. An old plugin can still use a
@@ -809,8 +817,9 @@ Sizes are estimates.
 without a restart. But an update at the same address runs Node's cached
 module, unless HMR gives each changed file a new version. It can't go back
 to files that a pull has replaced, and it can't promise that the page
-matches the server. Steps 1 to 3 include its useful parts: added plugins
-stay, a failed change keeps the old one, and development folders reload.
+matches the server. Safe swap and folder reload include what is useful in
+it: added plugins stay, a failed change keeps the old one, and development
+folders reload.
 
 **C breaks two requirements:** the server process changes, and unrelated
 plugins reload. A map also has only one server: a second is refused
@@ -822,25 +831,24 @@ publishing or tokens for private ones, can run scripts as they install, and
 still need the same switch, page order and checks. They could be a source
 for copies later, and aren't needed now.
 
-## Steps
+## Parts
 
-Each step ships with its tests, docs and UI.
+Each part ships with its tests, docs and UI.
 
-| Step | What | What it fixes alone | How it shows |
+| Part | What | What it fixes alone | How it shows |
 |---|---|---|---|
-| **1. A safe swap** | `loader.entries`. `switch` and `page` use its template. The kernel records failed unloads. Spec issue first | Turning a plugin on or off no longer removes added ones. A changed plugin that fails to import or start is put back | The Plugins view shows "kept the old version", with why, and "stuck" plugins |
-| **2. Calls and watches** | `action.changed`. The bridge sends its key changes and makes watches again | Old calls can't save changes after a reload, including a switch or HMR. Pages hear from a reloaded plugin again | The Plugins view shows served keys going and coming back, and the refusal |
-| **3. Development folders reload** | Watch them on both sides | New page code no longer stays beside old server code while developing | The Plugins view: which folders each side watches, its last reload, and any problem. The server log has the server's reloads, what was sent to pages, and files that couldn't be served. Other failures on a page show only in that page |
-| **4. Copies and checks** | sources.json, Git objects to copies, groups, the second process and `install.look`. No switching | See whether a commit would load here, and what would move, before touching a checkout | The "Look" panel: commit, group, effects and problems |
-| **5. Install** | The actions, items, running.json, start, page order, the check on old pages, undo, cleaning up and commands | Adding, updating, going back and removing without a restart | "Installed" with live progress. Every [acceptance step](#acceptance-test) passes |
+| **Safe swap** (merged) | `loader.entries`. `switch` and `page` use its template. The kernel records failed unloads. Spec issue first | Turning a plugin on or off no longer removes added ones. A changed plugin that fails to import or start is put back | The Plugins view shows "kept the old version", with why, and "stuck" plugins |
+| **Calls and watches** | `action.changed`. The bridge sends its key changes and makes watches again | Old calls can't save changes after a reload, including a switch or HMR. Pages hear from a reloaded plugin again | The Plugins view shows served keys going and coming back, and the refusal |
+| **Folder reload** (merged) | Watch them on both sides | New page code no longer stays beside old server code while developing | The Plugins view: which folders each side watches, its last reload, and any problem. The server log has the server's reloads, what was sent to pages, and files that couldn't be served. Other failures on a page show only in that page |
+| **Copies and checks** | sources.json, Git objects to copies, groups, the second process and `install.look`. No switching | See whether a commit would load here, and what would move, before touching a checkout | The "Look" panel: commit, group, effects and problems |
+| **Install** | The actions, items, running.json, start, page order, the check on old pages, undo, cleaning up and commands | Adding, updating, going back and removing without a restart | "Installed" with live progress. Every [acceptance step](#acceptance-test) passes |
 
-Step 5 can't ship without its check on old pages or running.json. Steps
-1 and 2 are needed first. Step 3 can ship at any time, and step 4 any time
-before 5. After these, moving a map's folders into copies is separate
-([below](#an-existing-map)). Entries that write files stay refused until the
-ledger work is agreed.
+Install can't ship without its check on old pages or running.json. It needs
+safe swap, calls and watches, and copies and checks first. After these,
+moving a map's folders into copies is separate ([below](#an-existing-map)).
+Entries that write files stay refused until the ledger work is agreed.
 
-### Step 1 as built
+### Safe swap as built
 
 [spec/loader.md](../spec/loader.md) says what it does. The types are as in
 the issue. Building it showed four things the issue's rules don't say:
@@ -880,7 +888,7 @@ today.
 - Not checked: a real plugin with effects outside the map, or anything on
   live.
 
-### Step 3 as built
+### Folder reload as built
 
 Merged on 30 Nov 2026 in
 [pull request 84](https://github.com/AlexReiner98/archipelago/pull/84)
@@ -894,8 +902,8 @@ kernel.
   with the next one that reaches it. A file added after the import that
   needs it, a folder loaded through a link, and a page file that was broken
   when first loaded now reload too.
-- **A test clash, found in review:** its whole-server test reserved ports in
-  the real home folder. It failed 7 of 7 times beside other tests, and its
+- **A test clash, now fixed:** its whole-server test reserved ports in the
+  real home folder. It failed 7 of 7 times beside other tests, and its
   6 saved outputs all said its ports were taken. It also briefly wrote to
   that folder. The fixed test uses a temporary home folder, its own range of
   ports, and other ports when its first are taken.
@@ -903,10 +911,10 @@ kernel.
   24.13.1: the runs that failed passed 4 of 4 times (175 tests each), and
   all 686 tests passed at the normal 20 s limit. The names and times in the
   real ports folder were the same before and after.
-- **In a browser,** its own session edited a shared helper in a throwaway
-  plugin, made an edit only the page uses, caused and fixed a syntax error,
-  moved a folder away and used `--no-watch`. These weren't repeated in
-  review.
+- **In a browser,** before the final commits, with a throwaway plugin: an
+  edit to a shared helper, an edit only the page uses, a syntax error and its
+  fix, a folder moved away, and `--no-watch`. These weren't repeated on
+  `64e59c4`.
 - **In CI,** all four checks passed on `64e59c4`: Linux and Windows, each on
   Node 22.18.0 and the latest version. CI passed on main `72d0afd` too.
 - **Not tested:** an error from the system's file watching, more than one
@@ -983,8 +991,8 @@ Forced stops should run on Windows and Linux.
 
 A plan only. None of it is scheduled, and no step on live is approved. Live
 can't use any of this until it runs a core that has it. That needs the
-careful switch in the live plan (map item i_mx282xlci2tfa, on hold), which
-stays separate. Nothing here changes it.
+careful switch in a separate plan for live, which is on hold. Nothing here
+changes it.
 
 1. Rehearse on a made-up map whose plugins.json lists made-up folders.
    Don't use a copy of live.
@@ -1136,11 +1144,12 @@ with this text. If the two differ later, go by the issue.
 > 2. Should a failed unload leave a plugin off until a restart
 >    (recommended), or start the other version anyway?
 
-## Comment for step 2
+## Comment on calls and watches
 
 Posted on 30 Nov 2026 as [a comment on issue 82](https://github.com/AlexReiner98/archipelago/issues/82#issuecomment-7282881562),
-with this text. If the two differ later, go by the comment. Its questions
-are open, and it doesn't approve building step 2.
+with this text. If the two differ later, go by the comment. It says "step 2"
+for calls and watches, which was its number in an earlier version of this
+page. Its questions are open, and it doesn't approve building that part.
 
 > **For discussion: `action.changed`, for a call whose plugin changes while
 > it runs**
@@ -1252,15 +1261,15 @@ goes in [action.md](../spec/action.md) and is discussed in the same issue.
 
 | | Decision | Pick |
 |---|---|---|
-| 1 | Which option? | **Chosen on 30 Nov 2026: B.** Steps 1 and 3 are merged. Steps 2, 4 and 5 are still a proposal |
-| 2 | `loader.entries` and the small kernel change? | **Chosen on 30 Nov 2026: yes, to build and test on a branch.** It is merged with step 1, but the edition isn't accepted. Being discussed in [issue 82](https://github.com/AlexReiner98/archipelago/issues/82) |
+| 1 | Which option? | **Chosen on 30 Nov 2026: B.** Safe swap and folder reload are merged. The other parts are still a proposal |
+| 2 | `loader.entries` and the small kernel change? | **Chosen on 30 Nov 2026: yes, to build and test on a branch.** It is merged as part of safe swap, but the edition isn't accepted. Being discussed in [issue 82](https://github.com/AlexReiner98/archipelago/issues/82) |
 | 3 | Who can choose where plugins come from? | **A list on this computer, empty at first, changed only by a command.** Any commit from a listed source then installs with no review. Without the list, anything that can act on the map can install code from anywhere |
 | 4 | What if a plugin won't unload? | **Chosen on 30 Nov 2026: keep it off until a restart**, whatever effects it declares. That is safer than running two versions at once |
 | 5 | What if an update doesn't fit existing data? | **Put it back, unless the call says `misfits: true`.** Going back, undoing and removing always go ahead and report it |
 | 6 | Should a view that fails in one browser roll the server back? | **No.** Show the failure and a **Back** button |
 | 7 | Plugins that write files? | **Leave them out at first** (`install.writes`), so `written`, `placed` and `lean-write` can't be installed. Add them once ledger formats are agreed |
 | 8 | How many old copies? | **Three for each plugin**, deleted only at start |
-| 9 | Browser tests? | **Add a browser runner with step 5**, or check those steps by hand. It would be a new development dependency, so it needs its own decision |
+| 9 | Browser tests? | **Add a browser runner with Install**, or check those acceptance steps by hand. It would be a new development dependency, so it needs its own decision |
 | 10 | Live? | **Nothing now.** Return to it once the plan that is on hold is done and all of this works on a scratch map |
 
 ## Open questions
@@ -1305,14 +1314,15 @@ In the core at `c93a4cb`:
 
 Elsewhere: in `archipelago-apps` at `b7329c3`, the manifest, part of
 `shop`, and the imports, through Git objects; in `archipelago-loop` at
-`397ffbd`, the manifest and imports, the same way; issue 71; and map items
-i_mx3ca7i3dvagw and i_mx282xlci2tfa. Unmerged work wasn't read.
+`397ffbd`, the manifest and imports, the same way; issue 71; and
+notes on an earlier experiment and the plan for live. Unmerged work wasn't
+read.
 
 ### Run
 
 On Windows, with Node 24.13.1, on 30 Nov 2026. Everything used throwaway
 files, with **no live map, copy of live, real connected folder or
-other session's server**. E1 to E7 and E9 ran in memory with the real
+server already in use**. E1 to E7 and E9 ran in memory with the real
 `NodeHost`, on 14 of the core's plugins and test plugins. E8 and E10
 used a real server process with the core's tree, with writers off and an
 empty scratch data folder. It was stopped by its pid, and its ports were
@@ -1341,9 +1351,9 @@ E1 to E7 and E9 ran three times. The last run had the sample input fixed
 and finished all of them, and `history.verify` found 0 differences at the
 end. The second run's output was only read up to E6.
 
-An earlier session's experiment (map item i_mx3ca7i3dvagw) added and
-removed the same version of `shop` on cores `3839342` and `c93a4cb`. It
-also ran the shop's tests on `3839342`. Those weren't run again here.
+An earlier experiment added and removed the same version of `shop` on cores
+`3839342` and `c93a4cb`. It also ran the shop's tests on `3839342`. Those
+weren't run again here.
 
 On 30 Nov 2026, these ran on `416d20f` in memory, with the real loader,
 graph, action, types and record plugins. The plugins that changed were
@@ -1361,8 +1371,8 @@ small test plugins:
 
 ### Assumed, or not tested
 
-This is what the design's experiments left out. Steps 1 and 3 were built
-after most of them, and say above what was checked.
+This is what the design's experiments left out. Safe swap and folder reload
+were built after most of them, and say above what was checked.
 
 - When the design was written, nothing in it was built. The install plugin,
   copies, running.json, page order and check on old pages still aren't. The
