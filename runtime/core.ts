@@ -55,7 +55,7 @@ export type Meta = Record<string, unknown>;
 
 export type State = "inactive" | "loading" | "active" | "unloading" | "failed";
 
-/** The last swap of an entry that failed (loader.ts): what a person reads about it. */
+/** The last swap of an entry that failed, or hot reload whose new version didn't start (loader.ts): what a person reads about it. */
 export interface SwapNote {
   /** Off until the host restarts: something didn't unload. Otherwise what ran before was kept. */
   stuck: boolean;

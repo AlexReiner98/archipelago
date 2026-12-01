@@ -75,7 +75,8 @@ are any.
   card is read from the config tree (`loader.tree`'s status and tree),
   named for its folder.
 - **A change that failed** (the loader's swap,
-  [spec/loader.md](../../spec/loader.md)): the card says "Kept what ran
+  [spec/loader.md](../../spec/loader.md), or a hot reload whose new version
+  doesn't start): the card says "Kept what ran
   before", when and why, until a change works. A plugin that didn't unload
   cleanly says "Off until a restart" instead of "Failed", and is in Needs
   attention. Both are read from the runtime (`runtime.swaps`), shown on the

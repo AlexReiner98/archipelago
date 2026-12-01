@@ -1,4 +1,4 @@
-import { locate, type Loader } from "./loader.ts";
+import { DidNotStart, locate, type Loader } from "./loader.ts";
 
 /**
  * The module graph HMR walks (Cordis §5.2.2). Isomorphic: the Node host
@@ -98,9 +98,9 @@ export interface HotState {
 
 /**
  * A host's hot reloads, one at a time, and what they did. A change that
- * failed to import is kept. The next change that reaches any of its modules
- * reloads them all, so a fix in one file doesn't leave another entry on the
- * old version.
+ * didn't import, or didn't start, is kept. The next change that reaches any
+ * of its modules reloads them all, so a fix in one file doesn't leave
+ * another entry on the old version.
  */
 export class Reloads {
   private loader: Loader;
@@ -137,7 +137,7 @@ export class Reloads {
       return { reloaded };
     } catch (error) {
       const names = changed.map((u) => decodeURIComponent(u.split("/").pop()!)).join(", ");
-      const why = `${names} changed, but it didn't import (${await this.explain(error, urls)})`;
+      const why = `${names} changed, but it didn't ${error instanceof DidNotStart ? `start (${textOf(error)})` : `import (${await this.explain(error, urls)})`}`;
       this.failed = [...this.failed.filter((f) => !owed.includes(f)), { urls, why }];
       return { reloaded: [], error };
     }

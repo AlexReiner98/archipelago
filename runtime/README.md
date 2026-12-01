@@ -141,8 +141,16 @@ reloads the server's plugin. The page itself isn't reloaded.
 - **A version that doesn't import** leaves the old one running on that
   side. The failed change is kept: the next change that reaches any of its
   modules reloads all of its entries, so a fix in one file doesn't leave
-  another entry on the old version. **A version that imports but doesn't
-  start** isn't put back.
+  another entry on the old version.
+- **A version that imports but doesn't start** is tried again once the
+  others have, as it may have started before one it needs. If it still
+  doesn't, and it ran before, all that reloaded with it goes back to what ran
+  before, and the change is kept as above. What it did outside its undo
+  stays. If something of either version didn't undo, that entry stays off
+  until a restart, so two never run at once. One that waits for something
+  nothing provides goes on waiting, and one that wasn't changed but fails
+  stays failed: neither is put back. If it needed another file that wasn't
+  saved yet, save it again after that one.
 - **Still needs a restart:** adding or removing a folder, changing its
   `archipelago.json`, and a change to this repository's `runtime/` or, on
   the server, anything else outside `plugins/` and the folders. After a
