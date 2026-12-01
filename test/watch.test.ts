@@ -166,13 +166,13 @@ test("a file that is only read isn't a change, the first time or later", async (
   }
 });
 
-test("a write of the same size, another file in its place, one removed and one put back are each a change", async () => {
+test("a write of the same size, a file removed, one put back and another in its place are each a change", async () => {
   const dir = make("write");
   const aside = make("aside");
   const at = ago(3);
   writeFileSync(join(dir, "a.ts"), "one");
-  writeFileSync(join(aside, "a.ts"), "two");
-  for (const d of [dir, aside]) utimesSync(join(d, "a.ts"), at, at);
+  writeFileSync(join(aside, "b.ts"), "two");
+  utimesSync(join(dir, "a.ts"), at, at);
   await quiet();
   const w = watched([dir]);
   const next = async (how: string, go: () => void) => {
@@ -183,11 +183,13 @@ test("a write of the same size, another file in its place, one removed and one p
     assert.deepEqual([...new Set(w.batches.flat())], ["0:a.ts"], how);
   };
   try {
-    // As old and as long as the one it replaces.
-    await next("replaced", () => renameSync(join(aside, "a.ts"), join(dir, "a.ts")));
     await next("written", () => writeFileSync(join(dir, "a.ts"), "six"));
     await next("removed", () => renameSync(join(dir, "a.ts"), join(aside, "a.ts")));
     await next("put back", () => renameSync(join(aside, "a.ts"), join(dir, "a.ts")));
+    // As old and as long as the one it replaces. Last: on Linux, Node 22 goes on
+    // watching the file that was replaced, and says nothing of the new one.
+    for (const file of [join(dir, "a.ts"), join(aside, "b.ts")]) utimesSync(file, at, at);
+    await next("replaced", () => renameSync(join(aside, "b.ts"), join(dir, "a.ts")));
   } finally {
     w.close();
   }
