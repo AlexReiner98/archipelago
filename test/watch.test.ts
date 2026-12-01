@@ -1,6 +1,6 @@
 /** Watching directories for hot reload (runtime/watch.ts). */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -18,6 +18,10 @@ const put = (dir: string, file: string) => {
   mkdirSync(join(dir, file, ".."), { recursive: true });
   writeFileSync(join(dir, file), String(Math.random()));
 };
+
+/** Hours ago, to the second: a time that is the same once it is set again. */
+const ago = (hours: number) => new Date(Math.floor(Date.now() / 1000) * 1000 - hours * 3600_000);
+const quiet = () => new Promise((ok) => setTimeout(ok, 400));
 
 /** Watches, keeping each batch of changes and each failure. Every `.ts` file is asked for. */
 function watched(dirs: string[]) {
@@ -129,6 +133,95 @@ for (const [how, go] of [
     }
   });
 }
+
+test("a file that is only read isn't a change, the first time or later", async () => {
+  const dir = make("read");
+  const inner = make("read", "apps", "shop");
+  const at = ago(3);
+  for (const [d, f] of [[dir, "a.ts"], [dir, "lib/b.ts"], [inner, "c.ts"]] as const) {
+    put(d, f);
+    utimesSync(join(d, f), at, at);
+  }
+  await quiet();
+  const w = watched([dir, inner]);
+  try {
+    await quiet();
+    w.batches.length = 0;
+    // Windows says so when a read moves the access time, which it does for one this old.
+    readFileSync(join(dir, "a.ts"));
+    readFileSync(join(inner, "c.ts"));
+    // The access time alone, as a read moves it: said on Linux too.
+    utimesSync(join(dir, "lib/b.ts"), ago(1), at);
+    await quiet();
+    utimesSync(join(dir, "lib/b.ts"), ago(0), at);
+    await quiet();
+    assert.deepEqual(w.batches, []);
+    put(dir, "lib/b.ts");
+    await w.seen("0:lib/b.ts");
+    put(inner, "c.ts");
+    await w.seen("1:c.ts");
+    assert.deepEqual([...new Set(w.batches.flat())].sort(), ["0:apps/shop/c.ts", "0:lib/b.ts", "1:c.ts"]);
+  } finally {
+    w.close();
+  }
+});
+
+test("a write of the same size, a file removed, one put back and another in its place are each a change", async () => {
+  const dir = make("write");
+  const aside = make("aside");
+  const at = ago(3);
+  writeFileSync(join(dir, "a.ts"), "one");
+  writeFileSync(join(aside, "b.ts"), "two");
+  utimesSync(join(dir, "a.ts"), at, at);
+  await quiet();
+  const w = watched([dir]);
+  const next = async (how: string, go: () => void) => {
+    await quiet();
+    w.batches.length = 0;
+    go();
+    await quiet();
+    assert.deepEqual([...new Set(w.batches.flat())], ["0:a.ts"], how);
+  };
+  try {
+    await next("written", () => writeFileSync(join(dir, "a.ts"), "six"));
+    await next("removed", () => renameSync(join(dir, "a.ts"), join(aside, "a.ts")));
+    await next("put back", () => renameSync(join(aside, "a.ts"), join(dir, "a.ts")));
+    // As old and as long as the one it replaces. Last: on Linux, Node 22 goes on
+    // watching the file that was replaced, and says nothing of the new one.
+    for (const file of [join(dir, "a.ts"), join(aside, "b.ts")]) utimesSync(file, at, at);
+    await next("replaced", () => renameSync(join(aside, "b.ts"), join(dir, "a.ts")));
+  } finally {
+    w.close();
+  }
+});
+
+test("a file made or written before it is asked for isn't a change when it is read afterwards", async () => {
+  const dir = make("later");
+  const at = ago(3);
+  writeFileSync(join(dir, "old.ts"), "one");
+  utimesSync(join(dir, "old.ts"), at, at);
+  await quiet();
+  let asked = false;
+  const seen: string[] = [];
+  const w = watchDirs([dir], { key: (_at, path) => (asked ? path : undefined), changed: (keys) => seen.push(...keys) });
+  try {
+    await quiet();
+    for (const f of ["old.ts", "new.ts"]) {
+      writeFileSync(join(dir, f), "another");
+      utimesSync(join(dir, f), at, at);
+    }
+    await quiet();
+    asked = true;
+    for (const f of ["old.ts", "new.ts"]) utimesSync(join(dir, f), ago(1), at);
+    await quiet();
+    assert.deepEqual(seen, []);
+    writeFileSync(join(dir, "new.ts"), "more");
+    await quiet();
+    assert.deepEqual([...new Set(seen)], ["new.ts"]);
+  } finally {
+    w.close();
+  }
+});
 
 test("closing lets every watcher go", async () => {
   await none();

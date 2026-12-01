@@ -148,6 +148,10 @@ reloads the server's plugin. The page itself isn't reloaded.
   the server, anything else outside `plugins/` and the folders. After a
   restart, reload the open pages: the page server only knows the modules
   it has served since it started.
+- **Only read:** a file that was read but not written reloads nothing. Windows
+  reports a read too, so a report counts only when the file's write time, size
+  or number changed. In a folder whose name starts with a dot, a file's first
+  report always counts.
 - **Not watched:** anything under `node_modules` or `.git`. A file no
   loaded module imports, such as one in `.archipelago`, reloads nothing.
 - **A folder inside another watched directory** has no watcher of its own,
