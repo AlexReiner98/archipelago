@@ -536,3 +536,145 @@ test("swap: an entry in a group and a moved one stay where they are in the tree 
   assert.ok((await entries.swap({ remove: ["p"] })).ok);
   assert.deepEqual(loader.fiber("other")!.position(), [1]);
 });
+
+// ---------- hot reload: what ran before comes back, and one that started too early is tried again ----------
+
+/** Loads `old`, then puts `next` in the place of each module it names, ready to reload. */
+async function reloading(old: Record<string, Plugin>, next: Record<string, Plugin> = {}) {
+  world = [];
+  const modules: Record<string, Plugin> = { ...old };
+  const s = setup(modules);
+  s.rt.teardownLimit = 30;
+  await s.loader.apply(Object.keys(old).map((id) => ({ id, plugin: id })));
+  assert.deepEqual(s.errors, []);
+  world = [];
+  Object.assign(modules, next);
+  return { ...s, modules, reload: (...ids: string[]) => s.loader.reload(ids.map((id) => BASE + id)) };
+}
+const broken = () => {
+  throw new Error("no good");
+};
+
+test("hot reload: when a new version doesn't start, what ran before comes back, with all that changed with it", async () => {
+  const { loader, rt, modules, reload } = await reloading(
+    { p: part("p", "1", { key: "demo.p" }), user: part("user", "1", { inject: ["demo.p"] }), beside: part("beside", "1"), other: part("other", "1") },
+    { p: part("p", "2", { key: "demo.p", apply: broken }), beside: part("beside", "2") },
+  );
+  const other = loader.fiber("other")?.committed;
+  await assert.rejects(reload("p", "beside"), /p didn't start: no good/);
+  assert.deepEqual(states(loader), { p: "active", user: "active", beside: "active", other: "active" });
+  assert.equal(rt.root.get("demo.p"), "1");
+  assert.deepEqual(world.filter((w) => w.includes("beside")), ["-beside 1", "+beside 2", "-beside 2", "+beside 1"]);
+  assert.equal(world.filter((w) => w === "+p 1").length, 1, "the old one starts once");
+  assert.equal(loader.fiber("other")?.committed, other, "the unrelated plugin isn't reloaded");
+  assert.match(rt.swaps.get("p")!.message, /p didn't start: no good/);
+  assert.equal(rt.swaps.get("p")!.stuck, false);
+
+  // The next version starts, and nothing is said of the last one.
+  modules.p = part("p", "3", { key: "demo.p" });
+  assert.deepEqual(await reload("p", "beside"), ["p", "beside"]);
+  assert.equal(rt.root.get("demo.p"), "3");
+  assert.equal(rt.swaps.size, 0);
+});
+
+/** A list of names, and plugins that each add one, and fail unless the name they need is there. */
+const list = new Set<string>();
+const names: Plugin = { id: "names", apply: (ctx) => void ctx.provide("demo.names", () => list) };
+const adds = (id: string, needs?: string): Plugin => ({
+  id,
+  inject: ["demo.names"],
+  apply(ctx) {
+    if (needs && !list.has(needs)) throw new Error(`no ${needs}`);
+    ctx.effect(() => {
+      list.add(id);
+      return () => list.delete(id);
+    });
+  },
+});
+const allFour = { names: "active", kind: "active", page: "active", tab: "active" };
+
+test("hot reload: one that started before what it needs is tried again, and so is one that needed it", async () => {
+  // As types, record and page: `kind` is rebuilt, so it starts after those that weren't.
+  const { loader, reload } = await reloading({ names, kind: adds("kind"), page: adds("page", "kind"), tab: adds("tab", "page") });
+  for (const ids of [["names", "kind"], ["names", "kind", "page"], ["names", "kind", "tab"], ["kind", "names"]]) {
+    await reload(...ids);
+    assert.deepEqual(states(loader), allFour, ids.join());
+    assert.deepEqual([...list].sort(), ["kind", "page", "tab"]);
+  }
+});
+
+test("hot reload: one that started too early is tried again as what ran before comes back, too", async () => {
+  const { loader, modules, reload } = await reloading(
+    { names, kind: adds("kind"), page: adds("page", "kind"), tab: adds("tab", "page"), extra: part("extra", "1") },
+    { extra: part("extra", "2", { apply: broken }) },
+  );
+  await assert.rejects(reload("names", "kind", "extra"), /extra didn't start: no good$/);
+  assert.deepEqual(states(loader), { ...allFour, extra: "active" });
+  modules.extra = part("extra", "3");
+  await reload("names", "kind", "extra");
+  assert.deepEqual(states(loader), { ...allFour, extra: "active" });
+});
+
+test("hot reload: the tries end, and a reload that doesn't reach one that failed doesn't try it", async () => {
+  let tries = 0;
+  let fails = false;
+  const odd: Plugin = {
+    id: "odd",
+    inject: ["demo.names"],
+    apply() {
+      tries++;
+      if (fails) broken();
+    },
+  };
+  const { loader, reload, errors } = await reloading({ names, kind: adds("kind"), page: adds("page", "kind"), odd });
+  // It wasn't changed itself, so there is nothing of it to put back: it stays failed.
+  fails = true;
+  tries = 0;
+  await reload("names", "kind");
+  assert.deepEqual(states(loader), { names: "active", kind: "active", page: "active", odd: "failed" });
+  assert.ok(tries > 1 && tries <= 4, `tried ${tries} times`);
+  const said = errors.length;
+  tries = 0;
+  await reload("page");
+  assert.equal(tries, 0);
+  assert.equal(errors.length, said);
+});
+
+test("hot reload: an old version that didn't undo cleanly never starts beside what is left of it", async () => {
+  for (const undo of [() => new Promise(() => {}), broken]) {
+    const { loader, rt, reload } = await reloading(
+      { p: part("p", "1", { undo }), beside: part("beside", "1") },
+      { p: part("p", "2", { apply: broken }), beside: part("beside", "2") },
+    );
+    await assert.rejects(reload("p", "beside"), /p didn't start: no good; off until a restart: p didn't unload cleanly/);
+    assert.deepEqual(states(loader), { p: "failed", beside: "active" });
+    assert.ok(!world.includes("+p 1"));
+    assert.equal(rt.swaps.get("p")!.stuck, true);
+    assert.equal(world.filter((w) => w === "+beside 1").length, 1, "the rest comes back");
+    assert.deepEqual(await reload("p"), [], "a fix doesn't start it");
+    assert.equal(states(loader).p, "failed");
+  }
+});
+
+test("hot reload: a new version that fails and doesn't clean up isn't tried again, and keeps the old one off", async () => {
+  const { loader, rt, reload } = await reloading({ p: part("p", "1") }, { p: part("p", "2", { apply: broken, undo: broken }) });
+  await assert.rejects(reload("p"), /p didn't start: no good; off until a restart: p didn't unload cleanly/);
+  assert.deepEqual(states(loader), { p: "failed" });
+  assert.deepEqual(world, ["-p 1", "+p 2", "-p 2"]);
+  assert.equal(rt.swaps.get("p")!.stuck, true);
+});
+
+test("hot reload: one that was failing already keeps its new version, and one turned off stays off", async () => {
+  const { loader, modules, reload } = await reloading({ p: part("p", "1"), off: part("off", "1") });
+  modules.p = part("p", "1", { apply: broken });
+  await loader.edit((t) => t.filter((e) => e.id !== "p"));
+  await loader.edit((t) => [{ id: "p", plugin: "p" }, ...t.map((e) => ({ ...e, disabled: true }))]);
+  assert.deepEqual(states(loader), { p: "failed", off: "off" });
+  modules.p = part("p", "2", { apply: () => { throw new Error("still not"); } });
+  assert.deepEqual(await reload("p", "off"), ["p", "off"], "in the tree's order");
+  assert.deepEqual(states(loader), { p: "failed", off: "off" });
+  assert.equal(loader.status()[0]!.error, "still not");
+  modules.p = part("p", "3");
+  await reload("p");
+  assert.deepEqual(states(loader), { p: "active", off: "off" });
+});

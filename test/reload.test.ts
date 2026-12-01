@@ -142,13 +142,46 @@ test("a file that isn't there yet: adding it reloads what imports it", async () 
   }
 });
 
-test("an entry that doesn't start after a reload is said, until it does", async () => {
+test("an entry that doesn't start after a reload goes back to its old version, and that is said until it starts", async () => {
   const f = shop("start");
   const { host } = await hostOn(f.tree);
   const state = () => host.reloads.state(holds({ dir: f.at }));
+  const plans = () => ["shop", "stock"].map((id) => host.runtime.root.get(`start.${id}`));
+  const bad = 'import { plan } from "./plan.ts";\nexport default { id: "shop", apply() { throw new Error(`no ${plan} stock`); } };\n';
   try {
-    f.put("other.ts", 'export default { id: "other", apply() { throw new Error("no stock"); } };\n');
-    await host.hot([join(f.at, "other.ts")]);
+    f.put("shop.ts", bad);
+    const r = await host.hot([join(f.at, "shop.ts")]);
+    assert.ok(r.error);
+    assert.deepEqual(r.reloaded, []);
+    assert.deepEqual(host.loader.status().map((s) => s.state), ["active", "active", "active"]);
+    assert.deepEqual(plans(), ["one", "one"]);
+    assert.deepEqual(state().problems, ["kept the old version: shop.ts changed, but it didn't start (shop didn't start: no one stock)"]);
+
+    // Putting the file back reloads it, and nothing is wrong.
+    f.put("shop.ts", f.entry("shop"));
+    assert.deepEqual((await host.hot([join(f.at, "shop.ts")])).reloaded, ["shop"]);
+    assert.deepEqual(state().problems, []);
+
+    // What changed with it goes back too, and reloads once it is fixed.
+    f.put("shop.ts", bad);
+    f.put("plan.ts", 'export const plan: string = "two";\n');
+    await host.hot([join(f.at, "shop.ts"), join(f.at, "plan.ts")]);
+    assert.deepEqual(plans(), ["one", "one"]);
+    f.put("shop.ts", f.entry("shop"));
+    assert.deepEqual((await host.hot([join(f.at, "shop.ts")])).reloaded, ["shop", "stock"]);
+    assert.deepEqual(plans(), ["two", "two"]);
+    assert.deepEqual(state().problems, []);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("an entry that never started is said, until it does", async () => {
+  const f = shop("never");
+  f.put("other.ts", 'export default { id: "other", apply() { throw new Error("no stock"); } };\n');
+  const { host } = await hostOn(f.tree);
+  const state = () => host.reloads.state(holds({ dir: f.at }));
+  try {
     assert.deepEqual(state().problems, ["other didn't start (no stock)"]);
     // Its next change fails to import: there is no old version to keep.
     f.put("other.ts", "export default {{{ not code\n");

@@ -11,7 +11,9 @@
  * - Order: an entry's position is its path of indices from the root, read
  *   live, so every broker orders contributions by the tree (`byPosition`).
  * - HMR (§5.2.2, Algorithm 10): `reload` re-imports changed modules first
- *   and swaps fibers only if every import succeeded.
+ *   and swaps fibers only if every import succeeded. One that fails as they
+ *   start is tried again once the rest have. If a changed one that ran before
+ *   still doesn't start, what ran before comes back, for all that changed.
  * - `swap` changes a group of entries or none of them: it imports first,
  *   and starts what ran before again when the new ones don't start. An
  *   entry that doesn't unload is stuck: off until the host restarts.
@@ -101,7 +103,13 @@ interface Was {
   provides: string[];
   /** How much of it hadn't undone. */
   left: number;
+  /** Why it had failed, as thrown. */
+  error: unknown;
+  fiber?: Fiber;
 }
+
+/** A hot reload whose new versions don't all start: what ran before is back, but for what is stuck. */
+export class DidNotStart extends Error {}
 
 type Failed = Extract<SwapResult, { ok: false }>;
 
@@ -268,22 +276,76 @@ export class Loader {
    * Hot reload (Algorithm 10): the entries whose module is in `urls` are
    * rebuilt from a fresh import. Every module is imported before any fiber
    * is touched, so a module that fails to import leaves the system as it
-   * was, and the error is thrown.
+   * was, and the error is thrown. When one that was active doesn't start
+   * again, they all go back to what ran before, and `DidNotStart` is thrown.
+   * One that only waits isn't put back: what it waits for may come next.
    */
   reload(urls: Iterable<string>): Promise<string[]> {
     const set = new Set(urls);
     return this.serial(async () => {
-      const stale = [...this.nodes.values()].filter((n) => n.url && set.has(n.url) && !this.stuck(n.entry.id));
+      // In the tree's order, as the host starts them, whatever has been put back since.
+      const stale = this.status().map((s) => this.nodes.get(s.id)!).filter((n) => n.url && set.has(n.url) && !this.stuck(n.entry.id));
       const plugins = await Promise.all(stale.map((n) => this.options.import(n.url!).then((m) => pluginOf(m, n.url!))));
+      const was = this.before();
+      const old = new Map(stale.map((n) => [n.entry.id, { ...n }] as const));
       await Promise.all(stale.map((n) => n.fiber?.dispose()));
       stale.forEach((n, i) => {
         n.error = undefined;
         n.fiber = this.instantiate(n, plugins[i]!);
-        this.changed(n.entry.id);
       });
       await this.runtime.settle();
-      return stale.map((n) => n.entry.id);
+      await this.again(was);
+      const bad = this.status().filter((s) => old.has(s.id) && s.state === "failed" && was.get(s.id)!.state === "active");
+      if (bad.length) throw await this.putBack(old, bad.map((s) => `${s.id} didn't start: ${s.error}`).join("; "), was);
+      for (const id of old.keys()) this.changed(id);
+      return [...old.keys()];
     });
+  }
+
+  /** Puts back what a hot reload replaced (`old`), and says why. */
+  private async putBack(old: Map<string, Node>, why: string, was: Map<string, Was>): Promise<DidNotStart> {
+    const made = new Map([...old.keys()].map((id) => [id, this.nodes.get(id)!] as const));
+    await Promise.all([...made.values()].map((n) => n.fiber?.dispose()));
+    for (const id of made.keys()) this.nodes.delete(id);
+    await this.runtime.settle();
+    // What is left of either version, or of one that uses them, may be running still.
+    const hung = new Map([...this.unclean(was, old), ...this.unclean(was, made)]);
+    const { message } = await this.restore("apply", why, old, hung, was);
+    const stuck = [...hung].map(([id, r]) => `${id} didn't unload cleanly (${r})`).join(", ");
+    const said = stuck ? `${message}; off until a restart: ${stuck}` : message;
+    const time = new Date().toISOString();
+    for (const id of old.keys()) if (!this.stuck(id)) this.runtime.swaps.set(id, { stuck: false, message: said, time });
+    return new DidNotStart(said);
+  }
+
+  /**
+   * Tries again what failed since `was`, in the tree's order: one may have
+   * started before another had added what it needs, which isn't a key it
+   * injects (a type's base, say). It goes on while that helps, at most once
+   * for each that failed at first. One with something left to undo isn't
+   * tried: it may be running still.
+   */
+  private async again(was: Map<string, Was>): Promise<void> {
+    const failed = () =>
+      this.status().flatMap((s) => {
+        const f = this.nodes.get(s.id)!.fiber;
+        const w = was.get(s.id);
+        const left = f === w?.fiber ? (w?.left ?? 0) : 0;
+        return s.state === "failed" && f && f.error !== w?.error && f.left.length <= left ? [f] : [];
+      });
+    let todo = failed();
+    for (let rounds = todo.length; rounds && todo.length; rounds--) {
+      let helped = false;
+      for (const f of todo) {
+        // Another's start may have moved it on already.
+        if (f.state !== "failed") continue;
+        await f.update(f.config);
+        await this.runtime.settle();
+        if (f.state !== "failed") helped = true;
+      }
+      if (!helped) return;
+      todo = failed();
+    }
   }
 
   /** Edits the tree and applies it. */
@@ -451,7 +513,7 @@ export class Loader {
     return new Map(
       this.status().map((s) => {
         const f = this.nodes.get(s.id)!.fiber;
-        return [s.id, { state: s.state, committed: f?.committed, provides: (f && provides.get(f)) ?? [], left: f?.left.length ?? 0 }];
+        return [s.id, { state: s.state, committed: f?.committed, provides: (f && provides.get(f)) ?? [], left: f?.left.length ?? 0, error: f?.error, fiber: f }];
       }),
     );
   }
@@ -512,9 +574,9 @@ export class Loader {
   }
 
   /**
-   * Starts what ran before a swap again, from the modules it had, except
-   * what `hung` names: those are stuck, since something of theirs may still
-   * be running.
+   * Starts what ran before a swap or a hot reload again, from the modules it
+   * had, except what `hung` names: those are stuck, since something of
+   * theirs may still be running. One that fails as they start is tried again.
    */
   private async restore(at: Failed["at"], why: string, gone: Map<string, Node>, hung: Map<string, string>, was: Map<string, Was>): Promise<Failed> {
     await this.hold(hung);
@@ -531,6 +593,7 @@ export class Loader {
     }
     this.runtime.reorder();
     await this.runtime.settle();
+    await this.again(was);
     // Coming back can leave something running too: one that failed to start, or moved to another provider.
     const again = this.unclean(was, new Map());
     await this.hold(again);
