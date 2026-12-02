@@ -20,8 +20,10 @@ and versions them in editions.
 
 ## The config tree
 
-Which plugins run is a tree of entries: [app/tree.ts](../app/tree.ts) on the
-server and [app/boot.ts](../app/boot.ts) in the page. An entry can be
+Which plugins run is a tree of entries, both in [app/tree.ts](../app/tree.ts):
+`serverTree()` on the server, and `pageTree()` in the page, which the
+server serves to it, so a host can leave a page plugin out as it leaves a
+server one out. An entry can be
 turned off, and the loader reads it as a capability
 ([loader](../spec/loader.md)).
 

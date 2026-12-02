@@ -31,7 +31,7 @@ function within(path: string, dir: string): boolean {
 /** The ids of the core's own entries, on the server and the page. A second entry with one of them stops a map from loading. */
 export function coreEntries(core: string): Set<string> {
   const ids = new Set<string>();
-  for (const file of ["tree.ts", "boot.ts"])
+  for (const file of ["tree.ts", "page-tree.ts"])
     for (const [, id] of readFileSync(join(core, "app", file), "utf8").matchAll(/\bid: "([^"]+)"/g)) ids.add(id!);
   return ids;
 }

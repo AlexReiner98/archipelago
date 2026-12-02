@@ -789,7 +789,7 @@ stays the same. The experiments used that.
 |---|---|---|
 | `runtime/`, including the loader | Declined by HMR ([node.ts](../runtime/node.ts)) | "Needs a restart" with the files |
 | `spec/` | HMR can reload it, but its importers include nearly every plugin. `install` never changes it | A core update needs a restart |
-| `app/server.ts`, `app/tree.ts` or `app/boot.ts` | Read only at start, or when the page loads | A core update |
+| `app/server.ts`, `app/tree.ts`, `app/page-tree.ts` or `app/boot.ts` | Read only at start, or when the page loads | A core update |
 | The core's own `plugins/` | HMR while watching, in place and with no versions. Off for live, which runs with `--no-watch` | A core update |
 | Preact, htm and other packages of the core | Declined, as they are in `node_modules` | A core update |
 | A stuck plugin | Off until a restart | On its card: "Off until a restart" |

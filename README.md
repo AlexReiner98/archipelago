@@ -174,7 +174,8 @@ and the MCP server to your user config
   can be replaced.
 
 One process ([app/server.ts](app/server.ts)) runs the server's plugins and the
-page's dev server; the page's own plugins are in [app/boot.ts](app/boot.ts).
+page's dev server; the page's own plugins are `pageTree()` in [app/tree.ts](app/tree.ts), which
+the server serves to [app/boot.ts](app/boot.ts).
 The [guide](guide/README.md) walks through the concepts and how to write a
 plugin.
 

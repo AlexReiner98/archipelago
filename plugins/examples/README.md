@@ -1,6 +1,7 @@
 # examples
 
-Small plugins to copy, off by default in [app/boot.ts](../../app/boot.ts). Each
+Small plugins to copy, off by default in the page's tree
+([app/page-tree.ts](../../app/page-tree.ts)). Each
 fills a region of the page ([spec/frame.md](../../spec/frame.md)).
 
 | File | Entry | What it shows you |
@@ -26,7 +27,9 @@ To keep it in a folder of your own, outside this repository, start with
 the [SDK](../../sdk/README.md) instead. To add it here:
 
 1. Copy `today.ts` to a new file, and change its `id`, region and view.
-2. Add an entry to `app/boot.ts`. On dev the page reloads it as you edit.
+2. Add an entry to `pageTree()` in `app/page-tree.ts`, and restart the
+   server: it serves the page its tree. On dev the page reloads the plugin
+   as you edit it.
 3. Fill a region by its name: `top`, `left`, `center`, `right`, `bottom` or
    `over`. Add `when` to show it only alongside one view. Use style tokens,
    never colours of your own.

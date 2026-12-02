@@ -1,13 +1,17 @@
 /**
  * The server's config tree and the words it seeds: what app/server.ts runs.
  * Kept apart from the server so a host can start from it (`serverTree`) and
- * add its own plugins, through the same loader.
+ * add its own plugins, through the same loader. The page's tree is here too
+ * (`pageTree`, from app/page-tree.ts): the server serves it to the page, so
+ * a host leaves a page plugin out by id as it leaves a server one out.
  */
 import type { PluginFolders } from "../plugins/claude-code/registry.ts";
 import type { Hot } from "../plugins/serving/index.ts";
 import { join } from "node:path";
 import type { Entry } from "../runtime/loader.ts";
 import { localOrigins } from "../runtime/guard.ts";
+
+export { pageTree } from "./page-tree.ts";
 
 /**
  * What a fresh map says before anyone has written a node: only what fits

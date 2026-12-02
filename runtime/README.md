@@ -107,7 +107,11 @@ names it and lists its entries, paths relative to it:
 
 - The server's entries come after this repository's; the page's are
   served at `/ext/<name>/`, listed at `/app/plugins.json`, and added after
-  the page's own ([app/boot.ts](../app/boot.ts)).
+  the page's own. Those the server chooses: `pageTree()` in
+  [app/tree.ts](../app/tree.ts), listed at `/app/tree.json` (`serve`'s
+  `tree`), which [app/boot.ts](../app/boot.ts) starts with. A host leaves a
+  page plugin out of that list by id; a server that lists none gets the
+  page's whole own list.
 - Its code imports this repository by package name:
   `from "archipelago/spec/graph.ts"`. The Node host resolves it to the
   checkout that serves ([node.ts](node.ts)), and the page server rewrites
