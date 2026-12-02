@@ -15,7 +15,9 @@
  * token (absent: the server takes none); `name`, the MCP server's name;
  * `save`, on a guest map, where the guest goes to keep it (the page then
  * shows a quiet "save"); `signin`, on a guest map, where someone with an
- * account goes to sign in instead (a quiet "sign in" beside it); `script`, where a hook script is served, so the
+ * account goes to sign in instead (a quiet "sign in" beside it); `account`, on
+ * a map behind a host's sign-in, the person's account page (a quiet "account",
+ * where they sign out); `script`, where a hook script is served, so the
  * hooks are one command. `token` may be a path instead of an action: the
  * page then posts `{name}` to it on its own origin, with its cookie, and
  * gets `{name, token}` (a host's gateway that keeps the tokens).
@@ -42,6 +44,7 @@ export interface ConnectConfig extends FoldersConfig {
   name?: string;
   save?: string;
   signin?: string;
+  account?: string;
   script?: string;
   /**
    * The checkout people work in: the folder `connect.here` connects when none
@@ -105,7 +108,7 @@ const connect: Plugin = {
     const mcp = config.mcp ?? "http://127.0.0.1:5181/mcp";
     // A token is made by an action (an action name), or by the host in front (a path the page posts to).
     const tokenAt = config.token?.startsWith("/") ? config.token : undefined;
-    const made: Setup = setup({ hook, mcp, command: config.command ?? localCommand(hook, config.map), token: !!config.token, name: config.name, save: config.save, signin: config.signin, script: config.script, tokenAt });
+    const made: Setup = setup({ hook, mcp, command: config.command ?? localCommand(hook, config.map), token: !!config.token, name: config.name, save: config.save, signin: config.signin, account: config.account, script: config.script, tokenAt });
     // Run from this checkout, with no token: its folder (the one people work in, when named), and a terminal session that changes nobody's settings.
     const checkout = config.folder ?? CHECKOUT;
     const own = !config.token && !config.script && !config.command ? folderSession(mcp) : undefined;

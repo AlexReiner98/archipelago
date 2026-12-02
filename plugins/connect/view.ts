@@ -16,6 +16,9 @@
  * - On a guest map (the server's setup names `save`), a quiet "save" in
  *   `top` leads to where the guest signs up to keep it, and with `signin`
  *   a quiet "sign in" beside it, for someone who has an account.
+ * - On a map behind a host's sign-in (the setup names `account`), a quiet
+ *   "account" in `top` leads to the person's account page: signing out,
+ *   tokens and connectors, their other maps.
  *
  * Injects action.invoke, exchange.read, exchange.watch, here.set,
  * slot.fill. What it writes to the map is through actions: connecting and
@@ -256,11 +259,14 @@ const connectView: Plugin = {
       </div>`;
     };
 
-    /** On a guest map (the server names `save` or `signin`): a quiet way to keep it (sign-up), and one to sign in instead. */
+    /**
+     * On a guest map (the server names `save` or `signin`): a quiet way to keep it (sign-up), and one to sign in
+     * instead. Behind a host's sign-in (`account`): a quiet way to the account page, where the person signs out.
+     */
     const Save = () => {
       const { made } = useFirst();
-      if (!made?.save && !made?.signin) return null;
-      return html`${made.signin && html`<a class="cn-save" href=${made.signin} title="Have an account? Sign in to it">sign in</a>`}${made.save && html`<a class="cn-save" href=${made.save} title="This map is a guest's: sign up to keep it">save</a>`}`;
+      if (!made?.save && !made?.signin && !made?.account) return null;
+      return html`${made.signin && html`<a class="cn-save" href=${made.signin} title="Have an account? Sign in to it">sign in</a>`}${made.save && html`<a class="cn-save" href=${made.save} title="This map is a guest's: sign up to keep it">save</a>`}${made.account && html`<a class="cn-save" href=${made.account} title="Your account: sign out, tokens and connectors, your other maps">account</a>`}`;
     };
 
     ctx.effect(() => {

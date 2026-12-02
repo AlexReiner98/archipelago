@@ -29,6 +29,8 @@ export interface Where {
   save?: string;
   /** On a guest map: where someone with an account signs in instead. */
   signin?: string;
+  /** On a map behind sign-in: the signed-in person's account page (sign out, tokens, other maps). */
+  account?: string;
   /** Where a hook script is served (`<origin>/hook.ts`): the hooks are then one command that fetches it and wires it in. */
   script?: string;
   /** Where the page asks for a token (a path, POST `{name}` → `{name, token}`), instead of `connect.token`. */
@@ -48,6 +50,8 @@ export interface Setup {
   save?: string;
   /** On a guest map: where someone with an account signs in instead. */
   signin?: string;
+  /** On a map behind sign-in: the signed-in person's account page. */
+  account?: string;
   /** With a served script: one command for a terminal that fetches it to ~/.archipelago/hook.ts and merges the hooks into ~/.claude/settings.json. */
   install?: string;
   /** Where the page asks for a token, when not through `connect.token`. */
@@ -95,6 +99,7 @@ export function setup(w: Where): Setup {
     mcpUrl: w.mcp,
     ...(w.save ? { save: w.save } : {}),
     ...(w.signin ? { signin: w.signin } : {}),
+    ...(w.account ? { account: w.account } : {}),
     ...(w.script ? { install: install(w.script, w.hook, w.token) } : {}),
     ...(w.tokenAt ? { tokenAt: w.tokenAt } : {}),
   };
