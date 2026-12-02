@@ -74,6 +74,22 @@ export interface ClaudeCodeConfig extends LocalAccess {
    * before it moves the rest to a file: past it, nodes are listed a line each (context.ts `fitted`).
    */
   contextMax?: number;
+  /**
+   * On a shared map: the header a host in front sets to the signed-in person's id, on every request it
+   * passes on. Each run started through it (a hooked session, or an MCP session such as claude.ai's or
+   * ChatGPT's) gets the fact `person`. Whatever a client sends as that person is dropped.
+   */
+  personHeader?: string;
+}
+
+/** A person's id as a host in front names them (as the bridge's): letters, digits and . _ @ -, at most 128 long. */
+const PERSON_ID = /^[A-Za-z0-9][\w.@-]{0,127}$/;
+
+/** The person a host in front names on this request, if `header` is set and its value is an id. */
+export function personOf(req: IncomingMessage, header: string | undefined): string | undefined {
+  if (!header) return undefined;
+  const raw = req.headers[header.toLowerCase()];
+  return typeof raw === "string" && PERSON_ID.test(raw) ? raw : undefined;
 }
 
 /**
@@ -122,6 +138,8 @@ interface Session {
   actor: Actor;
   client: string;
   state: RunState;
+  /** The person a host in front signed in, when the map is shared: the run's fact `person`. */
+  person?: string;
   /** When it was last heard from (ms): quiet past `idleMinutes`, it is ended. */
   last: number;
 }
@@ -400,7 +418,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
       return queued(st)(async (): Promise<ToolResult> => {
         const start: (string | undefined)[] = [];
         if (!st.begun) {
-          await st.agent.begin({ run: s.run, agent: s.actor, harness: s.client, reaches: MCP_REACHES, title: s.client });
+          await st.agent.begin({ run: s.run, agent: s.actor, harness: s.client, reaches: MCP_REACHES, title: s.client, ...(s.person ? { facts: { person: s.person } } : {}) });
           st.begun = true;
           start.push(HOOKLESS);
           start.push(spoken(await st.agent.reach({ run: s.run, places: ["session_start"], time: now() }), speakers, ["session_start"], budget));
@@ -412,7 +430,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
       });
     };
     /** A client without hooks opens a session at `initialize`; Claude Code's calls are found through its hooks. */
-    const sessionOf = (msg: JsonRpc): string | undefined => {
+    const sessionOf = (msg: JsonRpc, person?: string): string | undefined => {
       if (msg.method !== "initialize") return undefined;
       const client = msg.params?.clientInfo?.name;
       if (client === "claude-code") return undefined;
@@ -421,7 +439,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
       const run = `mcp-${id}`;
       const runCtx = ctx.intercept({ [META.actor]: agent, [META.run]: run });
       const state: RunState = { agent: runCtx.get<AgentRun>("agent.run"), invoke: runCtx.get<ActionInvoke>("action.invoke"), begun: false, seen: new Set(), queue: Promise.resolve() };
-      sessions.set(id, { run, actor: agent, client: agent.id, state, last: Date.now() });
+      sessions.set(id, { run, actor: agent, client: agent.id, state, last: Date.now(), ...(person ? { person } : {}) });
       return id;
     };
     const endSession = async (id: string) => {
@@ -500,6 +518,10 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
           // A page of the transcript, as numbers, goes to the transcript plugin, never into the run's record.
           const page = input[TRANSCRIPT_FIELD];
           delete input[TRANSCRIPT_FIELD];
+          // Who the session is for comes only from the host in front, never from the hook.
+          delete input.archipelago_person;
+          const person = personOf(req, config.personHeader);
+          if (person) input.archipelago_person = person;
           res.setHeader(TRANSCRIPT_HEADER, await pageAnswer(input, page).catch(() => "send 0"));
           // A path on the session's machine means nothing here: it isn't kept as the run's fact.
           if (!files) {
@@ -525,7 +547,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
           if (req.method !== "POST") return send(res, 405);
           if (session) session.last = Date.now();
           const parsed = JSON.parse(await body(req)) as JsonRpc | JsonRpc[];
-          const opened = session || Array.isArray(parsed) ? undefined : sessionOf(parsed);
+          const opened = session || Array.isArray(parsed) ? undefined : sessionOf(parsed, personOf(req, config.personHeader));
           if (opened) res.setHeader("mcp-session-id", opened);
           // A session's own answers, `initialize` included: it is told what is recorded.
           const mine = session ?? (opened ? sessions.get(opened) : undefined);

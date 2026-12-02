@@ -135,6 +135,40 @@ test("a caller through the bridge may say it is an agent, and acts as that agent
   }
 });
 
+test("on a shared map, each call acts as the person the host in front names, and one it names nobody for is refused", async () => {
+  const stub: Plugin = {
+    id: "stub",
+    apply(ctx: Context) {
+      for (const k of KEYS) ctx.provide(k, (caller) => (k === "action.invoke" ? { invoke: async () => ({ actor: caller.actor ?? null }) } : {}));
+    },
+  };
+  let port = 0;
+  const rt = new Runtime();
+  const loader = new Loader(rt, { base: "mem:/", import: async (u) => ({ default: u.endsWith("stub.ts") ? stub : (server as Plugin) }) });
+  await loader.apply([
+    { id: "stub", plugin: "stub.ts" },
+    { id: "bridge", plugin: "bridge.ts", config: { port: 0, actor: { id: "person:owner", kind: "person" }, personHeader: "X-Archipelago-Person", onListen: (p: number) => (port = p) } },
+  ]);
+  const call = async (headers: Record<string, string>, extra: Record<string, unknown> = {}) => {
+    const r = await fetch(`http://127.0.0.1:${port}/call`, { method: "POST", headers, body: JSON.stringify({ key: "action.invoke", method: "invoke", args: [{}], ...extra }) });
+    return (await r.json()) as { value?: { actor: unknown }; error?: string };
+  };
+  try {
+    // Two people on one map: each call is theirs, never the page's own actor.
+    assert.deepEqual((await call({ "x-archipelago-person": "acc_pat" })).value, { actor: { id: "person:acc_pat", kind: "person" } });
+    assert.deepEqual((await call({ "x-archipelago-person": "acc_sam" })).value, { actor: { id: "person:acc_sam", kind: "person" } });
+    // An agent a person's script names is still that agent.
+    assert.deepEqual((await call({ "x-archipelago-person": "acc_pat" }, { actor: { id: "agent:script", kind: "agent" } })).value, { actor: { id: "agent:script", kind: "agent" } });
+    // Nobody named, or an id that isn't one: refused, and nothing is called as the owner.
+    assert.match((await call({})).error ?? "", /no person/);
+    assert.match((await call({}, { actor: { id: "agent:script", kind: "agent" } })).error ?? "", /no person/);
+    assert.match((await call({ "x-archipelago-person": "pat smith" })).error ?? "", /person: one id/);
+    assert.match((await call({ "x-archipelago-person": "acc:owner" })).error ?? "", /person: one id/);
+  } finally {
+    await loader.apply([]);
+  }
+});
+
 test("a plugin from elsewhere has the bridge serve a key of its own, until it unloads", async () => {
   const stub: Plugin = {
     id: "stub",

@@ -78,6 +78,11 @@ export interface HookInput {
   git_remote?: string;
   /** The branch checked out in the session's folder, read by the hook where the folder is (hook.ts). */
   git_branch?: string;
+  /**
+   * Set by the adapter, never by the session: on a shared map, the person a host in front signed in
+   * (`ClaudeCodeConfig.personHeader`). Whatever a hook sends here is dropped first.
+   */
+  archipelago_person?: string;
   /** Notification: what kind (`permission_prompt`, `idle_prompt`, …) and its text. */
   notification_type?: string;
   message?: string;
@@ -366,6 +371,7 @@ function startFacts(input: HookInput, sub: boolean): Record<string, string> {
   if (sub && typeof input.agent_type === "string" && input.agent_type) facts.agent_type = input.agent_type;
   if (typeof input.git_remote === "string" && input.git_remote) facts.remote = input.git_remote;
   if (typeof input.git_branch === "string" && input.git_branch) facts.branch = input.git_branch;
+  if (typeof input.archipelago_person === "string" && input.archipelago_person) facts.person = input.archipelago_person;
   const path = transcriptPath(input, sub);
   if (path) facts.transcript = path;
   return facts;
