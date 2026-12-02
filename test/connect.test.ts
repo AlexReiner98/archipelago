@@ -86,6 +86,12 @@ test("a guest map's setup says where to save it; any other says nothing", () => 
   assert.ok(!("signin" in setup(base)));
 });
 
+test("a map behind a host's sign-in says where the account page is; a local one says nothing", () => {
+  const base = { hook: "h", mcp: "m", command: "c", token: false };
+  assert.equal(setup({ ...base, account: "/account" }).account, "/account");
+  assert.ok(!("account" in setup(base)));
+});
+
 test("the local command runs this checkout's hook script", () => {
   const c = localCommand("http://127.0.0.1:5181/hook");
   assert.match(c, /^node ".*\/plugins\/claude-code\/hook\.ts" http:\/\/127\.0\.0\.1:5181\/hook$/);
