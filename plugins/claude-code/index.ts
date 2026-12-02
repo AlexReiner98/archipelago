@@ -37,6 +37,7 @@ import type { Context, Plugin } from "../../runtime/core.ts";
 import { refuse, type LocalAccess } from "../../runtime/guard.ts";
 import { handle, lastAssistantText, plainOf, refusalText, runIdOf, spoken, trim, type HookInput, type HookOutput, type Load, type RecordedCall, type RunPort } from "./mapping.ts";
 import { rpc, type JsonRpc } from "./mcp.ts";
+import { HOOKLESS } from "./hookless.ts";
 import { TRANSCRIPT_FIELD, TRANSCRIPT_HEADER, transcriptPath, type Sent } from "./slim.ts";
 
 /** The places a run without hooks reaches: its start, and each tool call and result. */
@@ -92,16 +93,8 @@ export function personOf(req: IncomingMessage, header: string | undefined): stri
   return typeof raw === "string" && PERSON_ID.test(raw) ? raw : undefined;
 }
 
-/**
- * What a client without hooks is told: on `initialize` (MCP's `instructions`)
- * and with its first tool's answer, since a script reads no instructions.
- */
-export const HOOKLESS =
-  "Only your calls to these tools are recorded on this map, not your prompts or your other tools. " +
-  "If you are a Claude Code session, get Archipelago's hooks: connect your folder with the act tool (action connect.here, folder: your working folder) " +
-  "and ask the person to start a new session there; or, in a terminal in a checkout of the repository, ask them to restart with " +
-  "claude --settings plugins/claude-code/settings.json --mcp-config plugins/claude-code/mcp.json. Keep asking until a session with the hooks starts. A chat client that has no hooks can go on as it is. " +
-  "Keep one MCP session open for the whole run: each new one is a run of its own, ended after a quiet while.";
+/** What a client without hooks is told: on `initialize` and with its first answer (hookless.ts). */
+export { HOOKLESS } from "./hookless.ts";
 
 /** The transcript plugin's action for a page a hook sent (plugins/transcript). */
 const TAKE = "transcript.take";
