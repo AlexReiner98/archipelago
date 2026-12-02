@@ -12,7 +12,9 @@ The kernel's loader provides both, in each runtime: the page's and the
 server's. In Cordis the loader is a plugin too, so plugins can edit the tree
 the same way the host does.
 
-- **`base()`** is the tree the host started with: `app/boot.ts` on the page.
+- **`base()`** is the tree the host started with: on the page, the one the
+  server serves (`pageTree()` in `app/tree.ts`, at `/app/tree.json`), as
+  `app/boot.ts` started it.
   It never changes. The template a person's changes lie over is
   `loader.entries`' `template()`.
 - **`edit(change)`** applies a new tree. Each fiber changes the least it can:

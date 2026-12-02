@@ -74,6 +74,9 @@ export interface DevServer {
  * plugin folders, each name's folder at `/ext/<name>/`, nothing outside it,
  * and `plugins` is what `/app/plugins.json` lists: the page's entries from
  * those folders, which the page adds to its tree (runtime/folders.ts).
+ * `tree` is what `/app/tree.json` lists: the page's own entries, which the
+ * server chooses (app/tree.ts `pageTree`); without it there is no such
+ * file, and the page starts with every one of its own (app/boot.ts).
  * `log` is told, in a line each, when a folder's change is sent to the open
  * pages and when a module can't be served. `onUnwatched` is told when the
  * root or a folder isn't watched, and why.
@@ -87,6 +90,7 @@ export async function serve(
     bridge?: number;
     mounts?: Record<string, string>;
     plugins?: Entry[];
+    tree?: Entry[];
     log?: (line: string) => void;
     onUnwatched?: (dir: string, why: string) => void;
   } & LocalAccess = {},
@@ -134,6 +138,10 @@ export async function serve(
     }
     if (url.pathname === "/app/plugins.json") {
       res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(options.plugins ?? []));
+      return;
+    }
+    if (options.tree && url.pathname === "/app/tree.json") {
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(options.tree));
       return;
     }
     let path = decodeURIComponent(url.pathname);

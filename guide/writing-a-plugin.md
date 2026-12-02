@@ -44,9 +44,11 @@ test holds every plugin to having one.
 
 ## Load it
 
-Add an entry to the config tree: [app/boot.ts](../app/boot.ts) for the
-page, [app/tree.ts](../app/tree.ts) for the server. On dev the runtime
-reloads it as you edit. [plugins/examples/](../plugins/examples/README.md) has
+Add an entry to the config tree: `pageTree()` in
+[app/page-tree.ts](../app/page-tree.ts) for the page (the server serves it
+to the page), `serverTree()` in [app/tree.ts](../app/tree.ts) for the
+server. A new entry is read when the server starts; on dev the runtime
+reloads the plugin as you edit it. [plugins/examples/](../plugins/examples/README.md) has
 two to copy, off until turned on.
 
 A plugin that isn't the core's, such as an app built on the map, can live

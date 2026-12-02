@@ -69,7 +69,7 @@ import { NodeHost } from "../runtime/node.ts";
 import { serve, type DevServer } from "../runtime/serve.ts";
 import type { Hot } from "../plugins/serving/index.ts";
 import { chooseFolders, FROM_WORDS, holds, loadFolders, missingLine, mounts, pageEntries, serverEntries, type Folder } from "../runtime/folders.ts";
-import { pageAccess, serverTree } from "./tree.ts";
+import { pageAccess, pageTree, serverTree } from "./tree.ts";
 import { temporaryPlace } from "../scripts/place.ts";
 import { claim, commitOf, freePort, hasMap, homeOf, letPortGo, MAP_NAME, mapDir, release, snapshot, sourceOf, takenLine, takenOf, update } from "../scripts/maps.ts";
 
@@ -191,6 +191,7 @@ for (const s of host.loader.status()) {
   if (s.state !== "active") console.log(`${s.id}: ${s.state}${s.missing ? ` (waiting for ${s.missing.join(", ")})` : ""}${s.error ? ` ${s.error}` : ""}`);
 }
 // A note's pictures: <data>/files, at /files/ on the page's own origin.
+// The page's own entries at /app/tree.json (app/tree.ts `pageTree`).
 // Plugin folders' page files at /ext/<name>/, and their page entries at /app/plugins.json (runtime/folders.ts).
 const served = (page = await serve({
   port: PAGE,
@@ -200,6 +201,7 @@ const served = (page = await serve({
   bridge: PAGE + 2,
   mounts: mounts(folders),
   plugins: pageEntries(folders),
+  tree: pageTree(),
   log: (line) => console.log(line),
   onUnwatched: unwatched("page"),
   ...pageAccess({ port: PAGE }),

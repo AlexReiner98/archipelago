@@ -14,7 +14,7 @@ page.set ─▶ the page item (field plugins) ─▶ page copy of the map ─▶
 | [view.ts](view.ts) | page | Lays the item's changes over the page's template, when either changes. Injects `find.index`, `loader.tree`, `loader.entries` |
 
 - **`page.set`** takes `{ plugin, on?, config?, after? }`, where `plugin` is an
-  entry id of the page's tree ([app/boot.ts](../../app/boot.ts)).
+  entry id of the page's tree (`pageTree()` in [app/tree.ts](../../app/tree.ts), as the server serves it).
   - `on: false` turns the plugin off, `on: true` on (a plugin the template has
     off, like the examples), and `on: null` puts it back as the template has it.
   - `config` lays keys over its config; `null` clears every change to it.
@@ -24,7 +24,7 @@ page.set ─▶ the page item (field plugins) ─▶ page copy of the map ─▶
 - **Rearranging is config too.** For example, `{ plugin: "renderer", config:
   { arrange: { "item/page": "left" } } }` moves a fill
   ([spec/frame.md](../../spec/frame.md)).
-- **The item never changes the template.** The template is `boot.ts`, with
+- **The item never changes the template.** The template is the tree the page started with, with
   what a swap added since ([spec/loader.md](../../spec/loader.md)), so a
   change to one plugin doesn't take an added one out. The item only holds
   what differs from it. An id the template lacks is ignored.
