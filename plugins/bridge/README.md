@@ -25,6 +25,14 @@ by calling it. Plugins in the page inject them as if they ran there.
   agent changed the map, not a person. Only an agent can be named (an id of
   letters, digits and `. _ : @ / -`): a caller can say it is less than the
   person at the page, never someone else. With no `actor`, it is the page's.
+- **A shared map.** Behind a host that signs people in, many people can
+  use one map. `config.personHeader` names a header that host sets on every
+  request to the signed-in person's id. Each `/call` then acts as
+  `person:<that id>`, not as `config.actor`, so the journal names who made
+  each change. A `/call` without it, or with an id that isn't one (letters,
+  digits and `. _ @ -`), is refused. Set it only where every request comes
+  through that host, and the host replaces the header on what it passes on.
+  A caller may still name an agent, as above. Tested in `test/bridge.test.ts`.
 - A watch takes its callback last; its calls come down the stream. The
   synchronous reads (`agent.tree.nodes`, `action.list.list`) are copies
   the client keeps fresh by the key's own watch.

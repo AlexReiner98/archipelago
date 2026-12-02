@@ -22,6 +22,13 @@
  * so its change sets are the agent's, not the person's. Only an agent can
  * be named: a caller can say it is less than the person at the page, never
  * someone else.
+ *
+ * Behind a host that signs people in, many people can share one map:
+ * `config.personHeader` names the header that host sets on every request
+ * (`personActor`), and each `/call` acts as that person (`person:<value>`)
+ * instead of `config.actor`. A `/call` without it is refused. Set it only
+ * where every request reaches the bridge through that host, which must
+ * replace the header on what it passes on.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Actor, Dispose } from "../../spec/common.ts";
@@ -71,6 +78,12 @@ export interface BridgeConfig {
   origins?: string[];
   /** More Host values answered (runtime/guard.ts). */
   hosts?: string[];
+  /**
+   * The header a host in front sets to the signed-in person's id, when one map
+   * is shared: each `/call` then acts as `person:<its value>`, and one without
+   * it is refused. Only behind a host that replaces it on every request.
+   */
+  personHeader?: string;
   onListen?: (port: number) => void;
 }
 
@@ -84,6 +97,22 @@ export function agentActor(raw: unknown): Actor | { error: string } | undefined 
   if (typeof a !== "object" || a.kind !== "agent") return { error: 'actor: only an agent can be named here, as { "id": "agent:<name>", "kind": "agent" }' };
   if (typeof a.id !== "string" || !AGENT_ID.test(a.id)) return { error: "actor: an id of letters, digits and . _ : @ / -, at most 128 long" };
   return { id: a.id, kind: "agent" };
+}
+
+/** A person's id as a host in front names them: letters, digits and . _ @ -, at most 128 long. */
+const PERSON_ID = /^[A-Za-z0-9][\w.@-]{0,127}$/;
+
+/**
+ * Who a request acts as, where a host in front names the person
+ * (`config.personHeader`): `person:<the header>`, or why not. Undefined when
+ * the bridge has no such header configured, and the page's `actor` stands.
+ */
+export function personActor(req: IncomingMessage, header: string | undefined): Actor | { error: string } | undefined {
+  if (!header) return undefined;
+  const raw = req.headers[header.toLowerCase()];
+  if (raw === undefined) return { error: "no person: this map is shared, and the host in front didn't say who is calling" };
+  if (Array.isArray(raw) || !PERSON_ID.test(raw)) return { error: "person: one id of letters, digits and . _ @ -, at most 128 long" };
+  return { id: `person:${raw}`, kind: "person" };
 }
 
 function body(req: IncomingMessage): Promise<any> {
@@ -164,10 +193,13 @@ const bridge: Plugin<BridgeConfig> = {
         if (req.method !== "POST") return send(res, 404, { error: "not found" });
         const msg = await body(req);
         if (path === "/call") {
+          const person = personActor(req, config.personHeader);
+          if (person && "error" in person) return send(res, 200, { error: person.error });
           const who = agentActor(msg.actor);
           if (who && "error" in who) return send(res, 200, { error: who.error });
+          const at = who ?? person;
           try {
-            const value = await method(msg.key, msg.method, who ? ctx.intercept({ [META.actor]: who }) : as)(...(msg.args ?? []));
+            const value = await method(msg.key, msg.method, at ? ctx.intercept({ [META.actor]: at }) : as)(...(msg.args ?? []));
             return send(res, 200, { value: value ?? null });
           } catch (err) {
             const refusal = (err as { refusal?: unknown }).refusal;

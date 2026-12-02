@@ -198,6 +198,19 @@ call as an act, and hands back what was said with the result. `DELETE /mcp`
 ends the run; a session the server doesn't know (it restarted) is a 404, and
 the client starts a new one.
 
+### A shared map: whose run it is
+
+Behind a host that signs people in, several people can share one map.
+`config.personHeader` names a header that host sets on every request to the
+signed-in person's id. Each run started through it gets the fact `person`:
+an MCP session at `initialize` (claude.ai, ChatGPT or any other client), and
+a hooked Claude Code session at the hook that begins it. A hook's own
+`archipelago_person` is dropped, so a client can't name someone else, and a
+request without the header gets no `person`. Set it only where every request
+comes through that host, and the host replaces the header on what it passes
+on. The bridge does the same for the page's own calls
+([bridge](../bridge/README.md)). Tested in `test/claude-code.test.ts`.
+
 ### A tool that calls other tools
 
 Claude Code's hooks see only the call the agent makes, not the calls a tool

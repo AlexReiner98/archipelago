@@ -688,6 +688,53 @@ test("a restart mid-turn records each call once: Stop reads back what is on the 
 });
 
 /** A client without hooks (claude.ai, a desktop chat): its MCP session is a run of its own. */
+test("on a shared map, each run is the person the host in front names: ChatGPT's, Claude's and a hooked session's; never one a client names", async () => {
+  const probe: Plugin = { id: "probe", inject: ["exchange.read"], apply() {} };
+  const rt = new Runtime();
+  let port = 0;
+  const modules: Record<string, Plugin> = { "graph.ts": graph, "action.ts": action, "agent.ts": agent, "exchange.ts": exchange, "cc.ts": claudeCode, "probe.ts": probe, "types.ts": types, "mcp.ts": mcpPlugin };
+  const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5)]! }) });
+  await loader.apply([
+    { id: "graph", plugin: "graph.ts" },
+    { id: "action", plugin: "action.ts" },
+    { id: "exchange", plugin: "exchange.ts" },
+    { id: "agent", plugin: "agent.ts" },
+    { id: "claude-code", plugin: "cc.ts", config: { port: 0, files: false, personHeader: "X-Archipelago-Person", onListen: (p: number) => (port = p) } },
+    { id: "types", plugin: "types.ts" },
+    { id: "mcp", plugin: "mcp.ts" },
+    { id: "probe", plugin: "probe.ts" },
+  ]);
+  try {
+    const post = async (body: unknown, headers: Record<string, string> = {}) => {
+      const r = await fetch(`http://127.0.0.1:${port}/mcp`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+      return { session: r.headers.get("mcp-session-id"), json: r.status === 202 ? undefined : await r.json() };
+    };
+    const open = async (client: string, headers: Record<string, string>) => {
+      const s = (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: client } } }, headers)).session!;
+      await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "hear", arguments: { place: "file:x.ts" } } }, { ...headers, "mcp-session-id": s });
+      return `mcp-${s}`;
+    };
+    const chatgpt = await open("ChatGPT", { "x-archipelago-person": "acc_pat" });
+    const claudeAi = await open("Claude AI", { "x-archipelago-person": "acc_sam" });
+    const nobody = await open("Some script", {});
+    const hook = (session: string, headers: Record<string, string>, extra: Record<string, unknown> = {}) =>
+      fetch(`http://127.0.0.1:${port}/hook`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ session_id: session, hook_event_name: "SessionStart", source: "startup", cwd: "/home/me/repo", ...extra }) });
+    await hook("cc-pat", { "x-archipelago-person": "acc_pat" }, { archipelago_person: "acc_boss" });
+    await hook("cc-forged", {}, { archipelago_person: "acc_boss" });
+
+    const runs = (await loader.fiber("probe")!.ctx.get<ExchangeRead>("exchange.read").runs()).items;
+    const person = (run: string) => runs.find((r) => r.run === run)?.facts?.person;
+    assert.equal(person(chatgpt), "acc_pat", "ChatGPT's session is the person signed in");
+    assert.equal(person(claudeAi), "acc_sam", "claude.ai's too, each its own");
+    assert.equal(person(nobody), undefined, "no header, no person");
+    assert.equal(person("cc-pat"), "acc_pat", "a hooked Claude Code session is the header's person, not the one it sent");
+    assert.equal(person("cc-forged"), undefined, "a hook can't name a person itself");
+    assert.equal(runs.find((r) => r.run === chatgpt)?.harness, "chatgpt");
+  } finally {
+    await loader.apply([]);
+  }
+});
+
 test("an MCP client without hooks gets a session, and the session is its own recorded run", async () => {
   const nodes: Plugin = {
     id: "nodes",
