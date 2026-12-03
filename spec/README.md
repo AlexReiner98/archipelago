@@ -19,7 +19,7 @@ This is **edition 15**. A capability that came after edition 1 shows the edition
 | [types](types.md) | `types.define` `types.read` `types.mark` (10) `types.acyclic` (11) | What kinds of item and link the map holds. |
 | [profile](profile.md) | `profile.read` (5) `profile.hears` (11) | Not every node fits every run. |
 | [loader](loader.md) | `loader.tree` (7) `loader.entries` (13) | The config tree as a capability. |
-| [vault](vault.md) | `vault.seal` (15) `vault.forget` (15) `vault.forgotten` (15) | Content is sealed per item, so an item can be forgotten while the change set log stays add-only. |
+| [vault](vault.md) | `vault.seal` (15) `vault.forget` (15) `vault.forgotten` (15) `vault.store` (15) | Content is sealed per item, so an item can be forgotten while the change set log stays add-only, and every store of a map is encrypted at rest. |
 | [box](box.md) | (a format) | A plugin's page code the map doesn't trust, in a sandboxed frame. |
 | [changeset](changeset.md) | (a format) | A change, written in full. |
 | [effect](effect.md) | (a format) | What a plugin does outside the map, declared so it can be shown before it happens. |
@@ -45,7 +45,9 @@ form it removes, and `history.forget` destroys the key, leaving each value
 as its digest, the one change that can't be undone. It adds `vault.seal`,
 `vault.forget` and `vault.forgotten` ([vault](vault.md)), and
 `graph.forget`, forgotten values out of the sets the graph keeps
-([graph](graph.md)); the graph's tables stay plaintext.
+([graph](graph.md)). Under that, every store in a map's data folder is
+encrypted at rest with a key derived from the map's data key, which is kept
+with the root key and never in a backup (`vault.store`).
 Edition 14, proposed and not accepted yet, adds the box format, a
 plugin's page code the map doesn't trust in a sandboxed frame from another
 origin, reaching the map only through messages, as the plugin

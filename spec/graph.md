@@ -94,7 +94,8 @@ events.
 ## Forgotten values
 
 Edition 15, proposed ([vault](vault.md)). The graph's tables are the
-projection and stay plaintext. A forget retracts an item's content through
+projection and are not sealed: their file is encrypted at rest as a
+whole, as every store is ([vault](vault.md)). A forget retracts an item's content through
 the write chain like any change, so the items need nothing more; the store
 deletes for real (SQLite `secure_delete`). But the graph keeps its last
 committed sets whole for `since` and `watch`, values and all.

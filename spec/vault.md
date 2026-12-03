@@ -1,7 +1,8 @@
 # vault
 
 Content is sealed per item, so an item can be forgotten while the change
-set log stays add-only. Edition 15, proposed. Types: [vault.ts](vault.ts).
+set log stays add-only, and every store of a map is encrypted at rest.
+Edition 15, proposed. Types: [vault.ts](vault.ts).
 
 The log is the truth ([changeset](changeset.md)): the journal keeps every
 change set, its facts and inverse whole, and a retraction names the value
@@ -10,6 +11,14 @@ the journal, its checkpoints, its snapshots and every backup of them. This
 edition seals that content with a key per item, kept apart from the log,
 so destroying the key forgets the item everywhere the log is kept, while
 every entry stays where it was and replay and verify still pass.
+
+Under that, every store a map keeps in its data folder (the graph, the
+journal, the vault, the exchange, sync, any plugin's own) is encrypted as a
+whole with a key of the map's, so a copied folder, a stolen disk or a
+backup gives up nothing without it ("Encryption at rest", below). The two
+layers do different work: the map's key protects everything at once, and
+a backup opens with it; an item's key is what lets one item be erased even
+from a backup. Both hang from one root key.
 
 It takes the old core's design, which was live (sealed values, digests, a
 key vault, forgetting by destroying the key), and fits it to this one's
@@ -24,6 +33,7 @@ says so (below, "Departures").
 | `vault.seal` (15) | Seal values with their item's key, made with them; open them |
 | `vault.forget` (15) | Destroy keys for real (the forget's provider only) |
 | `vault.forgotten` (15) | Which keys are gone, in order and live |
+| `vault.store` (15) | A store's key, to open it encrypted at rest |
 | `graph.forget` (15) | Forgotten values out of the sets the graph keeps ([graph](graph.md)) |
 
 ## What is sealed, and with which key
@@ -115,7 +125,8 @@ assertion is sealed fresh, with a new nonce, every time, an undo's too.
   net facts keep the entries' sealed forms). The layout of the journal
   changes, so a journal says which it is (`LAYOUT`), and one sealed never
   opens as one that isn't.
-- **Not the graph**: its tables are the projection, plaintext, so every
+- **Not the graph**: its tables are the projection, not sealed (their
+  file is encrypted at rest as a whole, as every store is), so every
   read of the map stays as fast and as simple as it is. Its last kept sets
   (`graph.since`, for watchers) are plaintext too, and a forget reaches
   them (`graph.forget`).
@@ -124,9 +135,9 @@ assertion is sealed fresh, with a new nonce, every time, an undo's too.
   the journal only opened for its reader (`history.list`, `since`, `get`,
   `at`, `diff`), where a forgotten value reads as its digest.
 
-Sealing is for forgetting, not for a disk that is stolen: the graph's
-tables hold the map as it is now in clear. Keeping a data folder secret
-from whoever holds the disk is the disk's encryption, the host's to give.
+Sealing is for forgetting. The graph's tables hold the map as it is now
+in clear inside their file, and that file, like every store, is encrypted
+at rest as a whole (below).
 
 ## The vault
 
@@ -134,13 +145,10 @@ from whoever holds the disk is the disk's encryption, the host's to give.
   made)`, in a store of the vault's own beside the map (`vault.sqlite`),
   never in the journal's database or its backups, so the vault's backups
   can be kept for less time than the log's.
-- **Wrapped.** Each key is stored wrapped (AES-256-GCM, its own nonce, the
-  additional data `<map>\0<id>\0<version>`) with the **vault key**, which
-  is never in the data folder, the map's folder or any backup of them: a
-  file in the person's own folder outside every map (`~/.archipelago/`, not
-  under `maps/`), or `ARCHIPELAGO_VAULT_KEY`, or, hosted, the host's secret
-  store ([step 5](#open-questions)). Lose the vault key and the journal's
-  content is lost with it; the graph still holds the map as it is now.
+- **Wrapped.** Each item's key is stored wrapped (AES-256-GCM, its own
+  nonce, the additional data `<map>\0<id>\0<version>`) with the map's
+  **data key** (below), and the vault's store is itself encrypted at rest
+  with its store key. The keys are in the chain "Keys", below.
 - **Keys made with what they seal.** `vault.seal` makes a key the first
   time an id is sealed, and the journal writes a set only once its keys
   are kept. An unwrapped key may be cached in memory while the vault runs.
@@ -157,6 +165,82 @@ from whoever holds the disk is the disk's encryption, the host's to give.
 
 `vault.forget` is given only to the provider of `history.forget`, as
 `graph.commit` is given only to the action plugin.
+
+## Encryption at rest
+
+### Keys
+
+```
+root key      outside the data folder: the system's key store, or the host's key service
+ └ data key   one per map, random, kept wrapped by the root key, beside it, never in a backup
+    ├ store key  per store: HKDF-SHA256(data key, "archipelago-store\0<map>\0<store>")
+    └ item key   per item, link or change set: random, wrapped by the data key (the vault)
+```
+
+- **The root key** is never in the data folder, the map's folder or any
+  backup of them. Locally it is in the system's key store (Windows'
+  credential store under the person's sign-in, macOS Keychain, the Secret
+  Service on Linux), or `ARCHIPELAGO_ROOT_KEY` for a server with none.
+  Hosted, it is a key in the host's key service, one per firm, which a
+  firm may hold in its own (its key, revoked, stops the map opening).
+- **The data key** is a map's: made with it, kept wrapped by the root key
+  in the same key store, with its version. It never travels in a backup,
+  so destroying it (and its recovery copy) makes the map and every backup
+  of it unreadable: the end of a map, or of a firm's contract, is one
+  deletion that reaches every copy.
+- **A store key** is derived from the data key and the store's name, so
+  no two stores share one and a store's key opens nothing else. The vault
+  gives it (`vault.store`) to the plugin that owns the store.
+- **Rotating the root key** wraps the data key again; nothing else is
+  rewritten. **Rotating the data key** re-encrypts every store (SQLite's
+  `rekey`) and wraps every item key again.
+- **Recovery.** Because the data key is not in a backup, a backup opens
+  only where its key is. A person or firm that wants to restore elsewhere
+  keeps a recovery copy of the data key, wrapped under a recovery secret
+  of their own, outside the map; erasing the map erases that copy too.
+
+### Stores
+
+- **A SQLite store** is a database encrypted page by page in the SQLCipher
+  4 format (AES-256-CBC, an HMAC-SHA512 on every page, a random salt in the
+  first page), opened with its store key as a raw key, so no key
+  derivation runs on open. The database, its write-ahead log and its
+  rollback journal are all encrypted; temporary tables stay in memory
+  (`temp_store = MEMORY`), and deleted content is zeroed (`secure_delete`).
+  A file in this format has no SQLite header: it is not a database to a
+  reader without the key.
+- **Any other file** a plugin keeps in the data folder (an append-only
+  log such as the exchange's) is written as sealed records, one a line:
+  `{ "$n", "$c" }`, AES-256-GCM with the store key, the additional data
+  `archipelago-record\0<store>`. Nothing in a data folder is written in
+  clear but each store's name, its layout and the version of its key.
+- **What a plugin owns, it opens.** A plugin opens its own store with the
+  key `vault.store` gives it for its name; the vault keeps the names
+  given, so a store is never opened with another's key. A plugin that
+  writes content into the data folder any other way breaks this contract,
+  as one that writes past the action plugin does.
+- **Backups** are copies of encrypted files, and stay encrypted: a SQLite
+  copy is made with `VACUUM INTO`, which keeps the key (the backup call
+  refuses to copy an encrypted store into a plain one).
+- **Not covered**: the server's memory while it runs (it must open the
+  map to serve it); files the map writes for agents into people's own
+  folders (skills, memory, hooks), which agents read as they are; and the
+  server's own output, which carries ids and never content.
+
+### Tried (3 Dec 2026)
+
+`node:sqlite` can't open these files: the cipher is a build of SQLite
+(SQLite3MultipleCiphers), not an extension it can load. The package
+`better-sqlite3-multiple-ciphers` (MIT, prebuilt for Windows, macOS and
+Linux, x64 and arm64, so nothing is compiled) opened a SQLCipher 4 store
+with a raw key from Node 24, in WAL mode: no plaintext in the database or
+its WAL; no key or a wrong one refused (`SQLITE_NOTADB`), as was the old
+key after a `rekey`; `VACUUM INTO` gave an encrypted copy. It takes the
+calls the stores make (`prepare`, `get`, `all`, `run` with `changes` and
+`lastInsertRowid`, `iterate`, `exec`, `json_each`). 20,000 inserts in one
+transaction took 181 ms against 71 plain (65 with `node:sqlite`); 20,000
+reads by id 93 against 84 (146); 50 opens 207 against 186. One run on one
+laptop: the cost is in writing, a few microseconds a row.
 
 ## Forget
 
@@ -260,6 +344,11 @@ sealed layout must:
   backup taken before still holds plaintext until it expires (step 6);
 - be resumable: stopped anywhere, it starts again from the old journal.
 
+Every store is moved to encryption at rest the same way: each encrypted
+into a new file with its store key, checked by opening it and, for the
+graph and journal, by `history.verify`; then the plaintext file and its
+write-ahead log deleted. A map is on one layout or the other, never half.
+
 ## Departures from the old core
 
 - **A retraction carries its sealed value.** The old log's retraction had
@@ -269,7 +358,8 @@ sealed layout must:
   sealed values, so a forget kept the chain whole. This log has no chain;
   the digest is kept for what the chain needed it for: a forgotten value
   still matches the retraction that names it.
-- **The projection is plaintext and so are the kept sets.** The old core
+- **The projection is not sealed, nor are the kept sets** (their files are
+  encrypted at rest, as every store is). The old core
   sealed operational streams too; here the graph is a cache of the log,
   and a forget reaches it through its own set (its fields retracted) and
   `graph.forget`.
@@ -280,27 +370,41 @@ sealed layout must:
 - **Keys don't travel.** The old download carried the vault, its keys
   wrapped under a one-time key. Sync opens and reseals instead; how a
   backup carries keys is step 6's.
+- **Whole stores are encrypted too.** The old core sealed content only;
+  its projections were in clear in Postgres. Here every store is
+  encrypted at rest under a data key that never travels in a backup.
 - **Fields are sealed by kind**, not by a fixed list of names: this map's
   types declare kinds (types.ts), and anything undeclared is sealed.
+
+## Decided
+
+The owner, 3 Dec 2026, on this edition's first draft:
+
+1. **A forget needs a person's word**: `authority.of: "human"`, else
+   `vault.authority`.
+2. **A forget syncs and wins**: a peer forgets too, whatever its changes.
+3. **Numbers and dates are sealed** (a salary is content).
+4. **Encryption at rest comes with this edition**, for every store
+   ("super important for firm data").
 
 ## Open questions
 
 For the owner, each with the path this edition takes until decided:
 
-1. **A forget needs a person's word.** Taken: `authority.of: "human"`, else
-   `vault.authority`. Alternative: any actor, as every other change.
-2. **A forget syncs and wins.** Taken: yes, a peer forgets too.
-   Alternative: a forget is the map's own, and a peer is told.
-3. **Numbers and dates are sealed.** Taken: yes (a salary is content).
-   Alternative: clear, so a view sorts by them in the log too.
-4. **Where the vault key lives**, locally and hosted (step 5): a file
-   outside `maps/`, or the system's key store; hosted, the host's secrets.
-5. **How long the vault's backups are kept** (step 6): the old core kept
+1. **The root key locally**: the system's key store (taken), or a file
+   outside `maps/` that a person can copy to a second machine.
+2. **Hosted keys**: one key per firm in the host's key service (taken),
+   with a firm's own key as an option; which service is step 5's.
+3. **Recovery**: a recovery copy of the data key, under a secret the person
+   or firm keeps (taken, offered when the map is set up), or none, so a
+   lost machine is a lost history.
+4. **How long the vault's backups are kept** (step 6): the old core kept
    them 30 days, so a forget is complete 30 days after at most.
-6. **The exchange holds content too**: what the map said to an agent, and
-   what the agent said back, in plaintext. This edition doesn't seal it;
-   a later one should, by the same keys.
-7. **Data at rest is not encrypted by this.** The graph's tables hold the
-   map now in clear. If the data folder itself must be unreadable without
-   a key, that is a separate decision (an encrypted database, or the
-   disk's encryption).
+5. **The new dependency**: every store moves from `node:sqlite` to
+   `better-sqlite3-multiple-ciphers`, a native package with prebuilt
+   binaries, maintained by one person. Taken: yes, behind one small
+   module of our own so it can be swapped.
+6. **The exchange holds content in clear inside its records**: it is now
+   encrypted at rest with the rest, but not sealed per item, so a forget
+   doesn't reach what an agent was told. A later edition should seal it
+   by the same item keys.
