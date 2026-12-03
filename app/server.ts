@@ -68,7 +68,7 @@ import { parseArgs } from "node:util";
 import { NodeHost } from "../runtime/node.ts";
 import { serve, type DevServer } from "../runtime/serve.ts";
 import type { Hot } from "../plugins/serving/index.ts";
-import { chooseFolders, FROM_WORDS, holds, loadFolders, missingLine, mounts, pageEntries, serverEntries, type Folder } from "../runtime/folders.ts";
+import { boxEntries, boxFolders, chooseFolders, FROM_WORDS, holds, loadFolders, missingLine, mounts, pageEntries, serverEntries, type Folder } from "../runtime/folders.ts";
 import { pageAccess, pageTree, serverTree } from "./tree.ts";
 import { temporaryPlace } from "../scripts/place.ts";
 import { claim, commitOf, freePort, hasMap, homeOf, letPortGo, MAP_NAME, mapDir, release, snapshot, sourceOf, takenLine, takenOf, update } from "../scripts/maps.ts";
@@ -163,13 +163,20 @@ const unwatched = (side: string) => (dir: string, why: string) => {
   page?.tell();
 };
 
+// Folders' boxes: views the map doesn't trust, from an origin of their own three ports above the page (spec/box.md).
+const BOX = `http://127.0.0.1:${PAGE + 3}/`;
+const boxed = boxFolders(folders);
+const boxServer = Object.keys(boxed).length
+  ? [{ id: "box-server", plugin: "plugins/box/server.ts", config: { port: PAGE + 3, folders: boxed, ancestors: pageAccess({ port: PAGE }).origins, onListen: (p: number) => console.log(`boxes on http://127.0.0.1:${p}`) } }]
+  : [];
+
 const tree = [...serverTree({
   data,
   port: PAGE,
   write: values.write,
   serving: { root, ...(map ? { map } : {}), ...(commit ? { commit } : {}), folders: pluginFolders, hot },
   ...(values.checkout ? { checkout: values.checkout } : {}),
-}), ...serverEntries(folders, { write: values.write, data })];
+}), ...serverEntries(folders, { write: values.write, data }), ...boxServer];
 
 const host = new NodeHost({
   tree,
@@ -200,7 +207,7 @@ const served = (page = await serve({
   files: join(data, "files"),
   bridge: PAGE + 2,
   mounts: mounts(folders),
-  plugins: pageEntries(folders),
+  plugins: [...pageEntries(folders), ...boxEntries(folders, BOX)],
   tree: pageTree(),
   log: (line) => console.log(line),
   onUnwatched: unwatched("page"),

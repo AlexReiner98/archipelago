@@ -1,0 +1,184 @@
+/**
+ * The page box (spec/box.md, plugins/box): what passes from a box to the
+ * map and how, the box server's policy, and a folder's boxes. That the
+ * frame is really held (no DOM, cookies or session of the page) is shown in
+ * a real browser by test/box-browser.test.ts.
+ */
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { BOX_CALLS, boxActor, boxPolicy, CHANNEL } from "../spec/box.ts";
+import type { Actor, Json } from "../spec/common.ts";
+import { TOKENS } from "../spec/style.ts";
+import { Runtime, type Plugin } from "../runtime/core.ts";
+import { Loader, type Entry } from "../runtime/loader.ts";
+import { boxEntries, boxFolders, mounts, readFolder } from "../runtime/folders.ts";
+import { answer, bridgeCall, tokensAt } from "../plugins/box/host.ts";
+import boxServer, { FRAME } from "../plugins/box/server.ts";
+import action from "../plugins/action/index.ts";
+import actor from "../plugins/actor/index.ts";
+import bridge, { KEYS } from "../plugins/bridge/server.ts";
+import graph from "../plugins/graph/index.ts";
+import items from "../plugins/items/index.ts";
+import links from "../plugins/links/index.ts";
+import record from "../plugins/record/index.ts";
+import types from "../plugins/types/index.ts";
+import work from "../plugins/work/index.ts";
+
+const tmp = mkdtempSync(join(tmpdir(), "box-"));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+const folder = (name: string, manifest: unknown, files: Record<string, string> = {}) => {
+  const dir = join(tmp, name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "archipelago.json"), JSON.stringify(manifest));
+  for (const [f, body] of Object.entries(files)) {
+    mkdirSync(join(dir, f, ".."), { recursive: true });
+    writeFileSync(join(dir, f), body);
+  }
+  return dir;
+};
+
+const msg = (id: number, key: string, method: string, args: Json[]) => ({ channel: CHANNEL, id, key, method, args });
+
+test("a box's call is made as its plugin, and only the calls the spec lets through", async () => {
+  const calls: { actor: Actor; key: string; method: string; args: Json[] }[] = [];
+  const call = async (actor: Actor, key: string, method: string, args: Json[]) => (calls.push({ actor, key, method, args }), ["read"]);
+
+  assert.deepEqual(await answer("chart", msg(1, "graph.read", "get", [["i_1"]]), call), { channel: CHANNEL, id: 1, value: ["read"] });
+  assert.deepEqual(calls[0], { actor: { id: "box:chart", kind: "agent" }, key: "graph.read", method: "get", args: [["i_1"]] });
+
+  // Nothing else leaves the page: no other key, no other method, no undo as the person.
+  for (const [key, method] of [["graph.all", "all"], ["graph.commit", "commit"], ["agent.run", "run"], ["graph.read", "since"], ["action.invoke", "toString"], ["__proto__", "x"]]) {
+    const out = await answer("chart", msg(2, key!, method!, []), call);
+    assert.match(out?.error ?? "", /may not call/, `${key}.${method}`);
+  }
+  assert.equal(calls.length, 1);
+  // What isn't the box's channel is no call.
+  assert.equal(await answer("chart", { id: 3, key: "graph.read", method: "get", args: [] }, call), undefined);
+  assert.deepEqual(Object.keys(BOX_CALLS), ["graph.read", "action.invoke"]);
+});
+
+test("an invocation is always on the box's own judgment, and a refusal comes back with it", async () => {
+  let seen: Json[] = [];
+  const call = async (_a: Actor, _k: string, _m: string, args: Json[]) => {
+    seen = args;
+    throw Object.assign(new Error("refused"), { refusal: { code: "x" } });
+  };
+  const out = await answer("chart", msg(4, "action.invoke", "invoke", [{ action: "items.create", input: {}, reason: "r", authority: { of: "human", basis: "the owner said so" } }]), call);
+  assert.deepEqual(seen, [{ action: "items.create", input: {}, reason: "r", authority: { of: "agent", basis: "the owner said so" } }]);
+  assert.deepEqual(out, { channel: CHANNEL, id: 4, error: "refused", refusal: { code: "x" } });
+});
+
+test("the tokens: every one the spec names, the page's value where it has one", () => {
+  const got = tokensAt((name) => (name === "fg" ? " #123 " : ""));
+  assert.deepEqual(Object.keys(got), Object.keys(TOKENS));
+  assert.equal(got.fg, "#123");
+  assert.equal(got.bg, TOKENS.bg);
+  assert.equal(got["glyph-held"], '"+"');
+});
+
+test("a folder's boxes: read, checked, a host entry each folder, and a box-only folder kept off the page's origin", () => {
+  const dir = folder("chart", { name: "chart", box: [{ name: "chart", slot: "right", title: "Chart", src: "box/chart.html" }] });
+  const f = readFolder(dir);
+  assert.deepEqual(f.box, [{ name: "chart", slot: "right", title: "Chart", src: "box/chart.html" }]);
+  assert.deepEqual(boxEntries([f], "http://127.0.0.1:5283/"), [
+    { id: "box-chart", plugin: "plugins/box/host.ts", config: { plugin: "chart", boxes: f.box, origin: "http://127.0.0.1:5283/" } },
+  ]);
+  assert.deepEqual(boxFolders([f]), { chart: f.dir });
+  assert.deepEqual(mounts([f]), {});
+  const both = readFolder(folder("both", { name: "both", page: [{ id: "p", plugin: "p.ts" }], box: [{ name: "b", slot: "left", src: "b.html" }] }));
+  assert.deepEqual(mounts([both]), { both: both.dir });
+
+  for (const box of [{ name: "x", slot: "left", src: "../out.html" }, { name: "x", slot: "left", src: "x.js" }, { name: "x y", slot: "left", src: "x.html" }, { name: "x", src: "x.html" }]) {
+    assert.throws(() => readFolder(folder("bad", { name: "bad", box: [box] })), /box/);
+  }
+});
+
+test("the box server: its files sealed by the policy, nothing outside the folder, only the page frames it", async () => {
+  const dir = folder("chart", { name: "chart", box: [{ name: "chart", slot: "right", src: "box/chart.html" }] }, {
+    "box/chart.html": "<!doctype html><p>chart</p>",
+    "box/chart.ts": "const n: number = 1; export default n;",
+    "secret.txt": "no",
+  });
+  folder("other", { name: "other" }, { "x.html": "<p>other</p>" });
+  let port = 0;
+  const rt = new Runtime();
+  const loader = new Loader(rt, { base: "mem:/", import: async () => ({ default: boxServer as Plugin }) });
+  await loader.apply([{ id: "box-server", plugin: "s.ts", config: { port: 0, folders: { chart: dir }, ancestors: ["http://127.0.0.1:5280"], onListen: (p: number) => (port = p) } }]);
+  await rt.settle();
+  try {
+    const at = `http://127.0.0.1:${port}`;
+    const page = await fetch(`${at}/chart/box/chart.html`);
+    assert.equal(page.status, 200);
+    const csp = page.headers.get("content-security-policy") ?? "";
+    assert.equal(csp, boxPolicy(["http://127.0.0.1:5280"]));
+    assert.match(csp, /^sandbox allow-scripts;/);
+    assert.match(csp, /connect-src 'none'/);
+    assert.match(csp, /frame-ancestors http:\/\/127\.0\.0\.1:5280$/);
+    assert.doesNotMatch(csp, /allow-same-origin/);
+    assert.equal(page.headers.get("access-control-allow-origin"), "*");
+
+    const ts = await fetch(`${at}/chart/box/chart.ts`, { headers: { origin: "null" } });
+    assert.equal(ts.status, 200);
+    assert.equal(ts.headers.get("content-type"), "text/javascript");
+    assert.doesNotMatch(await ts.text(), /: number/);
+    const frame = await fetch(at + FRAME);
+    assert.equal(frame.status, 200);
+    assert.match(await frame.text(), /archipelago\.box/);
+
+    assert.equal((await fetch(`${at}/chart/secret.txt`)).status, 404);
+    for (const out of ["/chart/%2e%2e/other/x.html", "/chart/..%5c..%5cother%5cx.html", "/chart/box/..%2f..%2f..%2fother%2fx.html"]) {
+      const r = await fetch(at + out);
+      assert.ok(r.status === 403 || r.status === 404, `${out}: ${r.status}`);
+    }
+    assert.equal((await fetch(`${at}/other/x.html`)).status, 404);
+    assert.equal((await fetch(`${at}/chart/box/chart.html`, { headers: { origin: "http://evil.example" } })).status, 403);
+    assert.equal((await fetch(`${at}/chart/box/chart.html`, { method: "POST" })).status, 405);
+  } finally {
+    await loader.apply([]);
+  }
+});
+
+test("through the bridge: a box reads the map and its action is credited to the plugin, not the person at the page", async () => {
+  // What the bridge waits for that this test doesn't use.
+  const rest: Plugin = {
+    id: "rest",
+    apply(ctx) {
+      for (const k of ["agent.tree", "exchange.read", "exchange.watch", "docs.read", "claim.read"]) ctx.provide(k, () => ({ nodes: () => [], watch: () => () => {} }));
+    },
+  };
+  let port = 0;
+  const modules: Record<string, Plugin> = { graph, action, types, work, record, actor, links, items, rest, bridge: bridge as Plugin };
+  const tree: Entry[] = ["graph", "action", "types", "work", "record", "actor", "links", "items", "rest"].map((id) => ({ id, plugin: `${id}.ts` }));
+  tree.push({ id: "bridge", plugin: "bridge.ts", config: { port: 0, actor: { id: "person:owner", kind: "person" }, onListen: (p: number) => (port = p) } });
+  const rt = new Runtime();
+  const errors: unknown[] = [];
+  rt.onError = (_f, e) => errors.push(e);
+  const loader = new Loader(rt, { base: "mem:/", import: async (u) => ({ default: modules[u.slice("mem:/".length, -3)] }) });
+  await loader.apply(tree);
+  await rt.settle();
+  assert.deepEqual(errors, []);
+  assert.deepEqual(loader.status().filter((s) => s.state !== "active").map((s) => `${s.id} ${s.missing}`), []);
+  assert.ok(KEYS.length);
+  try {
+    const call = bridgeCall(`http://127.0.0.1:${port}/`);
+    const made = await answer("chart", msg(1, "action.invoke", "invoke", [{ action: "items.create", input: { type: "work", title: "Drawn from a box" }, reason: "the box made it" }]), call);
+    const out = made?.value as unknown as { ok: boolean; output: { id: string }; committed: { header: { actor: Actor; authority: { of: string } } } };
+    assert.equal(out.ok, true, JSON.stringify(made));
+    assert.deepEqual(out.committed.header.actor, { id: "box:chart", kind: "agent" });
+    assert.equal(out.committed.header.authority.of, "agent");
+
+    const read = await answer("chart", msg(2, "graph.read", "get", [[out.output.id]]), call);
+    assert.equal((read?.value as { fields: { title: string } }[])[0]!.fields.title, "Drawn from a box");
+
+    // A refused action comes back refused, not thrown.
+    const no = await answer("chart", msg(3, "action.invoke", "invoke", [{ action: "items.create", input: { type: "no-such-type" }, reason: "r" }]), call);
+    assert.equal((no?.value as { ok: boolean }).ok, false);
+    assert.deepEqual(boxActor("chart"), { id: "box:chart", kind: "agent" });
+  } finally {
+    await loader.apply([]);
+  }
+});

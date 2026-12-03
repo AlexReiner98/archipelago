@@ -1,0 +1,125 @@
+/**
+ * box: a plugin's page code the map doesn't trust, in a sandboxed frame.
+ * Edition 14, proposed. See box.md.
+ *
+ * A box is not a capability: nothing is injected. It is a format, like a
+ * frame or a change set: what a page host puts around a box, and the
+ * messages that pass between them. The host fills a slot with the frame
+ * and answers its messages; the frame reaches the map only through them,
+ * as the plugin, never as the person at the page.
+ */
+import type { Invocation } from "./action.ts";
+import type { Actor, Json, Term } from "./common.ts";
+
+/**
+ * The frame's `sandbox` attribute: scripts, and nothing else. Never
+ * `allow-same-origin`: without it the frame's origin is opaque, so it
+ * reads no cookie, no storage and no DOM of the page, whatever it is
+ * served from.
+ */
+export const SANDBOX = "allow-scripts";
+
+/**
+ * The Content-Security-Policy a box's files are served with, for the
+ * pages that may hold it (`ancestors`, their origins). `sandbox` holds a
+ * box opened on its own as it holds one in a frame; `connect-src 'none'`
+ * leaves the frame no network of its own, so the messages are its one
+ * way out; script, style, picture and font come from the box's own
+ * server, styles inline too.
+ */
+export function boxPolicy(ancestors: readonly string[]): string {
+  return [
+    `sandbox ${SANDBOX}`,
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "connect-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+    `frame-ancestors ${ancestors.length ? ancestors.join(" ") : "'none'"}`,
+  ].join("; ");
+}
+
+/** What a box is, as a plugin folder declares it (`box` in its archipelago.json). */
+export interface BoxDef {
+  /** Unique within the folder, stable across reloads: the fill's name. */
+  name: string;
+  /** The slot it fills: a region (`REGIONS`, slot.ts) or a declared slot. */
+  slot: string;
+  /** Its HTML file, relative to the folder. */
+  src: string;
+  /** What a frame shows for it (FillDef `title`). */
+  title?: string;
+  /** Shown only while `here` matches (FillDef `when`). */
+  when?: Record<string, Json>;
+}
+
+/** Who a box acts as: the plugin (its folder's name), an agent, never the person at the page. */
+export const boxActor = (plugin: string): Actor => ({ id: `box:${plugin}`, kind: "agent" });
+
+/**
+ * What a box may call, by key and method: bounded reads of the graph, and
+ * running an action. Anything else is refused before it leaves the page.
+ */
+export const BOX_CALLS: Readonly<Record<string, readonly string[]>> = {
+  "graph.read": ["get", "of", "links"],
+  "action.invoke": ["invoke"],
+};
+
+/** Every message, both ways, carries this; any other message is not the box's. */
+export const CHANNEL = "archipelago.box";
+
+/** The frame says it is listening: the host answers with the tokens. */
+export interface BoxReady {
+  channel: typeof CHANNEL;
+  ready: true;
+}
+
+/** A call: `key` and `method` from `BOX_CALLS`, its `args` as JSON. */
+export interface BoxCall {
+  channel: typeof CHANNEL;
+  /** The frame's own number for it; the answer carries it back. */
+  id: number;
+  key: string;
+  method: string;
+  args: Json[];
+}
+
+/** `action.invoke`'s call, typed. */
+export type BoxInvoke = BoxCall & { key: "action.invoke"; method: "invoke"; args: [Invocation] };
+
+/** How tall the frame's content is, in CSS pixels: the host sizes the frame to it. */
+export interface BoxSize {
+  channel: typeof CHANNEL;
+  height: number;
+}
+
+export type FromBox = BoxReady | BoxCall | BoxSize;
+
+/** A call's answer: `value`, or `error` and the refusal when there is one. */
+export interface BoxAnswer {
+  channel: typeof CHANNEL;
+  id: number;
+  value?: Json;
+  error?: string;
+  refusal?: Json;
+}
+
+/**
+ * The style tokens (style.md) as the page has them where the frame is: a
+ * value for every name in `TOKENS`, sent on `ready` and again whenever
+ * they change. The frame sets each as a custom property on its own root.
+ */
+export interface BoxTokens {
+  channel: typeof CHANNEL;
+  tokens: Record<string, string>;
+}
+
+export type ToBox = BoxAnswer | BoxTokens;
+
+/** The box vocabulary, edition 14. */
+export const terms: Term[] = [
+  { term: "box", doc: "A plugin's page code the map doesn't trust, in a sandboxed frame from another origin; it reaches the map only through messages, as the plugin.", since: 14 },
+];

@@ -21,11 +21,15 @@
  * set. A folder that can't be read is left out, in one line (`loadFolders`).
  *
  * Node only. A folder's plugins are trusted like any other: there is no
- * sandbox.
+ * sandbox. A folder's `box` is the exception: views the map doesn't trust,
+ * each in a sandboxed frame from the box server's origin (spec/box.md),
+ * listed with its own page entry (`boxEntries`). A folder with boxes and
+ * no `page` entries isn't served on the page's origin at all (`mounts`).
  */
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { delimiter, isAbsolute, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { BoxDef } from "../spec/box.ts";
 import type { Entry } from "./loader.ts";
 
 /** What a folder's name may be: it is a path segment of the page's URLs. */
@@ -41,6 +45,8 @@ export interface Folder {
   /** Entries as the folder gives them, paths relative to it. */
   server: Entry[];
   page: Entry[];
+  /** Views the map doesn't trust, each in a sandboxed frame (spec/box.md). */
+  box: BoxDef[];
 }
 
 const entries = (v: unknown, where: string, dir: string): Entry[] => {
@@ -57,6 +63,26 @@ const entries = (v: unknown, where: string, dir: string): Entry[] => {
   });
 };
 
+/** A box's name: a fill's, and part of nothing else. */
+const BOX_NAME = /^[A-Za-z0-9][\w.-]{0,63}$/;
+
+const boxes = (v: unknown, where: string, dir: string): BoxDef[] => {
+  if (v === undefined) return [];
+  if (!Array.isArray(v)) throw new Error(`${where}: a list of boxes`);
+  const names = new Set<string>();
+  return v.map((b, i) => {
+    if (!b || typeof b !== "object" || typeof b.name !== "string" || !BOX_NAME.test(b.name) || typeof b.slot !== "string" || typeof b.src !== "string")
+      throw new Error(`${where}[${i}]: a box is { name, slot, src }, its name letters, digits, ".", "_" and "-"`);
+    if (names.has(b.name)) throw new Error(`${where}[${i}]: two boxes are named ${b.name}`);
+    names.add(b.name);
+    const file = resolve(dir, b.src);
+    if (isAbsolute(b.src) || !file.startsWith(dir + sep) || !/\.html$/i.test(b.src)) throw new Error(`${where}[${i}]: ${b.src} is not an .html file inside the folder`);
+    if (b.title !== undefined && typeof b.title !== "string") throw new Error(`${where}[${i}]: title is a string`);
+    if (b.when !== undefined && (!b.when || typeof b.when !== "object" || Array.isArray(b.when))) throw new Error(`${where}[${i}]: when is an object`);
+    return { name: b.name, slot: b.slot, src: b.src.replaceAll("\\", "/"), ...(b.title !== undefined ? { title: b.title } : {}), ...(b.when ? { when: b.when } : {}) };
+  });
+};
+
 /** Reads a folder's manifest; throws, saying what to fix, when it won't do. */
 export function readFolder(dir: string): Folder {
   const abs = resolve(dir);
@@ -67,10 +93,10 @@ export function readFolder(dir: string): Folder {
   } catch (e) {
     throw new Error(`plugin folder ${abs}: no readable ${MANIFEST} (${(e as Error).message})`);
   }
-  const m = raw as { name?: unknown; server?: unknown; page?: unknown };
+  const m = raw as { name?: unknown; server?: unknown; page?: unknown; box?: unknown };
   if (typeof m.name !== "string" || !FOLDER_NAME.test(m.name))
     throw new Error(`${file}: "name" is lowercase letters, digits, ".", "_" and "-", as it is part of the page's URLs`);
-  return { name: m.name, dir: abs, server: entries(m.server, `${file} server`, abs), page: entries(m.page, `${file} page`, abs) };
+  return { name: m.name, dir: abs, server: entries(m.server, `${file} server`, abs), page: entries(m.page, `${file} page`, abs), box: boxes(m.box, `${file} box`, abs) };
 }
 
 /** The folders a list names (`--plugins`, or `ARCHIPELAGO_PLUGINS` split on the path delimiter). Two of one name are refused. */
@@ -230,5 +256,24 @@ export const mountOf = (name: string) => `/ext/${name}/`;
 export const pageEntries = (folders: Folder[]): Entry[] =>
   folders.flatMap((f) => f.page.map((e) => (e.plugin ? { ...e, plugin: mountOf(f.name) + e.plugin.replaceAll("\\", "/") } : e)));
 
-/** The page server's mounts: each folder's name to its folder. */
-export const mounts = (folders: Folder[]): Record<string, string> => Object.fromEntries(folders.map((f) => [f.name, f.dir]));
+/**
+ * The page server's mounts: each folder's name to its folder. A folder with
+ * boxes and no page entries is left out: its files are served only by the
+ * box server, never on the page's origin.
+ */
+export const mounts = (folders: Folder[]): Record<string, string> =>
+  Object.fromEntries(folders.filter((f) => f.page.length || !f.box?.length).map((f) => [f.name, f.dir]));
+
+/** The box server's folders: each that has boxes, its name to its folder (plugins/box/server.ts). */
+export const boxFolders = (folders: Folder[]): Record<string, string> =>
+  Object.fromEntries(folders.filter((f) => f.box?.length).map((f) => [f.name, f.dir]));
+
+/**
+ * The page's entries for the folders' boxes: one box host (plugins/box/host.ts)
+ * for each folder that has any, its boxes acting as that folder's plugin.
+ * `origin` is the box server's, ending in `/`.
+ */
+export const boxEntries = (folders: Folder[], origin: string): Entry[] =>
+  folders
+    .filter((f) => f.box?.length)
+    .map((f) => ({ id: `box-${f.name}`, plugin: "plugins/box/host.ts", config: { plugin: f.name, boxes: f.box, origin } }));

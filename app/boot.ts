@@ -88,9 +88,13 @@ const tree = (await pageEntries()).map((e): Entry => {
   if (e.plugin === "plugins/serving/view.ts") return { ...e, config: { ...(e.config as object), hot } };
   return e;
 });
+// A box host calls the map through the bridge, as its plugin (plugins/box).
+const folder = (await folderEntries()).map((e): Entry =>
+  e.plugin === "plugins/box/host.ts" ? { ...e, config: { ...(e.config as object), bridge } } : e,
+);
 const host = await startBrowser({
   base: new URL("../", location.href).href,
-  tree: [...tree, ...(await folderEntries())],
+  tree: [...tree, ...folder],
 });
 started = host;
 host.onHot = () => asked.forEach((on) => on());

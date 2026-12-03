@@ -12,7 +12,7 @@ stripping) and in the browser (the dev server strips types).
 | [watch.ts](watch.ts) | Watches directories for both hosts' HMR | |
 | [node.ts](node.ts) | Node host: resolve hook, HMR of the directories it is given | |
 | [serve.ts](serve.ts) | Dev server for the browser: types stripped, HMR pushed; with `files`, that folder's raster images at `/files/`; with `mounts`, plugin folders at `/ext/<name>/`, watched too | |
-| [folders.ts](folders.ts) | Plugin folders kept outside this repository: their `<folder>/archipelago.json`, read into server and page entries | |
+| [folders.ts](folders.ts) | Plugin folders kept outside this repository: their `<folder>/archipelago.json`, read into server and page entries, and boxes (spec/box.md) | |
 | [guard.ts](guard.ts) | What every local server checks first: its own Host, and no foreign Origin | |
 | [browser.ts](browser.ts) | Browser host | |
 
@@ -112,6 +112,12 @@ names it and lists its entries, paths relative to it:
   `tree`), which [app/boot.ts](../app/boot.ts) starts with. A host leaves a
   page plugin out of that list by id; a server that lists none gets the
   page's whole own list.
+- `box` lists views the map doesn't trust, each in a sandboxed frame from
+  an origin of its own (three ports above the page), reaching the map
+  only as the plugin ([spec/box.md](../spec/box.md),
+  [plugins/box](../plugins/box/README.md)). A folder with boxes and no
+  `page` entries isn't served at `/ext/<name>/`: its files are on the box
+  server only.
 - Its code imports this repository by package name:
   `from "archipelago/spec/graph.ts"`. The Node host resolves it to the
   checkout that serves ([node.ts](node.ts)), and the page server rewrites

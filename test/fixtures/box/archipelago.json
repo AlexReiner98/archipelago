@@ -1,0 +1,4 @@
+{
+  "name": "probe",
+  "box": [{ "name": "probe", "slot": "right", "title": "Probe", "src": "box/probe.html" }]
+}

@@ -1,0 +1,45 @@
+# box
+
+A plugin's page code the map doesn't trust, in a sandboxed frame
+([spec/box.md](../../spec/box.md)). A plugin folder says its boxes under
+`box` in its `archipelago.json`; each fills a slot like any view, and
+reaches the map only through messages to the page, as the plugin.
+
+- [host.ts](host.ts), the page side (`box`): fills each box's slot with
+  `<iframe sandbox="allow-scripts">` from the box server's origin, and
+  answers the frame's messages. A message is the box's by the window it
+  came from. Only `BOX_CALLS` pass (`graph.read` `get`, `of`, `links`;
+  `action.invoke`), to the bridge's `/call` naming the actor
+  `box:<plugin>`, so each change set is the plugin's, never the person's
+  at the page; an invocation's authority is always the box's own
+  judgment. The style tokens go to the frame on `ready` and whenever they
+  change. One entry per folder with boxes (`boxEntries` in
+  [runtime/folders.ts](../../runtime/folders.ts)); the page adds the
+  bridge's address ([app/boot.ts](../../app/boot.ts)).
+- [server.ts](server.ts), the server side (`box-server`): serves the
+  folders' files on an origin of their own, three ports above the page
+  ([app/server.ts](../../app/server.ts)), each with `boxPolicy`: a
+  sandbox even when opened on its own, no network, framed only by the
+  page's origins. Nothing outside a folder. A folder with boxes and no
+  `page` entries isn't served on the page's origin at all.
+- [frame.ts](frame.ts), the box's side, at `/@box/frame.js`: `call` and
+  `invoke`, the tokens set on the box's root as they come (firing
+  `style:changed`), and the frame sized to its content.
+
+```json
+{ "name": "chart",
+  "box": [{ "name": "chart", "slot": "right", "title": "Chart", "src": "box/chart.html" }] }
+```
+
+```js
+// box/chart.js, loaded by box/chart.html as a module
+import { call, invoke } from "/@box/frame.js";
+const [item] = await call("graph.read", "get", [["i_1"]]);
+await invoke({ action: "items.create", input: { type: "work", title: "Seen" }, reason: "the chart marked it" });
+```
+
+Tested in `test/box.test.ts` (the calls, the policy, a folder's boxes, and
+an action through a real bridge credited to the plugin) and
+`test/box-browser.test.ts` (in headless Chrome or Edge: the box draws in
+its slot, gets the tokens, reads and acts as the plugin, and reaches none
+of the page's DOM, cookies, storage or network).
