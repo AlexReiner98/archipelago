@@ -13,6 +13,7 @@ a plugin changing data does it through an action too. Types:
 | `action.list` | The declared actions and their schemas |
 | `action.invoke` | Run one |
 | `action.attest` (11) | Run one on a test's word, at the version of its inputs |
+| `action.refusals` (13) | The record of refused calls |
 
 An `action.input` refusal says how to fix the input (11): see below.
 
@@ -117,3 +118,27 @@ ctx["action.attest"].invoke({ action, input, attest: { test, version }, reason }
   version back, and undefined for anyone else's change.
 - Otherwise it is `action.invoke`: one change set, applied or refused
   whole, and undone like any other.
+
+## The record of refusals
+
+Edition 13, proposed. Every call `action.invoke` or `action.attest`
+answers `{ ok: false }` is recorded, whoever refused it: the action
+itself, an input that didn't fit, or a stage of the write chain (the
+schema, or a check a plugin added). A rule that refuses leaves a trace a
+person can read later, not only words the caller saw once.
+
+```ts
+ctx["action.refusals"].list({ by: "acme" }, { limit: 50 })
+  → { items: RefusalRecord[], next? }
+ctx["action.refusals"].watch({ action: "items.set" }, (record) => …)
+```
+
+- A `RefusalRecord` says when, the action called, who called (the
+  plugin, and the actor and run where its context has them), the
+  authority and reason given, and the `Refusal` as the caller got it,
+  whose `by` names who refused. Never the input or the facts.
+- `list` is newest first, at most `LIMIT_MAX` a page; a cursor goes on to
+  older records whatever was recorded since. `action` narrows to the
+  action called, `by` to the plugin that refused.
+- The provider keeps the newest, up to a limit of its own; reading leaves
+  no record.

@@ -23,6 +23,12 @@
  * be named: a caller can say it is less than the person at the page, never
  * someone else.
  *
+ * With `config.plugins` set, code outside the map connects as a plugin at a
+ * distance (remote.ts): on its own stream, `POST /plugin { stream, id }`,
+ * then `POST /plugin/add { stream, kind, def }` for a flavour, a kind of
+ * link, an action or a check, and `POST /answer { stream, ask, ... }` for
+ * each ask that comes down the stream. Off unless configured.
+ *
  * Behind a host that signs people in, many people can share one map:
  * `config.personHeader` names the header that host sets on every request
  * (`personActor`), and each `/call` acts as that person (`person:<value>`)
@@ -35,6 +41,7 @@ import type { Actor, Dispose } from "../../spec/common.ts";
 import { META } from "../../spec/common.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { refuse } from "../../runtime/guard.ts";
+import { remotes, streamId, type RemoteConfig } from "./remote.ts";
 
 /** The core's keys served. Each is injected, so the bridge waits for all of them. */
 export const KEYS = [
@@ -43,6 +50,7 @@ export const KEYS = [
   "exchange.watch",
   "action.list",
   "action.invoke",
+  "action.refusals",
   "graph.read",
   "graph.all",
   "graph.watch",
@@ -84,6 +92,12 @@ export interface BridgeConfig {
    * it is refused. Only behind a host that replaces it on every request.
    */
   personHeader?: string;
+  /**
+   * Lets code outside the map connect as plugins at a distance (remote.ts):
+   * types, actions and checks under their own names, gone when they
+   * disconnect. Absent, none can.
+   */
+  plugins?: RemoteConfig;
   onListen?: (port: number) => void;
 }
 
@@ -160,11 +174,19 @@ const bridge: Plugin<BridgeConfig> = {
     const send = (res: ServerResponse, status: number, value: unknown) =>
       res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
     const push = (res: ServerResponse, value: unknown) => res.write(`data: ${JSON.stringify(value)}\n\n`);
+    const remote = config.plugins
+      ? remotes(ctx, config.plugins, (stream, value) => {
+          const s = streams.get(stream);
+          if (s) push(s.res, value);
+          return !!s;
+        })
+      : undefined;
     const close = (id: string) => {
       const s = streams.get(id);
       if (!s) return;
       streams.delete(id);
       for (const d of s.watches.values()) void d();
+      void remote?.close(id).catch((err) => ctx.runtime.report(ctx.fiber, err));
     };
 
     const server = createServer(async (req, res) => {
@@ -183,7 +205,7 @@ const bridge: Plugin<BridgeConfig> = {
           return send(res, 200, { keys: [...KEYS, ...more.keys()], sync });
         }
         if (req.method === "GET" && path === "/events") {
-          const id = Math.random().toString(36).slice(2);
+          const id = streamId();
           res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
           streams.set(id, { res, watches: new Map() });
           push(res, { stream: id });
@@ -201,6 +223,22 @@ const bridge: Plugin<BridgeConfig> = {
           try {
             const value = await method(msg.key, msg.method, at ? ctx.intercept({ [META.actor]: at }) : as)(...(msg.args ?? []));
             return send(res, 200, { value: value ?? null });
+          } catch (err) {
+            const refusal = (err as { refusal?: unknown }).refusal;
+            return send(res, 200, { error: (err as Error).message ?? String(err), ...(refusal ? { refusal } : {}) });
+          }
+        }
+        if (path === "/plugin" || path === "/plugin/add" || path === "/plugin/drop" || path === "/answer") {
+          if (!remote) return send(res, 404, { error: "this map takes no plugins at a distance (bridge config.plugins)" });
+          const person = personActor(req, config.personHeader);
+          if (person && "error" in person) return send(res, 200, { error: person.error });
+          if (!streams.has(msg.stream)) return send(res, 404, { error: "no such stream" });
+          try {
+            if (path === "/plugin") await remote.connect(msg.stream, msg.id);
+            if (path === "/plugin/add") return send(res, 200, { value: await remote.add(msg.stream, msg.kind, msg.def) });
+            if (path === "/plugin/drop") await remote.drop(msg.stream, Number(msg.n));
+            if (path === "/answer" && !remote.answer(msg.stream, Number(msg.ask), msg)) return send(res, 200, { error: "no such ask: answered already, or too late" });
+            return send(res, 200, { value: true });
           } catch (err) {
             const refusal = (err as { refusal?: unknown }).refusal;
             return send(res, 200, { error: (err as Error).message ?? String(err), ...(refusal ? { refusal } : {}) });

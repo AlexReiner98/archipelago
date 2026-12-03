@@ -2,7 +2,7 @@
 
 Server capabilities in the browser. [server.ts](server.ts) (Node) serves
 `agent.tree`, `exchange.read`, `exchange.watch`,
-`action.list`, `action.invoke`, `graph.read`, `graph.all`, `graph.watch`, `types.read`, `types.mark` (edition 10), `docs.read` and `claim.read` over HTTP and
+`action.list`, `action.invoke`, `action.refusals` (edition 13), `graph.read`, `graph.all`, `graph.watch`, `types.read`, `types.mark` (edition 10), `docs.read` and `claim.read` over HTTP and
 one event stream; [client.ts](client.ts) (the page) provides the same keys
 by calling it. Plugins in the page inject them as if they ran there.
 
@@ -44,3 +44,41 @@ by calling it. Plugins in the page inject them as if they ran there.
 - The client also provides `bridge.link`, its own key: `state()` is
   `open` while the stream is up and `down` once it errs, and `watch(on)`
   hears each change. The status region shows it (plugins/activity).
+
+## Plugins at a distance
+
+Code that runs outside the map (in a locked box, or a script) can add what
+a plugin adds, through the bridge, without running inside the server
+([remote.ts](remote.ts)). Off unless the server's bridge has
+`config.plugins` (`{ wait?: ms }`, default 3000, at most 30000).
+
+1. Open a stream, `GET /events`; its first message names it. Its id is
+   not guessable: whoever holds it answers for the plugin on it.
+2. `POST /plugin { stream, id }` connects a plugin named `id` (lowercase
+   letters, digits and `-`). A name a loaded plugin or the spec has is
+   refused. It becomes a child plugin of the bridge that injects only
+   `types.define`, `action.register`, `graph.stage` and `graph.read`:
+   never `loader.*`, nor any other key.
+3. `POST /plugin/add { stream, kind, def }` adds, under its own name, and
+   answers a number for `POST /plugin/drop { stream, n }`:
+   - `flavour` or `link`: a `FlavourDef` or `LinkDef` named `<id>.…`
+     ([types](../../spec/types.md)).
+   - `action`: `{ name, title, doc?, input, output? }`, named `<id>.…`. When
+     it is called, the stream carries `{ ask, kind: "action", name, input,
+     actor, authority, reason }`, and the remote answers
+     `POST /answer { stream, ask, value?, facts?, refuse? }`: the output,
+     the facts written into the call's change set (`[op, id, field,
+     value]`, through the write chain like any), or a refusal's words.
+   - `check`: `{ name, types }`. Before a change set touching an item of
+     one of `types` (1 to 50) is saved, the stream carries `{ ask, kind:
+     "check", name, change }` and the map waits `wait` ms. `{ ok: true }`
+     lets it pass; anything else is refused, `bridge.refused` with the
+     remote's words (`refuse`) or `bridge.no_answer`, `by` the plugin and
+     the check. An undo is never asked: anything applied can be undone.
+4. Everything it added goes when its stream closes, and with the bridge.
+
+Changes its actions make are credited to whoever called them, with the
+plugin's id in the change set's header. Every refusal is recorded by the
+action plugin (`action.refusals`), and shown on the action plugin's page
+in Plugins. Behind a host that signs people in (`config.personHeader`),
+these calls need the person too. Tested in `test/bridge-plugin.test.ts`.

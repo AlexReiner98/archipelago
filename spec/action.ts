@@ -2,7 +2,7 @@
  * action: the one way anyone changes anything. See action.md.
  */
 import type { ChangeSetId, Committed, Fact } from "./changeset.ts";
-import type { Actor, Authority, Caller, Capability, Dispose, Id, Json, PluginId, Refusal } from "./common.ts";
+import type { Actor, Authority, Caller, Capability, Dispose, Id, Json, Page, PageRequest, PluginId, Refusal, Time } from "./common.ts";
 
 /** A JSON Schema (2020-12) object. Kept loose here; the schema plugin checks it. */
 export type JsonSchema = { [key: string]: Json };
@@ -154,11 +154,59 @@ export function attested(header: { actor: Actor; authority: Authority }): Attest
   return { test: m[1]!, version: m[2]! };
 }
 
+/**
+ * One refused call, as `action.refusals` keeps it (edition 13): an action
+ * that refused, an input that didn't fit, or a set a stage of the write
+ * chain refused. Never the input or the facts: a refusal's words are what
+ * is kept.
+ */
+export interface RefusalRecord {
+  /** The record's own id. */
+  id: string;
+  time: Time;
+  /** The action called, as the call named it. */
+  action: string;
+  /** Who called: the plugin, and the actor and run where its context has them. */
+  plugin: PluginId;
+  actor?: Actor;
+  run?: string;
+  authority: Authority;
+  reason: string;
+  /** The refusal, as the caller was given it. Its `by` says who refused. */
+  refused: Refusal;
+}
+
+/** Which records. Every key narrows; none means all. */
+export interface RefusalFilter {
+  /** The action called. */
+  action?: string;
+  /** The plugin that refused (`refused.by.plugin`). */
+  by?: PluginId;
+}
+
+/**
+ * `action.refusals`, edition 13: the record of refused calls, every one
+ * that `action.invoke` or `action.attest` answered `{ ok: false }`. Its
+ * provider keeps the newest, up to a limit of its own. Reading it leaves
+ * no record.
+ */
+export interface ActionRefusals {
+  /**
+   * Newest first, at most LIMIT_MAX a page. A cursor goes on to older
+   * records whatever was recorded since, and gives an empty last page once
+   * no older one is kept.
+   */
+  list(filter?: RefusalFilter, page?: PageRequest): Promise<Page<RefusalRecord>>;
+  /** Calls `on` with each matching record as it is made. */
+  watch(filter: RefusalFilter, on: (record: RefusalRecord) => void): Dispose;
+}
+
 export interface Capabilities {
   "action.register": ActionRegister;
   "action.list": ActionList;
   "action.invoke": ActionInvoke;
   "action.attest": ActionAttest;
+  "action.refusals": ActionRefusals;
 }
 
 export const capabilities: Capability[] = [
@@ -166,4 +214,5 @@ export const capabilities: Capability[] = [
   { key: "action.list", since: 1, doc: "The declared actions, with their input and output schemas." },
   { key: "action.invoke", since: 1, doc: "Runs an action; everything it writes becomes one change set, applied or refused whole." },
   { key: "action.attest", since: 11, doc: "Runs an action on a test's word at a version: the change set's actor is the test, its authority the test's." },
+  { key: "action.refusals", since: 13, doc: "The record of refused calls, newest first in bounded pages, and live: who called, what, and why it was refused." },
 ];

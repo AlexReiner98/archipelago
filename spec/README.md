@@ -10,7 +10,7 @@ This is **edition 13**. A capability that came after edition 1 shows the edition
 | Contract | Capabilities | What it is |
 |---|---|---|
 | [graph](graph.md) | `graph.read` `graph.watch` `graph.stage` `graph.commit` `graph.all` (12) `graph.scoped` (13) `graph.reads` (13) | The graph plugin stores items and links. |
-| [action](action.md) | `action.register` `action.list` `action.invoke` `action.attest` (11) | Every change goes through a declared action, whether a person or an agent makes it. |
+| [action](action.md) | `action.register` `action.list` `action.invoke` `action.attest` (11) `action.refusals` (13) | Every change goes through a declared action, whether a person or an agent makes it. |
 | [agent](agent.md) | `agent.node` `agent.tree` `agent.run` `agent.facts` (5) `agent.gate` (5) | Everything the map says to an agent and everything the agent does passes through one service. |
 | [exchange](exchange.md) | `exchange.append` `exchange.read` `exchange.watch` | One event for each thing that passes between the map and an agent. |
 | [slot](slot.md) | `slot.declare` `slot.fill` `slot.read` `slot.arrange` (8) | How the UI is put together out of plugins. |
@@ -43,7 +43,9 @@ of them ([graph](graph.md)), which the [graph-scope](../plugins/graph-scope/READ
 plugin provides. The Plugins view shows declared effects
 ([docs](../plugins/docs/README.md)) and scoped reads. It also adds
 `loader.entries`, a swap that changes a group of plugins or none of them, and
-the template with the plugins added since the start ([loader](loader.md)). Edition 12 adds `graph.all`, every item a page
+the template with the plugins added since the start ([loader](loader.md)). It also adds
+`action.refusals`, the record of every refused call, so a rule that says no
+leaves a trace a person can read ([action](action.md)). Edition 12 adds `graph.all`, every item a page
 at a time, for a checkpoint of the log now that the log is the truth
 ([graph](graph.md)). Edition 11 adds
 `types.acyclic`, kinds of link a plugin holds acyclic, which the schema plugin

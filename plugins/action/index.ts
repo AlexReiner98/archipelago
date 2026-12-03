@@ -1,7 +1,8 @@
 /**
  * The action plugin: the one way anyone changes anything. Provides
- * action.register, action.list, action.invoke and action.attest (edition
- * 11: a change on a test's word) (spec/action.md), and is the only plugin
+ * action.register, action.list, action.invoke, action.attest (edition
+ * 11: a change on a test's word) and action.refusals (edition 13: the
+ * record of every refused call) (spec/action.md), and is the only plugin
  * given graph.commit. An input that doesn't fit its action's schema is
  * refused with how to fix it (input.ts, edition 11).
  *
@@ -10,12 +11,13 @@
  * writes, with the actions it calls, is one change set, committed when the
  * outermost action returns, or nothing at all.
  */
-import type { ActionAttest, ActionContext, ActionDef, ActionInfo, ActionInvoke, ActionList, ActionRegister, Outcome } from "../../spec/action.ts";
+import type { ActionAttest, ActionContext, ActionDef, ActionInfo, ActionInvoke, ActionList, ActionRefusals, ActionRegister, Outcome } from "../../spec/action.ts";
 import type { Fact } from "../../spec/changeset.ts";
 import type { Actor, Authority, Caller, Dispose, Json, Refusal } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
 import { UNDO } from "../../spec/action.ts";
 import { check, message } from "./input.ts";
+import { RefusalLog } from "./refusals.ts";
 import type { GraphCommit, GraphRead } from "../../spec/graph.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 
@@ -31,11 +33,34 @@ function refusalOf(err: unknown, action: string): Refusal {
   return { code: "action.failed", message: `${action} failed: ${(err as Error)?.message ?? String(err)}`, by: { plugin: "action" } };
 }
 
-const action: Plugin = {
+export interface ActionConfig {
+  /** How many refusals `action.refusals` keeps, the newest. Default 1000. */
+  keep?: number;
+}
+
+const action: Plugin<ActionConfig> = {
   id: "action",
   about: "Runs every change to the map, whoever asks for it, as one change that can be undone.",
   inject: ["graph.commit", "graph.read"],
-  apply(ctx: Context) {
+  apply(ctx: Context, config: ActionConfig = {}) {
+    const keep = config.keep ?? 1000;
+    if (!Number.isInteger(keep) || keep < 1) throw new Error("action: keep is a whole number of refusals, at least 1");
+    const refusals = new RefusalLog(keep, (err) => ctx.runtime.report(ctx.fiber, err));
+    /** Every refused call is recorded (edition 13), then answered. */
+    const record = <O extends Json>(caller: Caller, call: { action: string; authority: Authority; reason: string }, out: Outcome<O>): Outcome<O> => {
+      if (!out.ok) {
+        refusals.add({
+          action: String(call.action),
+          plugin: caller.plugin,
+          ...(caller.actor ? { actor: caller.actor } : {}),
+          ...(caller.run ? { run: caller.run } : {}),
+          authority: call.authority,
+          reason: String(call.reason ?? ""),
+          refused: out.refused,
+        });
+      }
+      return out;
+    };
     const commit = ctx.get<GraphCommit>("graph.commit");
     const graph = ctx.get<GraphRead>("graph.read");
     const actions = new Map<string, Registered>();
@@ -138,19 +163,28 @@ const action: Plugin = {
     };
 
     ctx.provide<ActionInvoke>("action.invoke", (caller: Caller) => ({
-      invoke: <O extends Json = Json>(call: { action: string; input: Json; authority: ActionContext["authority"]; reason: string }) => invoke<O>(caller, call),
+      invoke: async <O extends Json = Json>(call: { action: string; input: Json; authority: ActionContext["authority"]; reason: string }) => record(caller, call, await invoke<O>(caller, call)),
+    }));
+
+    ctx.provide<ActionRefusals>("action.refusals", (_caller, from) => ({
+      list: async (filter, page) => refusals.list(filter, page),
+      watch: (filter, on) => from.effect(() => refusals.watch(filter, on)),
     }));
 
     // A change on a test's word: the test is the actor, its version the basis (edition 11).
+    const attest = async <O extends Json = Json>(caller: Caller, call: { action: string; input: Json; attest: { test: string; version: string }; reason: string }): Promise<Outcome<O>> => {
+      const { test, version } = call.attest ?? ({} as { test: string; version: string });
+      const bad = (message: string): Outcome<O> => ({ ok: false, refused: { code: "action.attest", message, by: { plugin: "action" } } });
+      if (typeof test !== "string" || !test || /\s/.test(test)) return bad("An attestation names its test by id.");
+      if (typeof version !== "string" || !version || /\s/.test(version)) return bad(`Test ${test}'s attestation needs the version of its inputs, one word.`);
+      if (!(await graph.get([test]))[0]) return bad(`Test ${test} isn't on the graph.`);
+      const by: Actor = { id: `test:${test}`, kind: "agent" };
+      return invoke<O>(caller, { action: call.action, input: call.input, authority: { of: "agent", basis: `test ${test} at ${version}` }, reason: call.reason }, by);
+    };
     ctx.provide<ActionAttest>("action.attest", (caller: Caller) => ({
       async invoke<O extends Json = Json>(call: { action: string; input: Json; attest: { test: string; version: string }; reason: string }): Promise<Outcome<O>> {
-        const { test, version } = call.attest ?? ({} as { test: string; version: string });
-        const bad = (message: string): Outcome<O> => ({ ok: false, refused: { code: "action.attest", message, by: { plugin: "action" } } });
-        if (typeof test !== "string" || !test || /\s/.test(test)) return bad("An attestation names its test by id.");
-        if (typeof version !== "string" || !version || /\s/.test(version)) return bad(`Test ${test}'s attestation needs the version of its inputs, one word.`);
-        if (!(await graph.get([test]))[0]) return bad(`Test ${test} isn't on the graph.`);
-        const by: Actor = { id: `test:${test}`, kind: "agent" };
-        return invoke<O>(caller, { action: call.action, input: call.input, authority: { of: "agent", basis: `test ${test} at ${version}` }, reason: call.reason }, by);
+        const authority: Authority = { of: "agent", basis: `test ${call.attest?.test} at ${call.attest?.version}` };
+        return record(caller, { action: call.action, authority, reason: call.reason }, await attest<O>(caller, call));
       },
     }));
   },

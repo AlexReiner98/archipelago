@@ -1,8 +1,8 @@
 # action
 
 The one way anyone changes anything. Provides `action.register`,
-`action.list`, `action.invoke` and `action.attest` (edition 11)
-([spec](../../spec/action.md)); injects `graph.commit`, and should be the
+`action.list`, `action.invoke`, `action.attest` (edition 11) and
+`action.refusals` (edition 13) ([spec](../../spec/action.md)); injects `graph.commit`, and should be the
 only plugin given it, and `graph.read`, to find an attestation's test.
 
 - A name must start with the registering plugin's id; a taken name is refused.
@@ -31,3 +31,9 @@ only plugin given it, and `graph.read`, to find an attestation's test.
   refused (`action.attest`) when the test isn't on the graph or the
   version is missing. The item page's history marks such a change ▲ with
   the version.
+- `action.refusals` records every call answered `{ ok: false }`
+  ([refusals.ts](refusals.ts)): in memory, the newest `config.keep`
+  (1000), gone when the plugin reloads. Its page half,
+  [view.ts](view.ts), shows them on each plugin's page in the Plugins view:
+  the ones it refused, and on action's own page every one, with who called,
+  what, who refused and why.
