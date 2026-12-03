@@ -1,8 +1,8 @@
 # Archipelago
 
-**A typed knowledge graph that you and your agents share, and that you can
-build on.** Declare the kinds of things your work is made of, and the views,
-rules and tools that work with them are plugins on top.
+**A live context layer shared by a team and its AI agents, built from
+swappable plugins.** Every change is recorded, attributed and reversible, so
+you can build on it while it's in use.
 
 https://github.com/user-attachments/assets/33d78d55-55c4-43cb-be13-d03aef9581a8
 
