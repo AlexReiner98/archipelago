@@ -1,0 +1,306 @@
+# vault
+
+Content is sealed per item, so an item can be forgotten while the change
+set log stays add-only. Edition 15, proposed. Types: [vault.ts](vault.ts).
+
+The log is the truth ([changeset](changeset.md)): the journal keeps every
+change set, its facts and inverse whole, and a retraction names the value
+it removes. Without more, removing an item leaves everything it said in
+the journal, its checkpoints, its snapshots and every backup of them. This
+edition seals that content with a key per item, kept apart from the log,
+so destroying the key forgets the item everywhere the log is kept, while
+every entry stays where it was and replay and verify still pass.
+
+It takes the old core's design, which was live (sealed values, digests, a
+key vault, forgetting by destroying the key), and fits it to this one's
+shape: a journal that is a stage after the store, a graph that stays
+plaintext, and retractions that carry their value. Where it departs, it
+says so (below, "Departures").
+
+## Capabilities
+
+| Key | Gives |
+|---|---|
+| `vault.seal` (15) | Seal values with their item's key, made with them; open them |
+| `vault.forget` (15) | Destroy keys for real (the forget's provider only) |
+| `vault.forgotten` (15) | Which keys are gone, in order and live |
+| `graph.forget` (15) | Forgotten values out of the sets the graph keeps ([graph](graph.md)) |
+
+## What is sealed, and with which key
+
+Each item has its own 256-bit key, made the first time something of it is
+sealed. A link is an item, so it has its own. A change set with a reason
+or a basis has one too, under its id.
+
+**Sealed**, with the key of the id the value sits under:
+
+- every field value of an item that is someone's words or figures: `title`,
+  `note`, and every field whose declared kind is `text`, `number`, `date`
+  or `json`;
+- every field not declared at all (anything not known to be structure is
+  sealed);
+- a link's own fields, with the link's key;
+- a change set's `reason` and `authority.basis`, with the change set's key.
+
+**Clear**: what routes, orders, links and verifies without a key.
+
+- every id, every field name, every op;
+- `type`, a link's `from` and `to`, the forget's mark `forgotten`
+  (`CLEAR_FIELDS`);
+- fields of kind `id`, `choice` (a status among them) and `boolean`
+  (`CLEAR_KINDS`);
+- the whole header but `reason` and `authority.basis`: actor, authority's
+  `of`, plugin, action, time, `undoes`, run.
+
+Which fields are sealed is decided once, when a value is written, from the
+item's type as `types.read` has it then (`sealable`). A sealed value says
+it is one, so nothing that reads the log needs the schema, and a field
+whose kind changes later keeps what was sealed sealed.
+
+## The sealed form
+
+```json
+["+", "i_k3", "title", { "$k": 1, "$n": "<nonce>", "$c": "<ciphertext+tag>" }]
+```
+
+- **AES-256-GCM**, a 12-byte random nonce (`$n`) and the 16-byte tag after
+  the ciphertext (`$c`), both base64url. `$k` is the key's version: 1 until
+  keys rotate, which this edition doesn't do.
+- **Bound to its place.** The additional data is
+  `archipelago-seal\0<map>\0<id>\0<field>` (`aad`): the map the key was
+  made on (the vault's own id for itself, not a map's name), the id the key
+  is for, and the field (`reason` or `authority.basis` for a header). A
+  value moved to another item, field or map doesn't open.
+- **The plaintext is the value's JSON**, compressed first (raw deflate,
+  behind a zero byte) when it is `SQUEEZE_FROM` bytes or more and that
+  makes it smaller. Sealed bytes don't compress; JSON never begins with a
+  zero byte.
+- An object with exactly the keys `$k`, `$n`, `$c` is a sealed value, and
+  one with exactly `$h` is a digest. A field value of either shape is
+  someone's data: it is sealed, so it is never read as one.
+
+## The digest form
+
+```json
+["+", "i_k3", "title", { "$h": "9f2c…41aa" }]
+```
+
+`$h` is the hex SHA-256 of the nonce's bytes then the ciphertext-and-tag
+bytes. Every sealed value has its digest from the moment it is sealed. A
+forget replaces each sealed value under the forgotten key by its digest:
+the one change ever made to a stored fact, made only by a forget.
+
+## A retraction names the sealed value
+
+The graph is plaintext, and the journal is the stage after it: it seals
+each committed set before writing it. A retraction is written with **the
+very sealed form of the assertion it removes**, the field's sealed value
+in the journal now, not sealed again. So:
+
+- the retraction and the assertion it takes back are the same bytes, and
+  have the same digest before a forget and after it;
+- `inverse()` is unchanged, and still needs nothing from the graph: the
+  inverse of a sealed set is the same sealed values with the ops flipped;
+- replay without a key still pairs every retraction with its assertion
+  (by equal sealed form, or equal digest), so it removes what it removed.
+
+The journal keeps each sealed field's sealed value now (a projection of
+itself, which replay rebuilds), so it never reads the graph to find it. An
+assertion is sealed fresh, with a new nonce, every time, an undo's too.
+
+## Where it is sealed
+
+- **The journal at rest**: entries (facts, inverse, header), checkpoints
+  (each item's sealed fields, with that item's key) and snapshots (their
+  net facts keep the entries' sealed forms). The layout of the journal
+  changes, so a journal says which it is (`LAYOUT`), and one sealed never
+  opens as one that isn't.
+- **Not the graph**: its tables are the projection, plaintext, so every
+  read of the map stays as fast and as simple as it is. Its last kept sets
+  (`graph.since`, for watchers) are plaintext too, and a forget reaches
+  them (`graph.forget`).
+- **Not what is passed**: `graph.commit`, `graph.read` and `graph.watch`
+  carry plaintext change sets, as edition 1 fixed. A sealed value leaves
+  the journal only opened for its reader (`history.list`, `since`, `get`,
+  `at`, `diff`), where a forgotten value reads as its digest.
+
+Sealing is for forgetting, not for a disk that is stolen: the graph's
+tables hold the map as it is now in clear. Keeping a data folder secret
+from whoever holds the disk is the disk's encryption, the host's to give.
+
+## The vault
+
+- **Keys outside the log.** One row per key: `(id, version, wrapped,
+  made)`, in a store of the vault's own beside the map (`vault.sqlite`),
+  never in the journal's database or its backups, so the vault's backups
+  can be kept for less time than the log's.
+- **Wrapped.** Each key is stored wrapped (AES-256-GCM, its own nonce, the
+  additional data `<map>\0<id>\0<version>`) with the **vault key**, which
+  is never in the data folder, the map's folder or any backup of them: a
+  file in the person's own folder outside every map (`~/.archipelago/`, not
+  under `maps/`), or `ARCHIPELAGO_VAULT_KEY`, or, hosted, the host's secret
+  store ([step 5](#open-questions)). Lose the vault key and the journal's
+  content is lost with it; the graph still holds the map as it is now.
+- **Keys made with what they seal.** `vault.seal` makes a key the first
+  time an id is sealed, and the journal writes a set only once its keys
+  are kept. An unwrapped key may be cached in memory while the vault runs.
+- **Forgotten keys are gone for real.** `vault.forget` deletes every
+  version of a key and writes its tombstone (the id and when, nothing
+  else) in one transaction, on a store that zeroes what it deletes (SQLite
+  `secure_delete`, its write-ahead log truncated after). A tombstone is
+  kept for good. Sealing for a forgotten id is refused (`vault.forgotten`),
+  so nothing is written to a forgotten item again.
+- **Opening.** `vault.open` gives each value, or its digest where its key
+  is forgotten, or says `broken` where the key is there and doesn't open
+  it (changed after it was sealed, or moved). A broken value is never read
+  as a value.
+
+`vault.forget` is given only to the provider of `history.forget`, as
+`graph.commit` is given only to the action plugin.
+
+## Forget
+
+`history.forget { item, sets? }` (`FORGET`) is the name the spec reserves
+beside `history.undo`. It is **the one change that can't be undone**: the
+one exception to "any change to the map can be undone". Its provider is
+the journal's.
+
+It is refused (`vault.authority`) unless its authority is a person's
+(`of: "human"`, the basis saying what they said): an agent forgets only on
+a person's word. Then, in order:
+
+1. **The forget's change set**, down the write chain like any change: it
+   retracts every sealed field of the item, and of each link with the item
+   at either end, and asserts `["+", item, "forgotten", true]`. Ids, type,
+   clear fields and links' ends stay: that something of that type existed
+   and was linked, not what it said. Its reason is the person's, sealed
+   with its own key like any reason.
+2. **The keys**: `vault.forget` the item's, each of those links', and
+   each change set in `sets`.
+3. **Every sealed value under those keys becomes its digest**: in the
+   journal's entries (facts, inverses, `reason`, `authority.basis`), its
+   checkpoints and snapshots; and in the sets the graph keeps
+   (`graph.forget`, given the journal's digest of each value).
+
+The log says forgotten at step 1, so the rest follows from it: on load,
+the provider finishes step 2 for any item marked `forgotten` whose keys
+aren't tombstoned, and every holder of sealed values digests what
+`vault.forgotten` lists that it still holds. A crash anywhere leaves a
+forget that completes on the next start.
+
+**Reasons that name it.** A change set's reason or basis is sealed with
+the set's own key, not the item's, so a forget leaves why each change was
+made. The provider offers the person the sets whose reason or basis names
+the item (its id or its title, a page at a time), and only those they
+choose go with it (`sets`). Nothing is forgotten with an item without the
+person choosing it.
+
+**After a forget:**
+
+- an undo whose inverse holds a forgotten value (a digest, or a value
+  whose key is gone) is refused with `vault.forgotten`, naming the items
+  and fields; the forget's own set is one of these. An undo of a change to
+  the item's clear fields alone still applies;
+- a change set that writes a sealed field of a forgotten item is refused
+  with `vault.forgotten` (sealing refuses it, before the journal writes);
+- reading the log (`history.at`, `diff`, `list`) gives each forgotten
+  value as its digest, which a view shows as forgotten.
+
+## Replay and verify
+
+Replay applies sealed values and digests as they are, comparing a
+retraction with the field by sealed form or digest, never by plaintext; it
+needs no key. A forget's set retracts every sealed field of the item, so
+after it replay leaves those fields empty, as the graph has them.
+
+`history.verify` replays the log, opens what is left with the vault (one
+unwrap per key), and compares each item with the graph:
+
+- a digest, or a sealed value whose key is forgotten, counts as the field
+  removed;
+- a broken value is a difference, named `broken` in its example;
+- else it compares as before. A forgotten item still verifies.
+
+## Sync and export
+
+A sealed value never travels sealed in this edition, and no key leaves
+its vault: a map is sent its peer's log **opened** (`history.since`,
+read by the sync plugin for the peer), over the peer's own channel, and
+seals what it takes with its own keys as its journal writes it. So each
+map's journal and vault are its own, and a forget on one destroys keys
+only there.
+
+- **A forget syncs.** A set made by `history.forget` reaching a peer is not
+  copied as writes: the peer runs `history.forget` for the item it pairs
+  with, on the first set's authority, so the peer forgets it too. A forget
+  wins over any change to the item on the other map, whatever its time.
+- A value already forgotten reaches a peer as its digest; the peer writes
+  nothing for it.
+- **A copy outside the map is out of a forget's reach**: an export
+  (interchange, plaintext by design), a file an agent was given, a skill or
+  memory file the map wrote, what a peer's server read before the forget
+  reached it, a backup taken off the machine. The forget says so to the
+  person forgetting.
+
+## Migration (what must hold, not built here)
+
+A journal written before this edition holds plaintext. Moving one to the
+sealed layout must:
+
+- seal every sealable value in every entry, checkpoint and snapshot in
+  place, keeping every seq, id and order, each retraction given the sealed
+  form of the assertion it removes (or the checkpoint's or snapshot's
+  value it removes, where the assertion is before them);
+- seal each header's `reason` and `authority.basis` with the set's key;
+- end with `history.verify` giving what it gave before (`complete`, no
+  difference), and refuse to switch layout otherwise, leaving the old
+  journal as it was;
+- leave no plaintext of the journal on the disk: written to a new file,
+  which replaces the old, the old file and its write-ahead log deleted. A
+  backup taken before still holds plaintext until it expires (step 6);
+- be resumable: stopped anywhere, it starts again from the old journal.
+
+## Departures from the old core
+
+- **A retraction carries its sealed value.** The old log's retraction had
+  no value; this one's names it, so it names the same sealed bytes and
+  `inverse()` stays a pure function of the facts.
+- **No hash chain.** The old log hashed each entry over the digests of its
+  sealed values, so a forget kept the chain whole. This log has no chain;
+  the digest is kept for what the chain needed it for: a forgotten value
+  still matches the retraction that names it.
+- **The projection is plaintext and so are the kept sets.** The old core
+  sealed operational streams too; here the graph is a cache of the log,
+  and a forget reaches it through its own set (its fields retracted) and
+  `graph.forget`.
+- **The vault is a store of its own**, not a table in the log's database:
+  the journal and the graph are separate SQLite files, and a forget is
+  made safe by its order (the log first, then keys, then digests), not by
+  one transaction.
+- **Keys don't travel.** The old download carried the vault, its keys
+  wrapped under a one-time key. Sync opens and reseals instead; how a
+  backup carries keys is step 6's.
+- **Fields are sealed by kind**, not by a fixed list of names: this map's
+  types declare kinds (types.ts), and anything undeclared is sealed.
+
+## Open questions
+
+For the owner, each with the path this edition takes until decided:
+
+1. **A forget needs a person's word.** Taken: `authority.of: "human"`, else
+   `vault.authority`. Alternative: any actor, as every other change.
+2. **A forget syncs and wins.** Taken: yes, a peer forgets too.
+   Alternative: a forget is the map's own, and a peer is told.
+3. **Numbers and dates are sealed.** Taken: yes (a salary is content).
+   Alternative: clear, so a view sorts by them in the log too.
+4. **Where the vault key lives**, locally and hosted (step 5): a file
+   outside `maps/`, or the system's key store; hosted, the host's secrets.
+5. **How long the vault's backups are kept** (step 6): the old core kept
+   them 30 days, so a forget is complete 30 days after at most.
+6. **The exchange holds content too**: what the map said to an agent, and
+   what the agent said back, in plaintext. This edition doesn't seal it;
+   a later one should, by the same keys.
+7. **Data at rest is not encrypted by this.** The graph's tables hold the
+   map now in clear. If the data folder itself must be unreadable without
+   a key, that is a separate decision (an encrypted database, or the
+   disk's encryption).

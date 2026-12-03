@@ -87,6 +87,10 @@ refused with code `action.input`, and its `detail` is an `InputRefusal`:
 provides it: given a change set id, it writes that set's inverse as a new
 change set with `undoes` set. See [changeset](changeset.md).
 
+Edition 15, proposed, reserves `history.forget` beside it: the one change
+that can't be undone, which destroys an item's key so the log can't say
+what it held ([vault](vault.md)).
+
 ## Who is calling
 
 A caller never says who it is. The action plugin reads it from the calling

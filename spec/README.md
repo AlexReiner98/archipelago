@@ -5,11 +5,11 @@ be changed silently. Each contract is a TypeScript module (the types) and a
 short doc.
 
 <!-- contracts: written by scripts/contracts.ts from the spec -->
-This is **edition 14**. A capability that came after edition 1 shows the edition it came in.
+This is **edition 15**. A capability that came after edition 1 shows the edition it came in.
 
 | Contract | Capabilities | What it is |
 |---|---|---|
-| [graph](graph.md) | `graph.read` `graph.watch` `graph.stage` `graph.commit` `graph.all` (12) `graph.scoped` (13) `graph.reads` (13) | The graph plugin stores items and links. |
+| [graph](graph.md) | `graph.read` `graph.watch` `graph.stage` `graph.commit` `graph.all` (12) `graph.scoped` (13) `graph.reads` (13) `graph.forget` (15) | The graph plugin stores items and links. |
 | [action](action.md) | `action.register` `action.list` `action.invoke` `action.attest` (11) `action.refusals` (13) | Every change goes through a declared action, whether a person or an agent makes it. |
 | [agent](agent.md) | `agent.node` `agent.tree` `agent.run` `agent.facts` (5) `agent.gate` (5) | Everything the map says to an agent and everything the agent does passes through one service. |
 | [exchange](exchange.md) | `exchange.append` `exchange.read` `exchange.watch` | One event for each thing that passes between the map and an agent. |
@@ -19,6 +19,7 @@ This is **edition 14**. A capability that came after edition 1 shows the edition
 | [types](types.md) | `types.define` `types.read` `types.mark` (10) `types.acyclic` (11) | What kinds of item and link the map holds. |
 | [profile](profile.md) | `profile.read` (5) `profile.hears` (11) | Not every node fits every run. |
 | [loader](loader.md) | `loader.tree` (7) `loader.entries` (13) | The config tree as a capability. |
+| [vault](vault.md) | `vault.seal` (15) `vault.forget` (15) `vault.forgotten` (15) | Content is sealed per item, so an item can be forgotten while the change set log stays add-only. |
 | [box](box.md) | (a format) | A plugin's page code the map doesn't trust, in a sandboxed frame. |
 | [changeset](changeset.md) | (a format) | A change, written in full. |
 | [effect](effect.md) | (a format) | What a plugin does outside the map, declared so it can be shown before it happens. |
@@ -37,6 +38,14 @@ Edition 3 adds the place `compact` and the person's acts, `decision` and
 `notice` ([agent](agent.md)). Edition 4 says a node's same words once per
 context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 ([agent](agent.md)), and the read side of profiles ([profile](profile.md)).
+Edition 15, proposed and not accepted yet, seals content per item so an
+item can be forgotten while the log stays add-only: the journal keeps each
+content value sealed with its item's key, a retraction names the sealed
+form it removes, and `history.forget` destroys the key, leaving each value
+as its digest, the one change that can't be undone. It adds `vault.seal`,
+`vault.forget` and `vault.forgotten` ([vault](vault.md)), and
+`graph.forget`, forgotten values out of the sets the graph keeps
+([graph](graph.md)); the graph's tables stay plaintext.
 Edition 14, proposed and not accepted yet, adds the box format, a
 plugin's page code the map doesn't trust in a sandboxed frame from another
 origin, reaching the map only through messages, as the plugin
@@ -152,7 +161,7 @@ The spec has editions: 1, 2, 3… Plugins don't declare versions of anything.
 - Editions 1 to 12 are accepted (edition 1 on 20 Nov 2026, up to 9 on
   23 Nov 2026, the first public release, 10 the same day, 11 on
   25 Nov 2026, and 12 on 27 Nov 2026): their capabilities' meanings are
-  fixed. `ACCEPTED` in common.ts says up to which edition. Editions 13 and 14
+  fixed. `ACCEPTED` in common.ts says up to which edition. Editions 13 to 15
   are proposed, so what they add can still change. Their parts can be accepted
   separately: one left out moves to a later edition.
 - A test holds it: `test/spec-frozen.test.ts` compares every accepted

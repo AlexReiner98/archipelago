@@ -16,6 +16,7 @@ last sets, for watchers. This is what every other plugin sees of it. Types: [gra
 | `graph.all` (12) | Every item, a page at a time |
 | `graph.scoped` (13) | Bounded reads of granted types only |
 | `graph.reads` (13) | The record of those reads |
+| `graph.forget` (15) | Forgotten values out of the sets it keeps |
 
 ## Items and links
 
@@ -89,6 +90,17 @@ They aren't exchange events. Every [exchange](exchange.md) event has a run
 and is added by the provider of `agent.run`, and a plugin's own reads may
 have no run. Where a record has a run, a view can show it beside that run's
 events.
+
+## Forgotten values
+
+Edition 15, proposed ([vault](vault.md)). The graph's tables are the
+projection and stay plaintext. A forget retracts an item's content through
+the write chain like any change, so the items need nothing more; the store
+deletes for real (SQLite `secure_delete`). But the graph keeps its last
+committed sets whole for `since` and `watch`, values and all.
+`graph.forget` replaces the values named there, by set and fact index, and
+a set's `reason` and `basis`, with the digest the journal holds for each.
+It is given only to the provider of `history.forget`.
 
 ## Watch
 
