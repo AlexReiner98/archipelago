@@ -1,0 +1,296 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ActionInvoke } from "../spec/action.ts";
+import type { GraphRead, Item, Link } from "../spec/graph.ts";
+import { Runtime, type Plugin } from "../runtime/core.ts";
+import { Loader, type Entry } from "../runtime/loader.ts";
+import action from "../plugins/action/index.ts";
+import actor from "../plugins/actor/index.ts";
+import graph from "../plugins/graph/index.ts";
+import history from "../plugins/history/index.ts";
+import items from "../plugins/items/index.ts";
+import links from "../plugins/links/index.ts";
+import question from "../plugins/question/index.ts";
+import record from "../plugins/record/index.ts";
+import schema from "../plugins/schema/index.ts";
+import types from "../plugins/types/index.ts";
+import work from "../plugins/work/index.ts";
+import books, { T } from "../plugins/books/index.ts";
+import { cents, findPeriod, parseStatement, vendorOf } from "../plugins/books/parse.ts";
+import { entryFor, ruleFor, taxIn } from "../plugins/books/review.ts";
+
+// Made-up statements in the layout a PDF reader gives: no real vendor, name or amount.
+const CIBC = `CIBC Dividend Visa Card
+Prepared for: PAT EXAMPLE
+Statement period December 18, 2025 to January 17, 2026
+Your account at a glance
+Previous balance $40.00
+Payments -$40.00
+Other credits -$5.00
+Purchases $163.98
+Total balance $158.98
+Your payments
+Dec 20 Dec 20 PAYMENT THANK YOU/PAIEMENT MERCI 40.00
+Your new charges and credits
+Trans date Post date Description Spend Categories Amount($)
+Dec 28 Dec 29 EXAMPLE SOFTWARE*PLAN  TORONTO  ON
+Professional and Financial Services 22.60
+Jan 03 Jan 05 SAMPLE CLOUD HOSTING  800-555-0100  CA
+Foreign Currency Transactions 7.98
+5.65 USD @ 1.412389
+Jan 08 Jan 09 FICTIONAL GROCER #12  OTTAWA  ON
+Retail and Grocery 120.00
+Jan 10 Jan 11 EXAMPLE SOFTWARE*PLAN  TORONTO  ON
+Professional and Financial Services -5.00
+Jan 15 Jan 16 DEMO DOMAINS INC  TORONTO  ON
+Professional and Financial Services 13.40
+Total for 4500 XXXX XXXX 0000 $158.98`;
+
+const RBC = `RBC Royal Bank
+Business Account Statement
+From January 1, 2026 to January 31, 2026
+Your opening balance on January 1, 2026 $1,000.00
+Total deposits into your account + 500.00
+Total withdrawals from your account - 37.50
+Your closing balance on January 31, 2026 = $1,462.50
+Details of your account activity
+Date Description Withdrawals ($) Deposits ($) Balance ($)
+01 Jan Opening Balance 1,000.00
+05 Jan e-Transfer - Autodeposit
+EXAMPLE CUSTOMER LTD 250.00
+Monthly fee 12.50 1,237.50
+20 Jan Online Banking payment - 0000
+SAMPLE PHONE CO 25.00
+e-Transfer - Autodeposit
+EXAMPLE CUSTOMER LTD 250.00 1,462.50
+31 Jan Closing Balance 1,462.50`;
+
+test("parse: a CIBC Visa statement's charges, foreign amount, credit and payment, checked against Purchases", () => {
+  const p = parseStatement(CIBC);
+  assert.deepEqual(p.problems, []);
+  assert.equal(p.format, "cibc_visa");
+  assert.deepEqual(p.period, { from: "2025-12-18", to: "2026-01-17" });
+  assert.deepEqual(p.lines.map((l) => [l.on, l.kind, l.amount]), [
+    ["2025-12-20", "payment", -4000],
+    ["2025-12-28", "charge", 2260],
+    ["2026-01-03", "charge", 798],
+    ["2026-01-08", "charge", 12000],
+    ["2026-01-10", "credit", -500],
+    ["2026-01-15", "charge", 1340],
+  ]);
+  // The vendor is read before the spaces are evened out, so the city doesn't stick to it.
+  assert.deepEqual(p.lines.map((l) => l.vendor), ["PAYMENT THANK YOU/PAIEMENT MERCI", "EXAMPLE SOFTWARE", "SAMPLE CLOUD HOSTING", "FICTIONAL GROCER", "EXAMPLE SOFTWARE", "DEMO DOMAINS INC"]);
+  const cloud = p.lines[2]!;
+  assert.deepEqual(cloud.foreign, { amount: 565, currency: "USD", rate: 1.412389 });
+  assert.equal(cloud.category, "Foreign Currency Transactions");
+  assert.equal(cloud.posted, "2026-01-05");
+  assert.equal(cloud.line, 16, "the line the charge starts on, to find it on the statement");
+  assert.deepEqual([p.stated.purchases, p.parsed.purchases, p.stated.credits, p.parsed.credits], [16398, 16398, 500, 500]);
+});
+
+test("parse: a CIBC statement whose charges don't add up to Purchases is refused, saying by how much", () => {
+  const p = parseStatement(CIBC.replace("Retail and Grocery 120.00", "Retail and Grocery 12.00"));
+  assert.equal(p.problems.length, 1);
+  assert.match(p.problems[0]!, /add up to \$55\.98, but the statement's Purchases are \$163\.98: \$108\.00 short/);
+  // A charge line with no amount after it is a problem too, never skipped quietly.
+  const cut = parseStatement(CIBC.replace("Retail and Grocery 120.00\n", ""));
+  assert.ok(cut.problems.some((x) => /has no amount after it/.test(x)), cut.problems.join(" | "));
+  // No Purchases figure: nothing to check against, so refused.
+  assert.match(parseStatement(CIBC.replace("Purchases $163.98\n", "")).problems.join(" "), /can't find the statement's “Purchases”/);
+});
+
+test("parse: an RBC chequing statement's deposits and withdrawals, told apart by the balances", () => {
+  const p = parseStatement(RBC);
+  assert.deepEqual(p.problems, []);
+  assert.equal(p.format, "rbc_chequing");
+  assert.deepEqual(p.lines.map((l) => [l.on, l.kind, l.amount, l.description]), [
+    ["2026-01-05", "deposit", -25000, "e-Transfer - Autodeposit EXAMPLE CUSTOMER LTD"],
+    ["2026-01-05", "withdrawal", 1250, "Monthly fee"],
+    ["2026-01-20", "withdrawal", 2500, "Online Banking payment - 0000 SAMPLE PHONE CO"],
+    ["2026-01-20", "deposit", -25000, "e-Transfer - Autodeposit EXAMPLE CUSTOMER LTD"],
+  ]);
+  assert.deepEqual([p.parsed.deposits, p.parsed.withdrawals, p.parsed.closing], [50000, 3750, 146250]);
+  const off = parseStatement(RBC.replace("- 37.50", "- 40.00"));
+  assert.match(off.problems.join(" "), /withdrawals I read add up to \$37\.50, but the statement's total is \$40\.00/);
+  const bad = parseStatement(RBC.replace("12.50 1,237.50", "12.50 1,240.00"));
+  assert.match(bad.problems.join(" "), /no mix of deposits and withdrawals gives the balance \$1,240\.00/);
+});
+
+test("parse: amounts, periods and vendors", () => {
+  assert.deepEqual(["1,234.56", "$7.98", "-5.00", "5.00-", "0.07"].map(cents), [123456, 798, -500, -500, 7]);
+  assert.deepEqual(findPeriod("Statement period January 18, 2026 to February 17, 2026"), { from: "2026-01-18", to: "2026-02-17" });
+  assert.equal(findPeriod("no dates here"), undefined);
+  assert.equal(vendorOf("EXAMPLE SOFTWARE*PLAN  TORONTO  ON"), "EXAMPLE SOFTWARE");
+  assert.equal(vendorOf("FICTIONAL GROCER #12  OTTAWA  ON"), "FICTIONAL GROCER");
+  assert.equal(vendorOf("SAMPLE CLOUD HOSTING 800-555-0100 CA"), "SAMPLE CLOUD HOSTING");
+  assert.match(parseStatement("hello").problems[0]!, /can't tell which bank/);
+  assert.match(parseStatement("CIBC Visa, no period").problems[0]!, /can't find the statement's period/);
+});
+
+test("review: the longest rule wins; shares, HST inside an amount and the flags from the company's dates", () => {
+  const rules = [{ pattern: "example" }, { pattern: "Example Software" }];
+  assert.equal(ruleFor(rules, "EXAMPLE SOFTWARE*PLAN TORONTO ON")!.pattern, "Example Software");
+  assert.equal(ruleFor(rules, "DEMO DOMAINS"), undefined);
+  assert.equal(taxIn(11300, 13), 1300);
+  const s = { incorporated_on: "2026-01-01", hst_registered_on: "2026-01-10" };
+  assert.deepEqual(entryFor({ on: "2026-01-15", amount: 2260, business: "yes", hst_pct: 13 }, s), { amount: 2260, hst: 260, net: 2000, hst_check: false, before_incorporation: false, before_hst: false });
+  assert.deepEqual(entryFor({ on: "2026-01-05", amount: 2260, business: "part", business_pct: 50, hst_pct: 13 }, s), { amount: 1130, hst: 0, net: 1130, hst_check: false, before_incorporation: false, before_hst: true });
+  assert.equal(entryFor({ on: "2025-12-28", amount: 2260, business: "yes" }, s).before_incorporation, true);
+  assert.equal(entryFor({ on: "2026-01-15", amount: 798, business: "yes" }, s).hst_check, true, "the receipt's HST not known: none claimed, flagged");
+});
+
+const BASE = "mem:/plugins/";
+const probe: Plugin = { id: "probe", inject: ["action.invoke", "graph.read"], apply() {} };
+const modules: Record<string, Plugin> = { graph, action, types, work, question, record, actor, links, schema, history, items, books, probe };
+const TREE: Entry[] = Object.keys(modules).map((id) => ({ id, plugin: `${id}.ts` }));
+
+async function setup() {
+  const rt = new Runtime();
+  const errors: unknown[] = [];
+  rt.onError = (_f, e) => errors.push(e);
+  const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length, -3)] }) });
+  await loader.apply(TREE);
+  await rt.settle();
+  assert.deepEqual(errors, []);
+  const ctx = () => loader.fiber("probe")!.ctx.intercept({ actor: { id: "person:pat", kind: "person" } });
+  const invoke = (a: string, input: unknown) =>
+    ctx().get<ActionInvoke>("action.invoke").invoke({ action: a, input: input as never, authority: { of: "human", basis: "test" }, reason: "test" });
+  const ok = async (a: string, input: unknown) => {
+    const r = await invoke(a, input);
+    assert.ok(r.ok, JSON.stringify(r));
+    return r as Extract<typeof r, { ok: true }>;
+  };
+  const no = async (a: string, input: unknown) => {
+    const r = await invoke(a, input);
+    assert.ok(!r.ok, `expected a refusal: ${JSON.stringify(r)}`);
+    return r.refused;
+  };
+  const read = () => ctx().get<GraphRead>("graph.read");
+  const of = async (type: string) => (await read().of(type, { limit: 500 })).items;
+  const get = async (id: string) => (await read().get([id]))[0] as Item;
+  return { invoke, ok, no, of, get, read, stop: () => loader.apply([]) };
+}
+
+const byVendor = (cs: Item[], v: string) => cs.filter((c) => c.fields.vendor === v);
+
+test("books: import checks totals, refuses doubles; answers, rules pre-fill, confirm writes loan entries, reverse takes one back", async () => {
+  const m = await setup();
+  const src = { source: "records/statements/card-2026-01.pdf" };
+
+  // A statement that doesn't add up is refused, and nothing is written.
+  const refused = await m.no("books.import", { text: CIBC.replace("13.40", "13.41"), ...src });
+  assert.equal(refused.code, "books.totals");
+  assert.match(refused.message, /\$0\.01 too much/);
+  assert.deepEqual(await m.of(T.charge), []);
+
+  // A dry run checks without writing.
+  const dry = (await m.ok("books.import", { text: CIBC, ...src, dry: true })).output as Record<string, unknown>;
+  assert.deepEqual([dry.lines, dry.to_review], [6, 5]);
+  assert.deepEqual(await m.of(T.charge), []);
+
+  const imp = (await m.ok("books.import", { text: CIBC, ...src })).output as { statement: string; prefilled: number };
+  const st = await m.get(imp.statement);
+  assert.deepEqual([st.fields.paid_by, st.fields.source, st.fields.period_from], ["owner", src.source, "2025-12-18"]);
+  let cs = await m.of(T.charge);
+  assert.equal(cs.length, 6);
+  assert.deepEqual(cs.map((c) => c.fields.review).sort(), ["new", "new", "new", "new", "new", "none"]);
+  const parts = (await m.read().links(cs[0]!.id, { type: "part_of", dir: "out" }, { limit: 5 })).items as Link[];
+  assert.equal(parts[0]!.to, imp.statement, "every charge points to its statement");
+
+  // The same text again, or an overlapping period of the same account, is refused.
+  assert.equal((await m.no("books.import", { text: CIBC, ...src })).code, "books.duplicate");
+  assert.equal((await m.no("books.import", { text: CIBC.replace("Total balance", "Total  balance"), ...src })).code, "books.overlap");
+
+  // Confirm needs the company's dates first.
+  const software = byVendor(cs, "EXAMPLE SOFTWARE").map((c) => c.id);
+  assert.equal(software.length, 2);
+  assert.equal((await m.no("books.confirm", { charges: software })).code, "books.setup");
+  await m.ok("books.setup", { incorporated_on: "2026-01-01", hst_registered_on: "2026-01-10" });
+
+  // A business answer needs what it was for; remember keeps it as the vendor's rule.
+  assert.equal((await m.no("books.answer", { charges: software, business: "yes" })).code, "books.what_for");
+  const ans = (await m.ok("books.answer", { charges: software, business: "yes", what_for: "Design software", expense: "Software", hst_pct: 13, remember: true, receipt: "emailed invoice" })).output as { rule: string };
+  const rule = await m.get(ans.rule);
+  assert.deepEqual([rule.fields.pattern, rule.fields.business, rule.fields.hst_pct, rule.fields.receipt], ["EXAMPLE SOFTWARE", "yes", 13, "emailed invoice"]);
+  await m.ok("books.answer", { charges: byVendor(cs, "FICTIONAL GROCER").map((c) => c.id), business: "no" });
+
+  // Unanswered charges can't be confirmed, and then none of the set is.
+  const hosting = byVendor(cs, "SAMPLE CLOUD HOSTING").map((c) => c.id);
+  const notReady = await m.no("books.confirm", { charges: [...software, ...hosting] });
+  assert.equal(notReady.code, "books.not_ready");
+  assert.equal((await m.get(software[0]!)).fields.review, "answered");
+
+  const grocer = byVendor(cs, "FICTIONAL GROCER").map((c) => c.id);
+  const conf = (await m.ok("books.confirm", { charges: [...software, ...grocer] })).output as { entries: number; total: number; hst: number };
+  // 22.60 on Dec 28 (before incorporation: no HST) and the −5.00 credit on Jan 10 (HST 13%: −0.58); the grocer is not business.
+  assert.deepEqual(conf, { confirmed: 3, entries: 2, total: 2260 - 500, hst: -58 });
+  let entries = await m.of(T.entry);
+  const dec = entries.find((e) => e.fields.as_of === "2025-12-28")!;
+  assert.deepEqual([dec.fields.before_incorporation, dec.fields.before_hst, dec.fields.hst, dec.fields.net], [true, true, 0, 2260]);
+  const about = (await m.read().links(dec.id, { type: "about", dir: "out" }, { limit: 5 })).items as Link[];
+  assert.equal(about[0]!.to, dec.fields.charge, "every entry points to its charge, and so to its statement");
+  assert.equal((await m.get(grocer[0]!)).fields.review, "confirmed");
+  assert.equal((await m.get(grocer[0]!)).fields.entry, undefined, "not business: confirmed, no entry");
+
+  // A confirmed charge can't be answered again until its entry is reversed.
+  assert.equal((await m.no("books.answer", { charges: [software[0]!], business: "no" })).code, "books.confirmed");
+  assert.equal((await m.no("books.reverse", { entry: dec.id, why: " " })).code, "books.why");
+  const rev = (await m.ok("books.reverse", { entry: dec.id, why: "Personal, not the company's" })).output as { id: string };
+  const r = await m.get(rev.id);
+  assert.deepEqual([r.fields.kind, r.fields.amount, r.fields.net], ["reversal", -2260, -2260]);
+  assert.equal((await m.get(dec.id)).fields.reversed_by, rev.id);
+  // Its charge needs a person again: its last answer is kept to change, but it can't be confirmed as it stands.
+  assert.deepEqual([(await m.get(software[0]!)).fields.review, (await m.get(software[0]!)).fields.business], ["new", "yes"]);
+  assert.equal((await m.no("books.confirm", { charges: [software[0]!] })).code, "books.not_ready");
+  assert.equal((await m.no("books.reverse", { entry: dec.id, why: "again" })).code, "books.reversed");
+  assert.equal((await m.no("books.reverse", { entry: rev.id, why: "back" })).code, "books.reversal");
+  entries = await m.of(T.entry);
+  assert.equal(entries.reduce((a, e) => a + Number(e.fields.amount), 0), -500, "owed: the credit only, once the Dec charge is reversed");
+
+  // The next month's charges from a vendor with a rule come pre-filled.
+  const next = CIBC.replace("December 18, 2025 to January 17, 2026", "January 18, 2026 to February 17, 2026")
+    .replace(/^Jan (\d+) Jan (\d+)/gm, "Feb $1 Feb $2")
+    .replace(/^Dec (\d+) Dec (\d+)/gm, "Jan $1 Jan $2")
+    .replace("Payments -$40.00", "Payments -$41.00");
+  const done = await m.ok("books.import", { text: next, source: "records/statements/card-2026-02.pdf" });
+  const imp2 = done.output as { prefilled: number };
+  assert.equal(imp2.prefilled, 2);
+  cs = (await m.of(T.charge)).filter((c) => String(c.fields.as_of) >= "2026-01-20");
+  const pre = byVendor(cs, "EXAMPLE SOFTWARE");
+  assert.deepEqual(pre.map((c) => [c.fields.review, c.fields.business, c.fields.what_for, c.fields.hst_pct, c.fields.rule]), [
+    ["prefilled", "yes", "Design software", 13, ans.rule],
+    ["prefilled", "yes", "Design software", 13, ans.rule],
+  ]);
+
+  // Every write was an action, journaled: undo takes the whole import back, statement and charges.
+  await m.ok("history.undo", { change: done.change });
+  assert.equal((await m.of(T.charge)).length, 6);
+  assert.equal((await m.of(T.statement)).length, 1);
+  await m.stop();
+});
+
+test("books: a company account's charges are confirmed with no loan entry; rules are changed, not doubled", async () => {
+  const m = await setup();
+  await m.ok("books.setup", { incorporated_on: "2026-01-01", hst_registered_on: "2026-01-01" });
+  await m.ok("books.import", { text: RBC, source: "records/bank/2026-01.pdf" });
+  const cs = await m.of(T.charge);
+  assert.deepEqual(cs.map((c) => [c.fields.txn, c.fields.review, c.fields.paid_by]).sort(), [
+    ["deposit", "none", "company"],
+    ["deposit", "none", "company"],
+    ["withdrawal", "new", "company"],
+    ["withdrawal", "new", "company"],
+  ].sort());
+  const fee = cs.find((c) => c.fields.description === "Monthly fee")!;
+  await m.ok("books.answer", { charges: [fee.id], business: "yes", what_for: "Bank fee", hst_pct: 0 });
+  assert.deepEqual((await m.ok("books.confirm", { charges: [fee.id] })).output, { confirmed: 1, entries: 0, total: 0, hst: 0 });
+  assert.equal((await m.no("books.answer", { charges: [cs.find((c) => c.fields.txn === "deposit")!.id], business: "no" })).code, "books.nothing");
+
+  const a = (await m.ok("books.rule", { pattern: "sample phone", business: "part", business_pct: 50, what_for: "Phone" })).output as { id: string };
+  const b = (await m.ok("books.rule", { pattern: "Sample Phone", business: "part", business_pct: 60, what_for: "Phone" })).output as { id: string };
+  assert.equal(a.id, b.id);
+  assert.equal((await m.get(a.id)).fields.business_pct, 60);
+  await m.ok("books.rule", { pattern: "Sample Phone", business: "part", business_pct: 60, retire: true });
+  assert.equal((await m.get(a.id)).fields.status, "superseded");
+  assert.equal((await m.no("books.setup", { incorporated_on: "2026-02-01", hst_registered_on: "2026-01-01" })).code, "books.date");
+  await m.stop();
+});

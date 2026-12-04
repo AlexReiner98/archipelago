@@ -1,0 +1,128 @@
+# books
+
+Bookkeeping for a small company, kept on the map, for an owner who does it
+themselves and hands the year end to an accountant. It is built to be hard to
+get wrong: totals must tie out before anything is written, every entry points
+back to its source document, and nothing is deleted, only reversed.
+
+Its first piece is the **review of card and bank charges**: a statement is
+read and checked against its own totals, each charge is answered (business or
+not, and what for), and confirmed charges paid on the owner's own card become
+entries in the **shareholder loan**, what the company owes the owner, with the
+HST that can be claimed back split out.
+
+[index.ts](index.ts) (the server: its types and actions),
+[parse.ts](parse.ts) (statement text in, transactions and totals out),
+[review.ts](review.ts) (rules, shares, HST and flags, shared by both sides),
+[view.ts](view.ts) (the page: the view Books). Tests:
+`test/books.test.ts`, made-up statements only.
+
+## Try it
+
+`npm run dev` (or `npm run map -- serve --map books-try --empty` when port
+5280 is taken), open the page, and choose **Books** from the view menu.
+
+1. **Company**: the day the company was incorporated and the day its
+   GST/HST registration took effect. They are map data, not code: change
+   them and the flags change.
+2. **Statements**: get the statement's text from its PDF with pypdf:
+
+   ```
+   python -c "import pypdf,sys; print('\n'.join(p.extract_text() for p in pypdf.PdfReader(sys.argv[1]).pages))" statement.pdf > statement.txt
+   ```
+
+   Pick the `.txt` (or paste it), say where the PDF is kept (a path in your
+   records), and press **Check**. Its lines are added up and compared with
+   the statement's own totals; only when they match to the cent can you
+   **Import**.
+3. **Review**: the charges, grouped by vendor. Answer a group at once:
+   business, not business, or a part (a percent); what for; what kind of cost;
+   the tax the receipt shows. Leave **remember** ticked and it becomes the
+   vendor's rule. Then **Confirm**.
+4. **Shareholder loan**: the entries, what is owed, the HST to claim back,
+   and the check that the entries tie out to the confirmed charges. **Reverse…**
+   takes a wrong one back.
+
+Real statements, amounts and names stay in the person's map (its data
+folder) and their own records, never in this repository.
+
+## Statements it reads
+
+| Layout | Lines | Checked against |
+|---|---|---|
+| `cibc_visa` | `Jan 05 Jan 07 MERCHANT  CITY  ON`, then `Category 25.42`, then for another currency `5.65 USD @ 1.42`. A payment has its amount on its own line. | "Purchases" (the charges), and "Credits" when stated |
+| `rbc_chequing` | `05 Jan Description` … each transaction ends in its amount, the last of a day in the balance after it too. | total deposits, total withdrawals, and opening + deposits − withdrawals = closing |
+
+Which layout is told from the bank's name, or chosen. A card's charges are
+paid by the owner (`paid_by: owner`, the shareholder loan); a bank
+account's by the company. The year of a `Jan 05` comes from the statement
+period. For RBC, which lines are deposits and which withdrawals is worked out
+from the balances; words such as "deposit" or "fee" only break a tie, and a
+day that still can't be settled is refused, never guessed.
+
+When the lines don't add up, the import is refused and says by how much
+("$0.01 too much", "$108.00 short"), and nothing is written. The same text
+twice, or a period of the same account that overlaps one already in, is
+refused too. The layouts were written from the statements' described shape
+and tested on made-up text; a real statement that reads differently is
+refused, not mis-read, and the parser is the place to fix it.
+
+## What it adds
+
+Five flavours of record, on trial (`spec/types.md`, "Fitting a new idea"):
+
+| Type | What it is |
+|---|---|
+| `books_settings` | The company's dates: incorporated, HST registration, year end. One per map. |
+| `books_statement` | A statement: account, period, who paid, its stated and parsed totals, where the document is, the text's SHA-256. |
+| `books_charge` | One transaction, `part_of` its statement: day, amount (cents, positive is money out), the line it is on, and its review: `new`, `prefilled`, `answered`, `confirmed`, or `none` (a payment to the card, a deposit). |
+| `books_rule` | A vendor's usual answer: a pattern found in the description, business yes/no/part/ask, what for, kind of cost, where receipts are, the tax its receipts show. |
+| `books_entry` | A shareholder-loan entry, `about` its charge: owed (tax included), HST to claim, cost (owed − HST), flags. `kind` is owed or reversal. |
+
+One kind of link: `reverses`, from an entry to the one it takes back.
+
+Actions, each one change set that `history.undo` takes back:
+
+| Action | Does |
+|---|---|
+| `books.setup` | Sets the company's dates. |
+| `books.import` | Reads a statement's text, checks its totals, makes its charges, pre-filled from the vendor rules. `dry: true` checks only. |
+| `books.answer` | Answers charges; `remember` keeps the answer as the vendor's rule. A business answer needs what it was for. |
+| `books.rule` | Makes, changes or retires a vendor rule (one per pattern). |
+| `books.confirm` | Puts answered charges in the books: a loan entry for each business charge on the owner's card. All or none. |
+| `books.reverse` | Takes an entry back with a new one of opposite amounts, and sends its charge back to be answered again. |
+
+## Its rules
+
+- **Ties out or isn't written.** An import whose lines don't match the
+  statement's totals is refused. The loan view checks that the entries add up
+  to the business share of every confirmed charge, and says so.
+- **Every entry has its source.** Entry → charge (`about`) → statement
+  (`part_of`) → the document's path and the line it is on.
+- **Nothing is deleted.** A confirmed charge can't be answered again; its
+  entry is reversed first, and the charge goes back to needing a person.
+- **HST is claimed only when it can be.** On or after the registration
+  day, after incorporation, and only at the rate the receipt shows. Not
+  known yet: nothing is claimed and the entry says to check the receipt.
+- **Dates are the map's.** No date, rate or name is in the code.
+- Not tax advice: the flags mark what the accountant decides
+  (before incorporation, before HST registration).
+
+## The plan
+
+Later milestones, in order:
+
+1. **Monthly close.** A checklist for each month: statements imported,
+   charges reviewed, the bank account reconciled to the cent against the
+   statement's closing balance, receipts missing (from each rule's receipt
+   source), loan repayments recorded.
+2. **Double-entry ledger.** Each confirmed charge, deposit and loan entry
+   as balanced debits and credits against a chart of accounts (bank,
+   shareholder loan, HST receivable, revenue, expense accounts by kind),
+   with a trial balance that must balance.
+3. **Year-end export for the accountant.** General ledger, trial balance,
+   shareholder-loan schedule (opening, added, repaid, closing) and an HST
+   summary for the annual return (sales, HST collected, input tax credits),
+   each line back to its source document.
+4. **A beginner's guide.** In plain English, with a glossary: shareholder
+   loan, input tax credit, reconciliation, accrual, trial balance, year end.

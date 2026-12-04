@@ -99,6 +99,8 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     { id: "actor", plugin: "plugins/actor/index.ts" },
     { id: "links", plugin: "plugins/links/index.ts" },
     { id: "items", plugin: "plugins/items/index.ts" },
+    // A company's books: statements checked against their totals, charges reviewed, a shareholder loan (plugins/books).
+    { id: "books", plugin: "plugins/books/index.ts" },
     { id: "page", plugin: "plugins/page/index.ts" },
     { id: "views", plugin: "plugins/views/index.ts" },
     { id: "switch", plugin: "plugins/switch/server.ts" },
