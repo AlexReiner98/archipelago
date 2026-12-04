@@ -67,11 +67,11 @@ const same = (a: Json | undefined, b: Json | undefined) => JSON.stringify(a) ===
  */
 export function check(journal: Db, graph: Db): Checked {
   const items = new Map<string, Record<string, Json>>();
-  const apply = (facts: [string, string, string, Json][]) => {
+  const apply = (facts: [string, string, string, Json][], net = false) => {
     for (const [op, id, field, value] of facts) {
       const it = items.get(id) ?? {};
       if (op === "+") it[field] = value;
-      else if (same(it[field], value)) delete it[field];
+      else if (net || same(it[field], value)) delete it[field];
       if (Object.keys(it).length) items.set(id, it);
       else items.delete(id);
     }
@@ -83,11 +83,15 @@ export function check(journal: Db, graph: Db): Checked {
   const cp = begins !== 1 && has("checkpoints") ? (journal.prepare("SELECT n, seq FROM checkpoints ORDER BY n DESC LIMIT 1").get() as { n: number; seq: number } | undefined) : undefined;
   if (cp) {
     for (const r of journal.prepare("SELECT id, fields FROM checkpoint_items WHERE n = ?").all(cp.n) as { id: string; fields: string }[]) items.set(r.id, JSON.parse(r.fields));
-  } else if (has("snapshots")) {
+  }
+  // As the journal's walk: after a checkpoint, the folds that end after it, one it falls inside laid over it.
+  if (has("snapshots")) {
     for (const r of journal.prepare("SELECT body FROM snapshots ORDER BY first").all() as { body: string }[]) {
-      const body = JSON.parse(r.body) as { facts: [string, string, string, Json][]; count: number };
-      apply(body.facts);
-      sets += body.count;
+      const body = JSON.parse(r.body) as { facts: [string, string, string, Json][]; count: number; first: number; last: number };
+      if (cp && body.last <= cp.seq) continue;
+      const across = !!cp && body.first <= cp.seq;
+      apply(body.facts, across);
+      sets += across ? body.last - cp!.seq : body.count;
     }
   }
   for (let after = cp?.seq ?? 0; ; ) {

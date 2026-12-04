@@ -134,9 +134,13 @@ TODO in forget.ts where it hooks in).
   graph still has, a journal whose entries don't reach back to the first
   change (or that has a hole: the graph no longer holds what came after its
   last set) keeps a checkpoint of the whole map at the seq now. The log is
-  then that checkpoint and every entry after it: `history.verify` replays
-  from it, and a first sync reads it ([sync](../sync/README.md)). The
-  entries before it stay, for the record and undo.
+  then that checkpoint and every set after it, entries and the folds of
+  them: `history.verify` replays from it, and a first sync reads it
+  ([sync](../sync/README.md)). The entries before it stay, for the record
+  and undo. A fold never crosses the checkpoint (the entries up to it fold
+  apart from those after), since a net change can't say what a field held
+  before the fold; one an older journal made across it is laid over the
+  checkpoint as the map at the fold's end, the best its net change can say.
 - **A point in the log** (`history.at`, `history.diff`): a seq; `c<seq>`,
   the map as that set left it; an ISO time or date, the last set committed
   at or before it (a bare date is its first instant, UTC); or `now`. The

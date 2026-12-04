@@ -66,7 +66,7 @@ const clean = (dir: string) => {
 };
 
 /** A map's plugins, plain or at rest, on the stores in `data`. */
-type Shape = "fold" | "checkpoint";
+type Shape = "fold" | "checkpoint" | "both";
 
 async function load(data: string, opts: { atRest?: { keys: string; root: string }; history?: boolean; shape?: Shape } = {}) {
   const rt = new Runtime();
@@ -90,7 +90,7 @@ async function load(data: string, opts: { atRest?: { keys: string; root: string 
     { id: "types", plugin: "types.ts" },
     { id: "work", plugin: "work.ts" },
     { id: "action", plugin: "action.ts" },
-    ...(opts.history === false ? [] : [{ id: "history", plugin: "history.ts", config: { db: join(data, "history.sqlite"), ...(opts.shape === "fold" ? { keep: 2, fold: 2 } : {}) } }]),
+    ...(opts.history === false ? [] : [{ id: "history", plugin: "history.ts", config: { db: join(data, "history.sqlite"), ...(opts.shape === "fold" || opts.shape === "both" ? { keep: 2, fold: 2 } : {}) } }]),
     { id: "schema", plugin: "schema.ts", config: { db: join(data, "schema.sqlite") } },
     { id: "probe", plugin: "probe.ts" },
   ];
@@ -140,8 +140,8 @@ async function plainMap(data: string, shape: Shape) {
   const verify = await m.call<any>("history.verify");
   const since = await m.call<any>("history.since", { limit: 50 });
   await m.stop();
-  if (shape === "checkpoint") assert.ok(since.checkpoint, "the fixture's log begins at a checkpoint");
-  else assert.ok((await snapshots(data)) > 0, "the fixture's log has folded");
+  if (shape !== "fold") assert.ok(since.checkpoint, "the fixture's log begins at a checkpoint");
+  if (shape !== "checkpoint") assert.ok((await snapshots(data)) > 0, "the fixture's log has folded");
   // The exchange's journal in clear: a record a line.
   writeFileSync(join(data, "exchange.jsonl"), JSON.stringify({ at: "2026-01-01T00:00:00Z", kind: "note", text: EXCH }) + "\n");
   return verify as { complete: boolean; from: number; items: number; differ: number };
@@ -296,7 +296,7 @@ test("migrate: a map kept in clear (its log folded), moved, checks as before, an
 });
 
 test("migrate: stopped after its copies, the map doesn't open; run again, it finishes", async () => {
-  const SHAPE: Shape = "checkpoint";
+  const SHAPE: Shape = "both";
   const home = mkdtempSync(join(tmpdir(), "migrate-stop-"));
   const data = join(home, "maps", "m");
   const keys = join(home, "keys");

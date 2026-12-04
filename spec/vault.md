@@ -467,11 +467,13 @@ And on the second draft, the same day, every default it took:
 - **Export**: `node scripts/graph.ts export` opens a store encrypted at
   rest with its map's key, writes in clear by design, and says so, and
   that the copy is out of any forget's reach.
-- Found while building, not changed here: a journal whose log begins at a
-  checkpoint ignores its snapshots on replay, so with `keep` set the sets
-  folded after the checkpoint are lost to `history.verify` (it reports
-  them as differing). Older than this edition; the migration checks and
-  keeps whatever the log made before.
+- Found while building, and fixed: a journal whose log begins at a
+  checkpoint ignored its snapshots on replay, so with `keep` set the sets
+  folded after the checkpoint were lost to `history.verify` (it reported
+  them as differing). Older than this edition. Now the replay takes the
+  folds after the checkpoint, and a fold never crosses it (history's
+  README, "A log begun late gets a checkpoint"); the migration's check
+  replays the same way.
 
 ## Changed while building (step 3, 3 Dec 2026)
 

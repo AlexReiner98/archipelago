@@ -495,11 +495,12 @@ export class Journal {
     each?: (set: { seq: number; id?: ChangeSetId; facts: readonly Fact[] }, items: ReadonlyMap<string, Record<string, Json>>) => void,
   ): { items: Map<string, Record<string, Json>>; sets: number; from?: number } {
     const items = new Map<string, Record<string, Json>>();
-    const apply = (facts: readonly Fact[]) => {
+    /** `net`: a fold's net change, laid over a checkpoint taken inside it (below): a retraction empties the field whatever it holds. */
+    const apply = (facts: readonly Fact[], net = false) => {
       for (const [op, id, field, value] of facts) {
         const it = items.get(id) ?? {};
         if (op === "+") it[field] = value;
-        else if (sameStored(it[field], value)) delete it[field];
+        else if (net || sameStored(it[field], value)) delete it[field];
         if (Object.keys(it).length) items.set(id, it);
         else items.delete(id);
       }
@@ -518,17 +519,21 @@ export class Journal {
       for (const r of this.db.prepare("SELECT id, fields FROM checkpoint_items WHERE n = ?").iterate(cp.n) as Iterable<{ id: string; fields: string }>) {
         items.set(r.id, JSON.parse(r.fields) as Record<string, Json>);
       }
-    } else {
-      for (const r of this.q.snapsUp!.iterate() as Iterable<{ body: string }>) {
-        const snap = JSON.parse(r.body) as Omit<Snapshot, "n">;
-        if (snap.first > upTo) break;
-        if (snap.last > upTo) {
-          throw new Refused({ code: "history.compacted", message: `c${upTo} is inside a fold (c${snap.first}–c${snap.last}): only its net change is kept.`, by: BY, detail: { first: snap.first, last: snap.last } });
-        }
-        each?.({ seq: snap.first, facts: snap.facts }, items);
-        apply(snap.facts);
-        sets += snap.count;
+    }
+    // Snapshots: all of them from the start; after a checkpoint, the folds that end after it. A fold the
+    // checkpoint falls inside is laid over it as the map at the fold's end: each field the fold changed takes
+    // its last value, or is emptied; the fields it didn't change are as the checkpoint holds them.
+    for (const r of this.q.snapsUp!.iterate() as Iterable<{ body: string }>) {
+      const snap = JSON.parse(r.body) as Omit<Snapshot, "n">;
+      if (cp && snap.last <= cp.seq) continue;
+      if (snap.first > upTo) break;
+      if (snap.last > upTo) {
+        throw new Refused({ code: "history.compacted", message: `c${upTo} is inside a fold (c${snap.first}–c${snap.last}): only its net change is kept.`, by: BY, detail: { first: snap.first, last: snap.last } });
       }
+      const across = !!cp && snap.first <= cp.seq;
+      each?.({ seq: snap.first, facts: snap.facts }, items);
+      apply(snap.facts, across);
+      sets += across ? snap.last - cp!.seq : snap.count;
     }
     for (const r of this.db.prepare("SELECT seq, id, facts FROM entries WHERE seq > ? AND seq <= ? ORDER BY seq").iterate(cp?.seq ?? 0, upTo) as Iterable<{ seq: number; id: string; facts: string }>) {
       const facts = JSON.parse(r.facts) as Fact[];
@@ -752,12 +757,17 @@ export class Journal {
   /**
    * Once more than `keep + fold` entries are kept, folds the oldest `fold`
    * into one snapshot and drops them. Returns the snapshot, if it made one.
+   * A fold never crosses the checkpoint: the entries up to it fold apart from
+   * those after, so a log that begins at the checkpoint replays the folds
+   * after it exactly (a net change can't say what a field held before it).
    */
   compact(keep: number, fold: number): Snapshot | undefined {
     if (this.size() <= keep + fold) return undefined;
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      const old = (this.q.oldest!.all(fold) as Row[]).map(entryOf);
+      const cp = this.checkpoint();
+      let old = (this.q.oldest!.all(fold) as Row[]).map(entryOf);
+      if (cp && old[0]!.seq <= cp.seq) old = old.filter((e) => e.seq <= cp.seq);
       const uniq = (xs: string[]) => [...new Set(xs)].sort();
       const body: Omit<Snapshot, "n"> = {
         first: old[0]!.seq,
