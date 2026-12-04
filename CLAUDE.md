@@ -47,6 +47,9 @@ human or agent) when working in this repository. The
 - Docs change in the same commit as the code: the plugin's README, the
   interface's `spec/<name>.md`, and `spec/README.md` when the list changes.
 - A feature ships with the UI that shows it working.
+- A view is built from `sdk/ui.ts` and follows [guide/ui.md](guide/ui.md):
+  state in words, what needs the person first, one primary button. It is
+  done when its screenshot passes the check there.
 
 ## Checking a change
 
