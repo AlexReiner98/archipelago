@@ -1,7 +1,10 @@
 # graph
 
-The graph: items and links in one SQLite database (`config.db`, Node's
-built-in `node:sqlite`, no dependency), or in memory without one. Provides
+The graph: items and links in one SQLite database (`config.db`, opened
+through [runtime/sqlite.ts](../../runtime/sqlite.ts)), or in memory without
+one. Its `at-rest.ts` entry, which the server loads, keeps the database
+encrypted with the key `vault.store` gives it ([vault](../vault/README.md));
+the tables inside stay plaintext, as the spec has them. Provides
 `graph.read`, `graph.watch`, `graph.stage` and `graph.commit`
 ([spec](../../spec/graph.md)).
 

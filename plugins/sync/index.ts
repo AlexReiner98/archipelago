@@ -8,7 +8,8 @@
  * Injects `graph.read` and `action.register`. Node only.
  */
 import { randomUUID } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import { openStore, type Db } from "../../runtime/sqlite.ts";
+import { keyOf } from "../vault/at-rest.ts";
 import type { ActionContext, ActionRegister } from "../../spec/action.ts";
 import type { Id, Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
@@ -47,12 +48,10 @@ CREATE TABLE IF NOT EXISTS merged (id TEXT PRIMARY KEY, keep TEXT NOT NULL);
 `;
 
 class Store {
-  readonly db: DatabaseSync;
+  readonly db: Db;
   readonly id: string;
-  constructor(file = ":memory:") {
-    this.db = new DatabaseSync(file);
-    if (file !== ":memory:") this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
-    this.db.exec("PRAGMA busy_timeout = 5000;");
+  constructor(file = ":memory:", key?: string) {
+    this.db = openStore(file, key ? { key } : {});
     this.db.exec(SCHEMA);
     const row = this.db.prepare("SELECT value FROM meta WHERE key = 'id'").get() as { value: string } | undefined;
     this.id = row?.value ?? randomUUID();
@@ -131,7 +130,7 @@ const sync: Plugin<SyncConfig> = {
       const { dirname } = await import("node:path");
       await mkdir(dirname(config.db), { recursive: true });
     }
-    const store = new Store(config.db);
+    const store = new Store(config.db, (await keyOf(ctx, "sync.sqlite", config.db))?.key);
     ctx.effect(() => () => store.close());
     const graph = ctx.get<GraphRead>("graph.read");
     const register = ctx.get<ActionRegister>("action.register");

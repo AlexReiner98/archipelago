@@ -1,6 +1,7 @@
 /**
  * The graph's store: items, links and the last committed change sets in
- * one SQLite database (Node's built-in `node:sqlite`, no dependency).
+ * one SQLite database (runtime/sqlite.ts), encrypted at rest when it is
+ * given its store key.
  *
  * - `items` holds each item's fields as one JSON object. `n` is the order
  *   it was first made in, which is the stable order of every page; `type`,
@@ -13,7 +14,7 @@
  *
  * Every read is bounded. `apply` is all or nothing, in one transaction.
  */
-import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { openStore, type Db, type Statement } from "../../runtime/sqlite.ts";
 import type { Committed, Fact, Proposed } from "../../spec/changeset.ts";
 import type { Cursor, Id, Json, Page, PageRequest } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
@@ -103,26 +104,23 @@ const LAYOUT = "1";
 type Row = { n: number; id: string; fields: string };
 
 export class Store {
-  readonly db: DatabaseSync;
+  readonly db: Db;
   readonly readOnly: boolean;
   private seq: number;
-  private readonly q: Record<string, StatementSync>;
+  private readonly q: Record<string, Statement>;
 
   private readonly keep: number;
 
   /**
    * `file` is the database; none, or `:memory:`, keeps it in memory.
    * `readOnly` opens an existing one that nothing may write: an archive.
+   * `key` is its store key (`vault.store`): it is kept encrypted at rest.
    */
-  constructor(file: string = ":memory:", keep = 1000, opts: { readOnly?: boolean } = {}) {
+  constructor(file: string = ":memory:", keep = 1000, opts: { readOnly?: boolean; key?: string } = {}) {
     this.keep = keep;
     this.readOnly = !!opts.readOnly;
-    this.db = new DatabaseSync(file, { readOnly: !!opts.readOnly });
-    this.db.exec("PRAGMA busy_timeout = 5000;");
-    if (!opts.readOnly) {
-      if (file !== ":memory:") this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
-      this.db.exec(SCHEMA);
-    }
+    this.db = openStore(file, { readOnly: !!opts.readOnly, ...(opts.key ? { key: opts.key } : {}) });
+    if (!opts.readOnly) this.db.exec(SCHEMA);
     const layout = this.db.prepare("SELECT value FROM meta WHERE key = 'layout'").get() as { value: string } | undefined;
     if (!layout && !opts.readOnly) this.db.prepare("INSERT INTO meta (key, value) VALUES ('layout', ?)").run(LAYOUT);
     else if (layout?.value !== LAYOUT) throw new Error(`graph store ${file} has layout ${layout?.value ?? "none"}; this plugin reads ${LAYOUT}`);
@@ -130,7 +128,7 @@ export class Store {
     this.seq = s ? Number(s.value) : 0;
     const p = (sql: string) => this.db.prepare(sql);
     // A read-only database refuses to prepare writes: those are left out, and apply refuses.
-    const w = (sql: string) => (opts.readOnly ? (undefined as unknown as StatementSync) : p(sql));
+    const w = (sql: string) => (opts.readOnly ? (undefined as unknown as Statement) : p(sql));
     this.q = {
       one: p("SELECT n, id, fields FROM items WHERE id = ?"),
       many: p("SELECT id, fields FROM items WHERE id IN (SELECT value FROM json_each(?))"),
@@ -154,7 +152,7 @@ export class Store {
   }
 
   close(): void {
-    if (this.db.isOpen) this.db.close();
+    if (this.db.open) this.db.close();
   }
 
   /** Applies a change set whole, or throws `Refused` and changes nothing. */

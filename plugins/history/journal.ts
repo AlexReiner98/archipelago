@@ -1,6 +1,7 @@
 /**
  * The journal's store: every committed change set in full, with its
- * inverse, in one SQLite database (Node's built-in `node:sqlite`).
+ * inverse, in one SQLite database (runtime/sqlite.ts), encrypted at rest
+ * when it is given its store key.
  *
  * - `entries` holds the newest sets whole: header, facts, inverse, and
  *   which later set undid it, if one has.
@@ -14,13 +15,16 @@
  *   had before the range to the value it had after). The log is the truth:
  *   snapshots then entries, in order, rebuild every item (`replay`).
  */
-import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { openStore, type Db, type Statement } from "../../runtime/sqlite.ts";
 import type { ChangeSetId, Committed, Fact, Header } from "../../spec/changeset.ts";
 import { inverse } from "../../spec/changeset.ts";
 import type { Json, Page, PageRequest } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
+import type { Sealed } from "../../spec/vault.ts";
+import { isSealed } from "../../spec/vault.ts";
 import { headerNow } from "../graph/renamed.ts";
+import { sameStored } from "../vault/crypto.ts";
 
 const BY = { plugin: "history" };
 
@@ -152,9 +156,13 @@ CREATE TABLE IF NOT EXISTS snapshots (
   last INTEGER NOT NULL,
   body TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sealed (id TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (id, field)) WITHOUT ROWID;
 `;
 
+/** A journal in clear: a test's, or one kept without the vault. */
 const LAYOUT = "1";
+/** A sealed journal (spec/vault.md, edition 15): content values sealed per item, retractions carrying their assertion's sealed form. */
+export const SEALED_LAYOUT = "2";
 
 /**
  * The items a set's facts touch: each fact's id, and the items a link's
@@ -185,19 +193,37 @@ function entryOf(r: Row): Entry {
 }
 
 export class Journal {
-  readonly db: DatabaseSync;
-  private readonly q: Record<string, StatementSync>;
+  readonly db: Db;
+  private readonly q: Record<string, Statement>;
 
-  constructor(file: string = ":memory:") {
-    this.db = new DatabaseSync(file);
-    if (file !== ":memory:") this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
-    this.db.exec("PRAGMA busy_timeout = 5000;");
+  /** Whether its content is sealed (layout 2): each sealed field's current sealed form is kept in `sealed`. */
+  readonly sealed: boolean;
+
+  /**
+   * `file` is the database; none, or `:memory:`, keeps it in memory. `key`
+   * is its store key (`vault.store`): kept encrypted at rest. `sealed`: the
+   * entries it is given are sealed (layout 2); a journal sealed never opens
+   * as one that isn't, nor the other way.
+   */
+  constructor(file: string = ":memory:", opts: { key?: string; sealed?: boolean } = {}) {
+    this.sealed = !!opts.sealed;
+    this.db = openStore(file, opts.key ? { key: opts.key } : {});
     this.db.exec(SCHEMA);
+    const want = this.sealed ? SEALED_LAYOUT : LAYOUT;
     const layout = this.db.prepare("SELECT value FROM meta WHERE key = 'layout'").get() as { value: string } | undefined;
-    if (!layout) this.db.prepare("INSERT INTO meta (key, value) VALUES ('layout', ?)").run(LAYOUT);
-    else if (layout.value !== LAYOUT) throw new Error(`history journal ${file} has layout ${layout.value}; this plugin reads ${LAYOUT}`);
+    if (!layout) this.db.prepare("INSERT INTO meta (key, value) VALUES ('layout', ?)").run(want);
+    else if (layout.value !== want) {
+      throw new Error(
+        `history journal ${file} has layout ${layout.value}${layout.value === SEALED_LAYOUT ? " (sealed)" : ""}; this plugin reads ${want}${this.sealed ? " (sealed)" : ""}` +
+          (this.sealed ? ": a journal in clear is moved to the sealed layout by the migration (spec/vault.md, Migration)" : ": a sealed journal opens only with the vault (plugins/history/at-rest.ts)"),
+      );
+    }
     const p = (sql: string) => this.db.prepare(sql);
     this.q = {
+      has: p("SELECT 1 AS x FROM entries WHERE id = ?"),
+      sealedPut: p("INSERT INTO sealed (id, field, value) VALUES (?, ?, ?) ON CONFLICT (id, field) DO UPDATE SET value = excluded.value"),
+      sealedKeep: p("INSERT OR IGNORE INTO sealed (id, field, value) VALUES (?, ?, ?)"),
+      sealedDrop: p("DELETE FROM sealed WHERE id = ? AND field = ?"),
       add: p("INSERT OR IGNORE INTO entries (seq, id, run, committed, header, facts, inverse) VALUES (?, ?, ?, ?, ?, ?, ?)"),
       one: p("SELECT * FROM entries WHERE id = ?"),
       undone: p("UPDATE entries SET undone_by = ? WHERE id = ?"),
@@ -221,10 +247,28 @@ export class Journal {
     if (!this.db.prepare("SELECT value FROM meta WHERE key = 'touches'").get()) {
       this.db.exec("BEGIN IMMEDIATE");
       try {
-        for (const r of this.db.prepare("SELECT seq, facts FROM entries").iterate() as Iterable<{ seq: number; facts: string }>) {
-          for (const id of touched(JSON.parse(r.facts) as Fact[])) this.q.touch!.run(id, r.seq);
+        // A page at a time: the store takes no write while a read is open on it.
+        for (let after = 0; ; ) {
+          const rows = this.db.prepare("SELECT seq, facts FROM entries WHERE seq > ? ORDER BY seq LIMIT 1000").all(after) as { seq: number; facts: string }[];
+          if (!rows.length) break;
+          for (const r of rows) for (const id of touched(JSON.parse(r.facts) as Fact[])) this.q.touch!.run(id, r.seq);
+          after = rows.at(-1)!.seq;
         }
         this.db.prepare("INSERT INTO meta (key, value) VALUES ('touches', '1')").run();
+        this.db.exec("COMMIT");
+      } catch (err) {
+        this.db.exec("ROLLBACK");
+        throw err;
+      }
+    }
+    // The sealed form of each sealed field now is a projection of the log: made again from it when missing.
+    if (this.sealed && !this.db.prepare("SELECT value FROM meta WHERE key = 'sealed'").get()) {
+      const { items } = this.replay();
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        this.db.exec("DELETE FROM sealed");
+        for (const [id, fields] of items) for (const [field, value] of Object.entries(fields)) if (isSealed(value)) this.q.sealedPut!.run(id, field, JSON.stringify(value));
+        this.db.prepare("INSERT INTO meta (key, value) VALUES ('sealed', '1')").run();
         this.db.exec("COMMIT");
       } catch (err) {
         this.db.exec("ROLLBACK");
@@ -234,19 +278,54 @@ export class Journal {
   }
 
   close(): void {
-    if (this.db.isOpen) this.db.close();
+    if (this.db.open) this.db.close();
+  }
+
+  /** Whether the journal holds this set. */
+  has(id: ChangeSetId): boolean {
+    return !!this.q.has!.get(id);
+  }
+
+  /**
+   * The sealed form each of these fields holds now, by `id\0field`: what a
+   * retraction of it carries. A field missing holds no sealed value.
+   */
+  sealedOf(fields: readonly (readonly [string, string])[]): Map<string, Sealed> {
+    const out = new Map<string, Sealed>();
+    if (!fields.length) return out;
+    const stmt = this.db.prepare("SELECT s.id, s.field, s.value FROM json_each(?) j JOIN sealed s ON s.id = json_extract(j.value, '$[0]') AND s.field = json_extract(j.value, '$[1]')");
+    for (let i = 0; i < fields.length; i += LIMIT_MAX) {
+      for (const r of stmt.all(JSON.stringify(fields.slice(i, i + LIMIT_MAX))) as { id: string; field: string; value: string }[]) {
+        out.set(`${r.id}\0${r.field}`, JSON.parse(r.value) as Sealed);
+      }
+    }
+    return out;
+  }
+
+  /** Keeps the sealed form of each field the facts leave, in order: an assertion's, sealed; a retraction empties it. */
+  private keepSealed(facts: readonly Fact[]): void {
+    for (const [op, id, field, value] of facts) {
+      if (op === "+" && isSealed(value)) this.q.sealedPut!.run(id, field, JSON.stringify(value));
+      else this.q.sealedDrop!.run(id, field);
+    }
   }
 
   /**
    * Writes a committed set whole. When it undoes another, marks that one
    * undone by it; when the one it undoes was itself an undo, the set that
-   * one undid stands again, so its mark is cleared.
+   * one undid stands again, so its mark is cleared. A set it holds already
+   * is left as it is.
    */
   record(c: Committed): void {
     this.db.exec("BEGIN IMMEDIATE");
     try {
+      if (this.q.has!.get(c.id)) {
+        this.db.exec("COMMIT");
+        return;
+      }
       this.q.add!.run(c.seq, c.id, c.header.run ?? null, c.committed, JSON.stringify(c.header), JSON.stringify(c.facts), JSON.stringify(inverse(c.facts)));
       for (const id of touched(c.facts)) this.q.touch!.run(id, c.seq);
+      if (this.sealed) this.keepSealed(c.facts);
       if (c.header.undoes) {
         const undone = this.get(c.header.undoes);
         this.q.undone!.run(c.id, c.header.undoes);
@@ -342,6 +421,11 @@ export class Journal {
       const { lastInsertRowid } = this.db.prepare("INSERT INTO checkpoints (seq, at, items) VALUES (?, ?, ?)").run(seq, at, count);
       const n = Number(lastInsertRowid);
       this.db.prepare("UPDATE checkpoint_items SET n = ? WHERE n = ?").run(n, draft);
+      // A value sealed fresh for the checkpoint (none was in the log) is the form a later retraction carries.
+      if (this.sealed) {
+        const rows = this.db.prepare("SELECT id, fields FROM checkpoint_items WHERE n = ?").all(n) as { id: string; fields: string }[];
+        for (const r of rows) for (const [field, value] of Object.entries(JSON.parse(r.fields) as Record<string, Json>)) if (isSealed(value)) this.q.sealedKeep!.run(r.id, field, JSON.stringify(value));
+      }
       this.db.exec("COMMIT");
       return { n, seq, at, items: count };
     } catch (err) {
@@ -406,7 +490,7 @@ export class Journal {
       for (const [op, id, field, value] of facts) {
         const it = items.get(id) ?? {};
         if (op === "+") it[field] = value;
-        else if (same(it[field], value)) delete it[field];
+        else if (sameStored(it[field], value)) delete it[field];
         if (Object.keys(it).length) items.set(id, it);
         else items.delete(id);
       }
@@ -483,6 +567,22 @@ export class Journal {
    * it in between (at most 10; a fold counts by its first seq).
    */
   diff(from: number, to: number): { sets: number; items: Difference[] } {
+    const { sets, items } = this.between(from, to);
+    const out: Difference[] = [];
+    for (const it of items) {
+      const d = difference(it.id, it.before, it.after);
+      if (d) out.push({ ...d, changes: it.changes });
+    }
+    return { sets, items: out };
+  }
+
+  /**
+   * Each item a set between `from` and `to` touched, by id, whole at both
+   * points as the log holds it (sealed values sealed), with the sets that
+   * touched it: what `diff` compares, and what a sealed journal's reader
+   * opens first.
+   */
+  between(from: number, to: number): { sets: number; items: { id: string; before?: Record<string, Json>; after?: Record<string, Json>; changes: string[] }[] } {
     const before = new Map<string, Record<string, Json> | undefined>();
     const by = new Map<string, string[]>();
     let sets = 0;
@@ -498,11 +598,11 @@ export class Journal {
         by.set(id, list);
       }
     });
-    const out: Difference[] = [];
-    for (const id of [...before.keys()].sort()) {
-      const d = difference(id, before.get(id), items.get(id));
-      if (d) out.push({ ...d, changes: by.get(id) ?? [] });
-    }
+    const out = [...before.keys()].sort().map((id) => {
+      const b = before.get(id);
+      const a = items.get(id);
+      return { id, ...(b ? { before: b } : {}), ...(a ? { after: a } : {}), changes: by.get(id) ?? [] };
+    });
     return { sets, items: out };
   }
 

@@ -1,10 +1,10 @@
 /**
  * Quarantine: change sets that didn't fit, kept whole with what was wrong,
- * in SQLite (Node's built-in `node:sqlite`). A held set stays until it is
+ * in SQLite (runtime/sqlite.ts), encrypted at rest when given its key. A held set stays until it is
  * released (sent again, and applied) or dropped by someone's choice; either
  * way the record stays.
  */
-import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { openStore, type Db, type Statement } from "../../runtime/sqlite.ts";
 import type { ChangeSetId, Proposed } from "../../spec/changeset.ts";
 import type { Page, PageRequest } from "../../spec/common.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
@@ -70,13 +70,11 @@ export interface TypeRecord {
 const LAYOUT = "1";
 
 export class Quarantine {
-  readonly db: DatabaseSync;
-  private readonly q: Record<string, StatementSync>;
+  readonly db: Db;
+  private readonly q: Record<string, Statement>;
 
-  constructor(file: string = ":memory:") {
-    this.db = new DatabaseSync(file);
-    if (file !== ":memory:") this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
-    this.db.exec("PRAGMA busy_timeout = 5000;");
+  constructor(file: string = ":memory:", key?: string) {
+    this.db = openStore(file, key ? { key } : {});
     this.db.exec(SCHEMA);
     const layout = this.db.prepare("SELECT value FROM meta WHERE key = 'layout'").get() as { value: string } | undefined;
     if (!layout) this.db.prepare("INSERT INTO meta (key, value) VALUES ('layout', ?)").run(LAYOUT);
@@ -128,7 +126,7 @@ export class Quarantine {
   }
 
   close(): void {
-    if (this.db.isOpen) this.db.close();
+    if (this.db.open) this.db.close();
   }
 
   hold(change: Proposed, problems: Problem[]): Held {

@@ -16,6 +16,7 @@ import type { TypesAcyclic, TypesRead } from "../../spec/types.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { after, check, type Fields } from "./check.ts";
 import { cycles, type Edge } from "./cycle.ts";
+import { keyOf } from "../vault/at-rest.ts";
 import { Quarantine, type State } from "./quarantine.ts";
 
 export { check } from "./check.ts";
@@ -68,7 +69,7 @@ const schema: Plugin<SchemaConfig> = {
       } while (after);
       return edges;
     };
-    const quarantine = new Quarantine(config.db);
+    const quarantine = new Quarantine(config.db, (await keyOf(ctx, "schema.sqlite", config.db))?.key);
     ctx.effect(() => () => quarantine.close());
     // Every type defined, by whom, kept after it goes: what is left on the graph can then say whose it was.
     const remember = () => {

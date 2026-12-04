@@ -14,6 +14,7 @@ import type { Caller, Cursor, Dispose } from "../../spec/common.ts";
 import { byPosition } from "../../spec/common.ts";
 import type { GraphAll, GraphCommit, GraphRead, GraphStage, GraphWatch, Stage, WatchFilter } from "../../spec/graph.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
+import { keyOf } from "../vault/at-rest.ts";
 import { Store } from "./store.ts";
 
 export { applyFacts } from "./store.ts";
@@ -48,7 +49,8 @@ const graph: Plugin<GraphConfig> = {
       const { dirname } = await import("node:path");
       await mkdir(dirname(config.db), { recursive: true });
     }
-    const store = new Store(config.db, config.keep ?? 1000);
+    const key = await keyOf(ctx, "graph.sqlite", config.db);
+    const store = new Store(config.db, config.keep ?? 1000, key ? { key: key.key } : {});
     const stages: { run: Stage; caller: Caller; n: number }[] = [];
     let stageN = 0;
     const watchers = new Set<{ filter: WatchFilter; on: (c: Committed, cursor: Cursor) => void }>();

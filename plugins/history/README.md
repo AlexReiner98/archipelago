@@ -6,6 +6,46 @@ change set in full (actor, authority, plugin, action, reason, run, and its
 facts as `[op, id, field, value]`) with its inverse, so it never records a
 change that failed. Kept in SQLite (`config.db`), or in memory without one.
 
+## Sealed (edition 15)
+
+The server loads [at-rest.ts](at-rest.ts): the same plugin, injecting
+`vault.store`, `vault.seal` and `types.read` too
+([vault](../vault/README.md), [spec](../../spec/vault.md)). Its journal is
+then encrypted at rest as a whole, and its content sealed per item
+([seal.ts](seal.ts)), layout 2; a journal of one layout never opens as the
+other.
+
+- **Sealed after `next`.** An assertion of a sealable field (`sealable`:
+  `title`, `note`, every field of kind text, number, date or json, and
+  every field not declared, by the item's type in `types.read` now) is
+  sealed fresh with its item's key. `type`, `from`, `to` and fields of
+  kind id, choice or boolean stay clear. A header's `reason` and
+  `authority.basis` are sealed with the set's own key (its id).
+- **A retraction carries its assertion's bytes.** The journal keeps each
+  sealed field's sealed form now (the table `sealed`, a projection of the
+  log, rebuilt by replay when missing), and a retraction is written with it,
+  never sealed again. `inverse()` stays a function of the facts, and replay
+  pairs them by equal form (or a digest), with no key.
+- **Checkpoints** keep the form the log holds for each field, and seal fresh
+  only a field it holds none for (a log begun late); one is ended only once
+  the journal holds the seq it was read at.
+- **Reads open.** `history.list`, `since`, `get`, `at`, `diff`, `state` and
+  `snapshots` give values opened for the reader: a forgotten one (or one
+  that won't open) reads as its digest, `{ "$h" }`. `diff` compares the
+  opened values, so a value sealed again unchanged (an undo and its redo)
+  is no change.
+- **`history.verify`** opens what the log makes (one unwrap per key, cached)
+  and compares it with the tables: a forgotten value counts as the field
+  removed; one that won't open is a difference marked `broken`, counted in
+  `broken`; `sealed: true` says the journal is.
+- **Undo** opens the inverse before it writes it: refused with
+  `vault.forgotten` where a value's key is gone, `vault.broken` where one
+  won't open.
+- Not yet (step 3): the forget itself, and refusing, before it commits, a
+  set that writes a sealed field of a forgotten item. Today sealing it
+  fails after the commit, and is reported like any journal that fails to
+  write.
+
 | Action | Does |
 |---|---|
 | `history.undo` `{ change }` | Writes the inverse of a committed set as a new one, marked `undoes` |

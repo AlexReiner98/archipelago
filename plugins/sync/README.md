@@ -132,7 +132,7 @@ Commit times come from each map's own clock.
 | `sync.mark` `{ peer, name, cursor?, report?, pairs?, merged?, unmerged?, only? }` | Keeps how far a peer has had this map's log, the run's report, new pairs and merges, and merges undone (at most 500 a call; `only`: those alone). Writes nothing to the map |
 
 The map's id, the cursors, the pairs and the merges are in `sync.sqlite` beside the
-map, not in the graph: they are about syncing, not the map's content, and
+map (encrypted at rest from the `at-rest.ts` entry, [vault](../vault/README.md)), not in the graph: they are about syncing, not the map's content, and
 would sync themselves otherwise.
 
 ## On the page

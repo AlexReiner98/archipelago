@@ -33,7 +33,7 @@ says so (below, "Departures").
 | `vault.seal` (15) | Seal values with their item's key, made with them; open them |
 | `vault.forget` (15) | Destroy keys for real (the forget's provider only) |
 | `vault.forgotten` (15) | Which keys are gone, in order and live |
-| `vault.store` (15) | A store's key, to open it encrypted at rest |
+| `vault.store` (15) | A store's key, to open it encrypted at rest; where the keys are (`about`), never a key |
 | `graph.forget` (15) | Forgotten values out of the sets the graph keeps ([graph](graph.md)) |
 
 ## What is sealed, and with which key
@@ -161,7 +161,8 @@ at rest as a whole (below).
 - **Opening.** `vault.open` gives each value, or its digest where its key
   is forgotten, or says `broken` where the key is there and doesn't open
   it (changed after it was sealed, or moved). A broken value is never read
-  as a value.
+  as a value: a reader of the log is shown its digest, and
+  `history.verify` names it `broken`.
 
 `vault.forget` is given only to the provider of `history.forget`, as
 `graph.commit` is given only to the action plugin.
@@ -184,7 +185,9 @@ root key      outside the data folder: the system's key store, or the host's key
   Hosted, it is a key in the host's key service, one per firm, which a
   firm may hold in its own (its key, revoked, stops the map opening).
 - **The data key** is a map's: made with it, kept wrapped by the root key
-  in the same key store, with its version. It never travels in a backup,
+  in the keys folder beside it (`<home>/keys/<map>.json`, with its
+  version), outside every data folder; Windows keeps the root key there
+  too, as a blob only the person's sign-in opens (DPAPI). It never travels in a backup,
   so destroying it (and its recovery copy) makes the map and every backup
   of it unreadable: the end of a map, or of a firm's contract, is one
   deletion that reaches every copy.
@@ -213,7 +216,10 @@ root key      outside the data folder: the system's key store, or the host's key
   log such as the exchange's) is written as sealed records, one a line:
   `{ "$n", "$c" }`, AES-256-GCM with the store key, the additional data
   `archipelago-record\0<store>`. Nothing in a data folder is written in
-  clear but each store's name, its layout and the version of its key.
+  clear but each store's name, its layout and the version of its key, and
+  `vault.json`: the vault's id and its data key's version, which say which
+  key opens the folder (store keys are derived with the id, so it can't be
+  inside a store).
 - **What a plugin owns, it opens.** A plugin opens its own store with the
   key `vault.store` gives it for its name; the vault keeps the names
   given, so a store is never opened with another's key. A plugin that
@@ -234,7 +240,7 @@ root key      outside the data folder: the system's key store, or the host's key
 `better-sqlite3-multiple-ciphers` (MIT, prebuilt for Windows, macOS and
 Linux, x64 and arm64, so nothing is compiled) opened a SQLCipher 4 store
 with a raw key from Node 24, in WAL mode: no plaintext in the database or
-its WAL; no key or a wrong one refused (`SQLITE_NOTADB`), as was the old
+its WAL; no key or a wrong one refused ("not a database"), as was the old
 key after a `rekey`; `VACUUM INTO` gave an encrypted copy. It takes the
 calls the stores make (`prepare`, `get`, `all`, `run` with `changes` and
 `lastInsertRowid`, `iterate`, `exec`, `json_each`). 20,000 inserts in one
@@ -397,6 +403,21 @@ And on the second draft, the same day, every default it took:
 8. **The dependency**: every store moves from `node:sqlite` to
    `better-sqlite3-multiple-ciphers`, behind one small module of our own
    so it can be swapped.
+
+## Changed while building (step 2, 3 Dec 2026)
+
+- `storeInfo` and `recordAad` in vault.ts had NUL characters typed into the
+  source as raw bytes (the file read as binary); they are escapes now, and
+  the strings are the same.
+- The data key is a file in the keys folder, wrapped by the root key, not
+  an entry in the system's key store: the store holds the root key only.
+- A data folder keeps `vault.json` in clear (above): the one thing the
+  vault needs before it can derive any store's key.
+- `vault.store` gives `about()` (`VaultAbout`): what a page shows of the
+  keys, never a key.
+- A store a plugin keeps is named by its file (`graph.sqlite`,
+  `history.sqlite`, `schema.sqlite`, `sync.sqlite`, `exchange.jsonl`,
+  `vault.sqlite`).
 
 ## Open questions
 

@@ -4,7 +4,8 @@ A check stage on the graph's write chain ([spec](../../spec/graph.md)).
 Before calling `next`, it checks each change set against the types defined
 now (`types.read`, [spec](../../spec/types.md)). A set that doesn't fit is
 refused whole and **quarantined**: kept with what was wrong, in SQLite
-(`config.db`), or in memory without one. It is neither dropped nor applied
+(`config.db`; encrypted at rest from its `at-rest.ts` entry,
+[vault](../vault/README.md)), or in memory without one. It is neither dropped nor applied
 on its own.
 
 | Action | Does |

@@ -11,7 +11,11 @@ Provides `exchange.append`, `exchange.read` and `exchange.watch`
   acting now comes before a short one that began later and stopped.
 - With `config.journal` set to a file (Node only), every event is appended
   to it as a JSON line and read back on load, so the record outlives a
-  restart. Without it, the record is in memory (`Log`).
+  restart. Without it, the record is in memory (`Log`). From the
+  `at-rest.ts` entry, which the server loads, each line is a sealed record
+  instead, `{ "$n", "$c" }`: the event's JSON under AES-256-GCM with the key
+  `vault.store` gives for `exchange.jsonl` ([vault](../vault/README.md)). A
+  line in clear in such a journal is refused (moving one is step 4).
 - **With a journal, memory holds an index, never an event** (`FileLog`):
   where each event's line is and its seq, each run's and node's event
   numbers, and each run's summary (its begins merged, its end, its last
