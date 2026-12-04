@@ -52,7 +52,8 @@ so on its first start, and the Plugins view warns until a copy is written.
 `npm run vault -- migrate --data <map folder>` ([migrate.ts](migrate.ts)),
 with the map's server stopped (refused while one serves the folder): each
 store copied encrypted into `<map folder>/migrating/` with a new data key,
-the exchange's journal sealed a record a line, checked against the old as
+the exchange's journal sealed a record a line (read and written a piece at
+a time, so a journal of any size moves), checked against the old as
 `history.verify` does, then switched in: the old files and their
 write-ahead logs deleted. Stopped before its copies are whole it starts
 again; after, it finishes; while `migrating/` is there the map doesn't

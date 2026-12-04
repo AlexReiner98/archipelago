@@ -30,7 +30,7 @@ import types from "../plugins/types/index.ts";
 import vault from "../plugins/vault/index.ts";
 import { storeKey } from "../plugins/vault/crypto.ts";
 import { MIGRATING, openChain, rootKey } from "../plugins/vault/keys.ts";
-import { migrate } from "../plugins/vault/migrate.ts";
+import { linesOf, migrate } from "../plugins/vault/migrate.ts";
 import { recordCodec } from "../plugins/vault/records.ts";
 import work from "../plugins/work/index.ts";
 
@@ -345,6 +345,44 @@ test("migrate: stopped before its copies were whole, run again, it starts over f
     // The abandoned copies' key went with them.
     assert.ok(!existsSync(join(keys, `${first}.json`)));
     await checkMoved(data, keys, root, SHAPE, before);
+  } finally {
+    clean(home);
+  }
+});
+
+test("migrate: linesOf gives a file's whole lines as a split would, whatever the size of the pieces it reads", () => {
+  const home = mkdtempSync(join(tmpdir(), "migrate-lines-"));
+  try {
+    const file = join(home, "exchange.jsonl");
+    // Characters of two, three and four bytes, blank lines, a line ended by \r\n, and a last line no newline ends.
+    const text = `{"a":"é"}\n\n{"b":"日本語"}\r\n   \n{"c":"🜂🜂"}\n${"x".repeat(50)}\n{"cut":"sh`;
+    writeFileSync(file, text);
+    const whole = text.slice(0, text.lastIndexOf("\n") + 1).split("\n").filter((l) => l.trim());
+    for (const chunk of [1, 2, 3, 5, 7, 64, 1 << 20]) assert.deepEqual([...linesOf(file, chunk)], whole, `pieces of ${chunk} bytes`);
+    writeFileSync(file, "");
+    assert.deepEqual([...linesOf(file)], []);
+  } finally {
+    clean(home);
+  }
+});
+
+test("migrate: an exchange journal bigger than a piece read at a time is sealed a line at a time, every whole line opening to what it was", async () => {
+  const home = mkdtempSync(join(tmpdir(), "migrate-big-exchange-"));
+  const data = join(home, "maps", "m");
+  const keys = join(home, "keys");
+  const root = randomBytes(32).toString("hex");
+  try {
+    await plainMap(data, "checkpoint");
+    // About 3 MB, past the 1 MB pieces migrate reads, then a line a stop cut short.
+    const lines = Array.from({ length: 20000 }, (_, i) => JSON.stringify({ at: "2026-01-01T00:00:00Z", kind: "note", n: i, text: `${EXCH} — ${"é".repeat(i % 97)}` }));
+    writeFileSync(join(data, "exchange.jsonl"), lines.join("\n") + "\n" + '{"kind":"no');
+    const done = migrate({ data, keys, root: rootKey({ keys, given: root }) });
+    assert.ok(done.files.includes("exchange.jsonl"));
+    const codec = recordCodec(keyFor(data, keys, root, "exchange.jsonl"), "exchange.jsonl", join(data, "exchange.jsonl"));
+    const sealed = [...linesOf(join(data, "exchange.jsonl"))];
+    assert.equal(sealed.length, lines.length);
+    sealed.forEach((l, i) => assert.equal(codec.decode(l), lines[i]));
+    assert.ok(!readFileSync(join(data, "exchange.jsonl")).includes(EXCH), "no line is left in clear");
   } finally {
     clean(home);
   }
