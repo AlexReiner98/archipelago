@@ -32,8 +32,13 @@ by calling it. Plugins in the page inject them as if they ran there.
   each change. A `/call` without it, or with an id that isn't one (letters,
   digits and `. _ @ -`), is refused. Set it only where every request comes
   through that host, and the host replaces the header on what it passes on.
-  A caller may still name an agent, as above. Tested in `test/bridge.test.ts`.
-- A watch takes its callback last; its calls come down the stream. The
+  A caller may still name an agent, as above. A `POST /watch` needs the
+  person too and runs as them, and only on a stream that person opened
+  (`GET /events` with the same header); `/unwatch` likewise. Tested in
+  `test/bridge.test.ts`.
+- A watch takes its callback last; its calls come down the stream.
+  `POST /watch` calls a key's `watch` and nothing else (`method: "watch"`,
+  `args` a list): every other method goes through `/call`. The
   synchronous reads (`agent.tree.nodes`, `action.list.list`) are copies
   the client keeps fresh by the key's own watch.
 - If the stream drops and returns (the server restarted), the client makes
