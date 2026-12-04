@@ -1,7 +1,7 @@
 /**
  * The graph plugin: items and links in a SQLite store (store.ts), and the
- * write chain. Provides graph.read, graph.all (edition 12), graph.watch, graph.stage and
- * graph.commit (spec/graph.md).
+ * write chain. Provides graph.read, graph.all (edition 12), graph.watch, graph.stage,
+ * graph.commit and graph.forget (edition 15, to history alone) (spec/graph.md).
  *
  * The tables are the log's projection (the log is the truth, history's
  * journal): `config.db` names the database, kept across restarts; without
@@ -12,7 +12,8 @@
 import type { Committed, Proposed } from "../../spec/changeset.ts";
 import type { Caller, Cursor, Dispose } from "../../spec/common.ts";
 import { byPosition } from "../../spec/common.ts";
-import type { GraphAll, GraphCommit, GraphRead, GraphStage, GraphWatch, Stage, WatchFilter } from "../../spec/graph.ts";
+import type { GraphAll, GraphCommit, GraphForget, GraphRead, GraphStage, GraphWatch, Stage, WatchFilter } from "../../spec/graph.ts";
+import { Refused } from "../../spec/common.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { keyOf } from "../vault/at-rest.ts";
 import { Store } from "./store.ts";
@@ -37,6 +38,9 @@ function touches(filter: WatchFilter, change: Committed, typeOf: (id: string) =>
     return true;
   });
 }
+
+/** Who may digest the kept sets: the provider of `history.forget`. */
+const FORGETTER = "history";
 
 const graph: Plugin<GraphConfig> = {
   id: "graph",
@@ -139,6 +143,16 @@ const graph: Plugin<GraphConfig> = {
     }));
 
     ctx.provide<GraphCommit>("graph.commit", () => ({ commit: chain }));
+
+    // Given only to the provider of history.forget (spec/vault.md): it names, from its journal, what a forget digests.
+    ctx.provide<GraphForget>("graph.forget", (caller) => ({
+      async forget(changes) {
+        if (caller.plugin !== FORGETTER) {
+          throw new Refused({ code: "graph.forget", message: `Only ${FORGETTER}, the provider of history.forget, digests the sets the graph keeps; not ${caller.plugin}.`, by: { plugin: "graph" } });
+        }
+        store.forget(changes);
+      },
+    }));
   },
 };
 

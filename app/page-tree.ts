@@ -45,6 +45,8 @@ export function pageTree(): Entry[] {
     { id: "item", plugin: "plugins/item/index.ts" },
     // On the item page: merge it with its twin, after a confirm that says what stays and what goes (plugins/items).
     { id: "items", plugin: "plugins/items/view.ts" },
+    // On the item page: forget what it says, for good, after a confirm that says what goes and what stays (plugins/history).
+    { id: "forget", plugin: "plugins/history/forget-view.ts" },
     // On the item page: who made it, and the run and call it was told in (plugins/origin).
     { id: "origin", plugin: "plugins/origin/view.ts" },
     { id: "style-view", plugin: "plugins/style/view.ts" },

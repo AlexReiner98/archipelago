@@ -21,10 +21,11 @@ import { inverse } from "../../spec/changeset.ts";
 import type { Json, Page, PageRequest } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
-import type { Sealed } from "../../spec/vault.ts";
+import type { ForgetInSet } from "../../spec/graph.ts";
+import type { Digest, Sealed } from "../../spec/vault.ts";
 import { isSealed } from "../../spec/vault.ts";
 import { headerNow } from "../graph/renamed.ts";
-import { sameStored } from "../vault/crypto.ts";
+import { digestOf, sameStored } from "../vault/crypto.ts";
 
 const BY = { plugin: "history" };
 
@@ -157,6 +158,8 @@ CREATE TABLE IF NOT EXISTS snapshots (
   body TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sealed (id TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (id, field)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS forgetting (item TEXT PRIMARY KEY, sets TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS digested (id TEXT PRIMARY KEY, at TEXT NOT NULL);
 `;
 
 /** A journal in clear: a test's, or one kept without the vault. */
@@ -604,6 +607,136 @@ export class Journal {
       return { id, ...(b ? { before: b } : {}), ...(a ? { after: a } : {}), changes: by.get(id) ?? [] };
     });
     return { sets, items: out };
+  }
+
+  /**
+   * A forget about to be committed: the sets the person chose to go with
+   * the item. Kept until the forget is finished, so a crash between its
+   * commit and its keys finishes it on the next start with the same sets.
+   */
+  forgetting(item: string, sets: readonly string[]): void {
+    this.db.prepare("INSERT INTO forgetting (item, sets, at) VALUES (?, ?, ?) ON CONFLICT (item) DO UPDATE SET sets = excluded.sets, at = excluded.at").run(item, JSON.stringify(sets), new Date().toISOString());
+  }
+
+  /** The forgets begun and not yet finished, by item, with their sets. */
+  pendingForgets(): { item: string; sets: string[] }[] {
+    return (this.db.prepare("SELECT item, sets FROM forgetting ORDER BY at LIMIT ?").all(LIMIT_MAX) as { item: string; sets: string }[]).map((r) => ({ item: r.item, sets: JSON.parse(r.sets) as string[] }));
+  }
+
+  /** A forget finished, or one whose set was never committed. */
+  forgotDone(item: string): void {
+    this.db.prepare("DELETE FROM forgetting WHERE item = ?").run(item);
+  }
+
+  /** The forget sets the log holds (made by `history.forget`), oldest first, a page at a time: the item each forgets. */
+  forgetSets(action: string, page?: PageRequest): Page<{ id: ChangeSetId; seq: number; items: string[] }> {
+    const limit = Math.max(1, Math.min(page?.limit ?? LIMIT_MAX, LIMIT_MAX));
+    const rows = this.db.prepare("SELECT seq, id, facts FROM entries WHERE seq > ? AND json_extract(header, '$.action') = ? ORDER BY seq LIMIT ?").all(Number(page?.after ?? 0) || 0, action, limit + 1) as { seq: number; id: string; facts: string }[];
+    const items = rows.slice(0, limit).map((r) => ({
+      id: r.id,
+      seq: r.seq,
+      items: (JSON.parse(r.facts) as Fact[]).filter(([op, , field, value]) => op === "+" && field === "forgotten" && value === true).map(([, id]) => id),
+    }));
+    return rows.length > limit ? { items, next: String(items.at(-1)!.seq) } : { items };
+  }
+
+  /** Which of these ids' values the journal has digested already. */
+  digestedOf(ids: readonly string[]): Set<string> {
+    const out = new Set<string>();
+    const stmt = this.db.prepare("SELECT id FROM digested WHERE id IN (SELECT value FROM json_each(?))");
+    for (let i = 0; i < ids.length; i += LIMIT_MAX) for (const r of stmt.all(JSON.stringify(ids.slice(i, i + LIMIT_MAX))) as { id: string }[]) out.add(r.id);
+    return out;
+  }
+
+  /**
+   * Every value sealed under these ids' keys becomes its digest, in one
+   * transaction: each entry's facts and inverse where a fact is on one of
+   * them, and its header's `reason` and `authority.basis` where the set is
+   * one of them; each checkpoint's and snapshot's values on them; and their
+   * sealed forms in the index. `ids` are items, links and change sets
+   * whose keys are forgotten. Returns, for each entry it changed, what the
+   * graph's kept copy of that set must lose (`graph.forget`). The store
+   * keeps no copy of what it overwrote: `secure_delete` (at rest), and
+   * its write-ahead log truncated after.
+   */
+  digest(ids: readonly string[]): ForgetInSet[] {
+    const gone = new Set(ids);
+    const out: ForgetInSet[] = [];
+    const dig = (v: Json): Json => (isSealed(v) ? (digestOf(v) as unknown as Json) : v);
+    const list = JSON.stringify([...gone]);
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const update = this.db.prepare("UPDATE entries SET header = ?, facts = ?, inverse = ? WHERE seq = ?");
+      const page = this.db.prepare(
+        "SELECT * FROM entries WHERE seq > ? AND (seq IN (SELECT seq FROM touches WHERE id IN (SELECT value FROM json_each(?))) OR id IN (SELECT value FROM json_each(?))) ORDER BY seq LIMIT 500",
+      );
+      // A page at a time: the store takes no write while a read is open on it.
+      for (let after = 0; ; ) {
+        const rows = page.all(after, list, list) as Row[];
+        if (!rows.length) break;
+        for (const r of rows) {
+          const header = JSON.parse(r.header) as Header;
+          const facts = JSON.parse(r.facts) as Fact[];
+          const change: ForgetInSet = { set: r.id };
+          const at: [number, Digest][] = [];
+          const next = facts.map((f, i): Fact => {
+            if (!gone.has(f[1]) || !isSealed(f[3])) return f;
+            const d = digestOf(f[3]);
+            at.push([i, d]);
+            return [f[0], f[1], f[2], d as unknown as Json];
+          });
+          if (at.length) change.facts = at;
+          if (gone.has(r.id)) {
+            if (isSealed(header.reason)) {
+              change.reason = digestOf(header.reason);
+              header.reason = change.reason as unknown as string;
+            }
+            if (isSealed(header.authority?.basis)) {
+              change.basis = digestOf(header.authority.basis);
+              header.authority = { ...header.authority, basis: change.basis as unknown as string };
+            }
+          }
+          if (change.facts || change.reason || change.basis) {
+            update.run(JSON.stringify(header), JSON.stringify(next), JSON.stringify(inverse(next)), r.seq);
+            out.push(change);
+          }
+        }
+        after = rows.at(-1)!.seq;
+      }
+      const cpRows = this.db.prepare("SELECT n, id, fields FROM checkpoint_items WHERE id IN (SELECT value FROM json_each(?))").all(list) as { n: number; id: string; fields: string }[];
+      const cpPut = this.db.prepare("UPDATE checkpoint_items SET fields = ? WHERE n = ? AND id = ?");
+      for (const r of cpRows) {
+        const fields = JSON.parse(r.fields) as Record<string, Json>;
+        cpPut.run(JSON.stringify(Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, dig(v)]))), r.n, r.id);
+      }
+      // Snapshots are few (one per `fold` sets): each read whole, rewritten where it holds one.
+      const snapPut = this.db.prepare("UPDATE snapshots SET body = ? WHERE n = ?");
+      for (let after = 0; ; ) {
+        const rows = this.db.prepare("SELECT n, body FROM snapshots WHERE n > ? ORDER BY n LIMIT 100").all(after) as { n: number; body: string }[];
+        if (!rows.length) break;
+        for (const r of rows) {
+          const body = JSON.parse(r.body) as Omit<Snapshot, "n">;
+          let changed = false;
+          body.facts = body.facts.map((f): Fact => {
+            if (!gone.has(f[1]) || !isSealed(f[3])) return f;
+            changed = true;
+            return [f[0], f[1], f[2], dig(f[3])];
+          });
+          if (changed) snapPut.run(JSON.stringify(body), r.n);
+        }
+        after = rows.at(-1)!.n;
+      }
+      this.db.prepare("DELETE FROM sealed WHERE id IN (SELECT value FROM json_each(?))").run(list);
+      const done = this.db.prepare("INSERT INTO digested (id, at) VALUES (?, ?) ON CONFLICT (id) DO NOTHING");
+      const now = new Date().toISOString();
+      for (const id of gone) done.run(id, now);
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+    if (!this.db.memory) this.db.pragma("wal_checkpoint(TRUNCATE)");
+    return out;
   }
 
   size(): number {

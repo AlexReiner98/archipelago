@@ -18,7 +18,7 @@ import { openStore, type Db, type Statement } from "../../runtime/sqlite.ts";
 import type { Committed, Fact, Proposed } from "../../spec/changeset.ts";
 import type { Cursor, Id, Json, Page, PageRequest } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
-import type { Direction, Item, Link } from "../../spec/graph.ts";
+import type { Direction, ForgetInSet, Item, Link } from "../../spec/graph.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
 import { withHeaderNow } from "./renamed.ts";
 
@@ -195,6 +195,44 @@ export class Store {
       this.db.exec("ROLLBACK");
       throw err;
     }
+  }
+
+  /**
+   * Forgotten values out of the sets it keeps (`graph.forget`, edition 15):
+   * each fact named by its index, and the header's `reason` and
+   * `authority.basis`, become the digest the journal holds for them. A set
+   * it no longer keeps is passed over. The store keeps no copy of what it
+   * overwrote: `secure_delete` (at rest), and its write-ahead log
+   * truncated after.
+   */
+  forget(changes: readonly ForgetInSet[]): number {
+    if (this.readOnly) throw new Refused({ code: "graph.read_only", message: "This store is read-only: nothing writes to it.", by: { plugin: "graph" } });
+    let n = 0;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const one = this.db.prepare("SELECT body FROM changes WHERE seq = ?");
+      const put = this.db.prepare("UPDATE changes SET body = ? WHERE seq = ?");
+      for (const c of changes) {
+        const seq = Number(/^c(\d+)$/.exec(c.set)?.[1]);
+        const row = Number.isFinite(seq) ? (one.get(seq) as { body: string } | undefined) : undefined;
+        if (!row) continue;
+        const body = JSON.parse(row.body) as Committed;
+        for (const [i, d] of c.facts ?? []) {
+          const f = body.facts[i];
+          if (f) body.facts[i] = [f[0], f[1], f[2], d as unknown as Json];
+        }
+        if (c.reason) body.header.reason = c.reason as unknown as string;
+        if (c.basis && body.header.authority) body.header.authority = { ...body.header.authority, basis: c.basis as unknown as string };
+        put.run(JSON.stringify(body), seq);
+        n++;
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+    if (!this.db.memory) this.db.pragma("wal_checkpoint(TRUNCATE)");
+    return n;
   }
 
   get(ids: Id[]): (Item | null)[] {

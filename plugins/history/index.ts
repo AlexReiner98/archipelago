@@ -17,13 +17,15 @@ import type { ActionContext, ActionRegister, UndoInput } from "../../spec/action
 import { UNDO } from "../../spec/action.ts";
 import type { Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
-import type { GraphAll, GraphRead, GraphStage } from "../../spec/graph.ts";
+import type { GraphAll, GraphForget, GraphRead, GraphStage } from "../../spec/graph.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
 import type { TypesRead } from "../../spec/types.ts";
-import type { VaultSeal } from "../../spec/vault.ts";
+import type { ForgetInput, VaultForget, VaultForgotten, VaultSeal } from "../../spec/vault.ts";
+import { FORGET } from "../../spec/vault.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { keyOf } from "../vault/at-rest.ts";
 import { difference, Journal, type Difference, type Entry } from "./journal.ts";
+import { forgetting } from "./forget.ts";
 import { Sealer } from "./seal.ts";
 
 export { Journal, difference, netFacts, type Difference } from "./journal.ts";
@@ -58,6 +60,18 @@ const history: Plugin<HistoryConfig> = {
     const graph = ctx.get<GraphRead>("graph.read");
     const all = ctx.get<GraphAll>("graph.all");
     const sealer = sealing ? new Sealer(ctx.get<VaultSeal>("vault.seal"), ctx.get<TypesRead>("types.read"), graph, journal) : undefined;
+    // The forget (forget.ts): with the vault only, which holds the keys it destroys.
+    const forget =
+      sealer && ctx.fiber.inject.includes("vault.forget")
+        ? forgetting({
+            journal,
+            sealer,
+            graph,
+            vault: ctx.get<VaultForget>("vault.forget"),
+            forgotten: ctx.get<VaultForgotten>("vault.forgotten"),
+            graphForget: ctx.get<GraphForget>("graph.forget"),
+          })
+        : undefined;
     /** Entries as their reader sees them: opened, where the journal is sealed. */
     const opened = async <P extends { items: Entry[] }>(page: P): Promise<P> => (sealer ? { ...page, items: await sealer.openEntries(page.items) } : page);
 
@@ -87,13 +101,25 @@ const history: Plugin<HistoryConfig> = {
     ctx.effect(() => () => journal.close());
 
     ctx.get<GraphStage>("graph.stage").stage(async (change, next) => {
+      // Before the commit: a forgotten value is never written again (vault.forgotten).
+      if (forget) await forget.guard(change);
       const committed = await next(change);
       // Applied already: a journal that fails to write is reported, never undoes the commit.
+      let recorded = false;
       try {
         journal.record(sealer ? await sealer.sealSet(committed) : committed);
+        recorded = true;
         if (keep !== undefined) journal.compact(keep, fold);
       } catch (err) {
         ctx.runtime.report(ctx.fiber, err);
+      }
+      // A forget's keys and digests follow once the log says forgotten; what fails here finishes on the next start.
+      if (forget && recorded) {
+        try {
+          await forget.after(committed);
+        } catch (err) {
+          ctx.runtime.report(ctx.fiber, err);
+        }
       }
       return committed;
     });
@@ -118,6 +144,15 @@ const history: Plugin<HistoryConfig> = {
         } catch (err) {
           ctx.runtime.report(ctx.fiber, err);
         }
+      }
+    }
+
+    // A forget a crash left half done is finished before anything reads the log.
+    if (forget) {
+      try {
+        await forget.resume();
+      } catch (err) {
+        ctx.runtime.report(ctx.fiber, err);
       }
     }
 
@@ -174,6 +209,41 @@ const history: Plugin<HistoryConfig> = {
         return { undoes: entry.id, facts: entry.inverse.length };
       },
     });
+
+    if (forget) {
+      register.register({
+        name: FORGET,
+        title: "Forget an item: its content gone for good, never undone",
+        doc: "On a person's word only (authority of human, else vault.authority). Retracts every sealed field of the item and of each link with it at either end, and marks it forgotten; then destroys their keys, and those of the change sets given in `sets` (their reason and basis go too), and every value sealed under them becomes its digest, in the journal and the graph's kept sets. The one change that can't be undone. Ids, type, clear fields and links' ends stay. history.forgetting says first what goes, what stays, and which sets' reasons name the item. A copy outside the map (an export, a file an agent was given, a backup) is out of its reach.",
+        input: {
+          type: "object",
+          properties: {
+            item: { type: "string", description: "The item's id" },
+            sets: { type: "array", items: { type: "string" }, description: "Change sets whose reason or basis go with it: those the person chose from history.forgetting's mentions" },
+          },
+          required: ["item"],
+        },
+        async run(input: ForgetInput, call: ActionContext) {
+          return forget.run(input, call);
+        },
+      });
+
+      register.register({
+        name: "history.forgetting",
+        title: "What forgetting an item would take, and which reasons name it",
+        doc: "Writes nothing. The item, each field that would go (on it and on each link with it at either end) and each that stays, the links, and `mentions`: change sets whose reason or basis names the item (its id or title), newest first; `limit` sets are read a call (default and at most 500), `next` goes on. Only those the person picks go with it (history.forget's `sets`).",
+        input: {
+          type: "object",
+          properties: { item: { type: "string" }, limit: { type: "number" }, after: { type: "string", description: "The `next` of the call before: mentions only, further back" } },
+          required: ["item"],
+        },
+        async run(input: { item: string; limit?: number; after?: string }) {
+          const mentions = await forget.mentions(input.item, { limit: input.limit, after: input.after });
+          if (input.after) return { mentions } as unknown as Json;
+          return { ...(await forget.plan(input.item)), mentions } as unknown as Json;
+        },
+      });
+    }
 
     const pageInput = {
       limit: { type: "number", description: "At most this many (capped at 500)" },

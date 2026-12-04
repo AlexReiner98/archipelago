@@ -419,6 +419,26 @@ And on the second draft, the same day, every default it took:
   `history.sqlite`, `schema.sqlite`, `sync.sqlite`, `exchange.jsonl`,
   `vault.sqlite`).
 
+## Changed while building (step 3, 3 Dec 2026)
+
+- The offer of reasons that name the item is an action,
+  `history.forgetting { item, limit?, after? }`: what a forget would take
+  and leave, and `mentions`, a page of sets read at a time. A title names
+  the item when it is three characters or more, case aside.
+- `forgotten` is a field every type takes (`true` or absent), so the
+  schema lets the forget's set through.
+- A set that touches `forgotten` other than through `history.forget` is
+  refused with `vault.forgotten`: the forget of an item with no sealed
+  field has an inverse of clear values only, and this is what keeps its
+  undo refused.
+- Steps 2 and 3 run in the journal's record stage once the forget's set
+  is written, and the chosen `sets` are kept in the journal before the
+  commit, so a crash between finishes with them. The forget's own set is
+  among those `graph.forget` digests: its retractions held the values.
+- A set the journal has folded into a snapshot while the graph still keeps
+  it (a journal `keep` below the graph's) keeps its plaintext in the
+  graph: the journal holds no sealed form of it to name.
+
 ## Open questions
 
 1. **How long the vault's backups are kept** (step 6): the old core kept
@@ -427,3 +447,7 @@ And on the second draft, the same day, every default it took:
    encrypted at rest with the rest, but not sealed per item, so a forget
    doesn't reach what an agent was told. A later edition should seal it
    by the same item keys.
+3. **The schema's quarantine holds a refused set whole** (step 3 found
+   it): encrypted at rest, not sealed, so a forget doesn't reach a refused
+   set's values. It could seal them by item as the journal does, or drop
+   what names a forgotten item.

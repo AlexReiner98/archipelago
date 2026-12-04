@@ -18,7 +18,7 @@
  *   that won't open (`broken`) reads as its digest too, and verify names
  *   it.
  */
-import type { Committed, Fact, Header } from "../../spec/changeset.ts";
+import type { Committed, Fact, Header, Proposed } from "../../spec/changeset.ts";
 import { inverse } from "../../spec/changeset.ts";
 import type { Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
@@ -122,6 +122,23 @@ export class Sealer {
       return ["-", id, field, (form as Json | null | undefined) ?? value];
     });
     return { ...c, header, facts };
+  }
+
+  /**
+   * Where a set would write a sealed value on an id whose key is
+   * forgotten (`forgotten` answers which are): each assertion of a field
+   * sealed by its kind. Clear fields (a status, a link's ends) are not
+   * among them: those a forgotten item keeps, and may still change.
+   */
+  async forgottenWrites(c: Proposed, forgotten: (ids: string[]) => Promise<string[]>): Promise<Place[]> {
+    const ids = [...new Set(c.facts.filter(([op]) => op === "+").map(([, id]) => id))];
+    const gone = new Set<string>();
+    for (let i = 0; i < ids.length; i += LIMIT_MAX) for (const id of await forgotten(ids.slice(i, i + LIMIT_MAX))) gone.add(id);
+    if (!gone.size) return [];
+    const types = new Map<string, string>();
+    for (const [, id, field, value] of c.facts) if (field === "type" && typeof value === "string") types.set(id, value);
+    for (const [id, t] of await this.typesOf([...gone].filter((id) => !types.has(id)))) types.set(id, t);
+    return c.facts.filter(([op, id, field, value]) => op === "+" && gone.has(id) && this.seals(types.get(id), field, value)).map(([, id, field]) => ({ id, field }));
   }
 
   /**

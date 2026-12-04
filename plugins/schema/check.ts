@@ -103,6 +103,11 @@ export function check(now: Map<Id, Fields>, facts: readonly Fact[], look: Lookup
         if (!link) add("schema.not_a_link", `${t.name} is not a kind of link, so it has no ${field}.`, field);
         continue;
       }
+      // Any item may be marked forgotten, by history.forget alone (spec/vault.md, CLEAR_FIELDS).
+      if (field === "forgotten") {
+        if (fields[field] !== true) add("schema.field_kind", `forgotten is true or absent, not ${JSON.stringify(fields[field])}.`, field);
+        continue;
+      }
       const def = defs[field];
       if (!def) {
         add("schema.field_unknown", `${t.name} has no field ${field}. Its fields: ${Object.keys(defs).join(", ") || "none"}.`, field);

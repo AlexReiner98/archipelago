@@ -2,14 +2,15 @@
 
 The map's keys ([spec](../../spec/vault.md), edition 15): every store in the
 map's data folder encrypted at rest, and each item's content sealed in the
-journal with a key of its own, so it can later be forgotten (step 3).
+journal with a key of its own, so it can be forgotten
+(`history.forget`, [history](../history/README.md)).
 
 | Provides | Gives |
 |---|---|
 | `vault.store` | A store's key, derived from the map's data key (HKDF, `storeInfo`), given to the first plugin that names the store and refused to any other; `about()`, where the keys are |
 | `vault.seal` | Seals values with their item's key (AES-256-GCM, `aad`), making the key the first time; opens them: the value, its digest where the key is forgotten, or `broken` |
 | `vault.forgotten` | Which keys are forgotten: `has`, `since` (tombstones in order), `watch` |
-| `vault.forget` | Destroys keys and writes tombstones in one transaction (`secure_delete`, the WAL truncated after); given to `history` alone, the provider of `history.forget` (step 3) |
+| `vault.forget` | Destroys keys and writes tombstones in one transaction (`secure_delete`, the WAL truncated after); given to `history` alone, the provider of `history.forget` |
 
 ## The key chain
 

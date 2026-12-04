@@ -33,6 +33,8 @@ What it checks (check.ts):
 - A field the type doesn't have: `schema.field_unknown`. A value not of the
   field's kind: `schema.field_kind`. A `status` not among its base's:
   `schema.status`. An `id` field naming nothing: `schema.id_missing`.
+  Any type has `forgotten` (edition 15), `true` or absent: what
+  `history.forget` marks ([vault](../../spec/vault.md)).
 - A link needs `from` and `to` naming items that exist, of the bases the
   kind of link allows: `schema.link_end`. A link given a new type is checked
   with the ends it already had, read from the graph like any other. An item that isn't a link has
