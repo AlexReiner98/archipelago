@@ -143,7 +143,21 @@ export interface FolderKey {
 }
 
 /** The stores a map kept in clear before this edition: a folder with one of them and no `vault.json` was written by an older version. */
-const OLD_STORES = ["graph.sqlite", "history.sqlite", "schema.sqlite", "sync.sqlite"];
+export const OLD_STORES = ["graph.sqlite", "history.sqlite", "schema.sqlite", "sync.sqlite"];
+
+/** The folder a migration builds its encrypted stores in, inside the data folder, until they replace the old (migrate.ts). */
+export const MIGRATING = "migrating";
+
+/** The command that moves a map kept in clear to encryption at rest, for a person to run with its server stopped. */
+export function migrateLine(data: string): string {
+  return `npm run vault -- migrate --data ${data}`;
+}
+
+/** The stores a data folder keeps in clear: a map written before this edition, when it has no `vault.json`. */
+export function clearStores(data: string): string[] {
+  if (existsSync(join(data, "vault.json"))) return [];
+  return OLD_STORES.filter((s) => inClear(join(data, s)) === true);
+}
 
 /** The keys folder must be outside the data folder: a copy or backup of a map never carries its key. */
 export function outside(data: string, keys: string): boolean {
@@ -193,13 +207,16 @@ export function openChain(opts: { data: string; keys: string; root: Root; create
   const { data, keys, root } = opts;
   if (!outside(data, keys)) throw new Error(`vault: the keys folder ${keys} is inside the data folder ${data}; keys are kept outside every map`);
   const marker = join(data, "vault.json");
+  // A migration stopped half way: the map opens once it is finished, never on one layout and part of the other.
+  if (existsSync(join(data, MIGRATING))) {
+    throw new Error(`vault: ${data} is being moved to encryption at rest and the move was stopped; finish it with the server stopped: ${migrateLine(data)}`);
+  }
   if (!existsSync(marker)) {
     if (opts.create === false) throw new Error(`vault: ${data} holds no map encrypted at rest (no vault.json)`);
     const old = OLD_STORES.find((s) => inClear(join(data, s)) === true);
     if (old) {
       throw new Error(
-        `vault: ${join(data, old)} is kept in clear, written before encryption at rest; this version opens only encrypted maps. ` +
-          "Moving a map is step 4 of the sealing plan (spec/vault.md, Migration): until then, serve this map with the version it was written by.",
+        `vault: ${join(data, old)} is kept in clear, written before encryption at rest. Encrypt it, with the server stopped: ${migrateLine(data)}`,
       );
     }
     const map = randomUUID();

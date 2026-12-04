@@ -14,13 +14,22 @@
  *                   sets, ids swapped through the pairs ──▶ plan (merge.ts)
  *   ──▶ writes applied on the other map (sync.apply) ──▶ cursors and pairs kept
  *
+ * A map at rest gives its log opened (history.since), and the other map
+ * seals what it takes with its own keys as its journal records it: keys
+ * never travel. A value whose key was forgotten comes as its digest, and
+ * writes nothing; a `history.forget` set isn't sent as facts: the other map
+ * runs history.forget for the item it pairs with, on the first set's
+ * authority, and that item takes none of this run's changes from either
+ * side, whatever their time (spec/vault.md, "Sync and export").
+ *
  * Reads are pages of at most LIMIT_MAX.
  */
 import type { Outcome } from "../../spec/action.ts";
 import type { Actor, Authority, Id, Json } from "../../spec/common.ts";
-import type { Committed } from "../../spec/changeset.ts";
+import type { Committed, Header } from "../../spec/changeset.ts";
 import type { Item } from "../../spec/graph.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
+import { FORGET, isDigest } from "../../spec/vault.ts";
 import { actorOf, type Peer } from "./index.ts";
 import {
   birthsOf,
@@ -73,6 +82,8 @@ export interface Report {
   merged?: { sets: number };
   /** What both changed, with the item's title, and which side's change stayed. */
   conflicts: (Conflict & { title?: string })[];
+  /** Items forgotten on one map (history.forget) and so on the other, in the other's ids; planned only, dry. */
+  forgotten?: { to: Side; item: Id; ok: boolean }[];
   /** Sets the other map refused (its schema holds them): which, and why. */
   refused: { to: Side; set: string; item?: Id; code: string; message: string }[];
   dry: boolean;
@@ -100,11 +111,47 @@ interface Log {
   cursor?: string;
   /** A first read from a checkpoint: the whole map at its seq, the sets read coming after it. */
   base?: Map<Id, Fields>;
+  /** The forgets in it (history.forget), each with the items it forgot, not one the peer's sync ran here. */
+  forgets: { set: Committed; items: Id[] }[];
+  /** Every item it says is forgotten: by those, and in its checkpoint. */
+  forgotten: Set<Id>;
+}
+
+const FORGOTTEN_REASON = "(its reason is forgotten)";
+
+/** A header's words, where a forget took them: the digest isn't sent as if it were the reason. */
+function headerOf(h: Header): Header {
+  const reason = typeof h.reason === "string" ? h.reason : FORGOTTEN_REASON;
+  const basis = typeof h.authority.basis === "string" ? h.authority.basis : FORGOTTEN_REASON;
+  return reason === h.reason && basis === h.authority.basis ? h : { ...h, reason, authority: { ...h.authority, basis } };
+}
+
+/**
+ * What a set carries that the other map can take: no digest (a forgotten
+ * value is gone, and writes nothing there) and no `forgotten` mark (only
+ * history.forget makes one, run there).
+ */
+function takeable(c: Committed): Committed {
+  const facts = c.facts.filter(([, , field, value]) => field !== "forgotten" && !isDigest(value));
+  const header = headerOf(c.header);
+  return facts.length === c.facts.length && header === c.header ? c : { ...c, header, facts };
+}
+
+/** An item's fields as the other map may take them: no digest, no `forgotten` mark. */
+function takeableFields(f: Fields): Fields {
+  return Object.fromEntries(Object.entries(f).filter(([field, v]) => field !== "forgotten" && !isDigest(v)));
+}
+
+/** A set without the facts on items a forget took: the forget wins over them, whatever their time. */
+function without(c: Committed, gone: ReadonlySet<Id>): Committed {
+  if (!gone.size) return c;
+  const facts = c.facts.filter(([, id]) => !gone.has(id));
+  return facts.length === c.facts.length ? c : { ...c, facts };
 }
 
 /** A map's log after `cursor`, from its journal; refused where the log has a hole or doesn't reach back to the start. */
 async function logOf(end: End, name: string, peer: string, cursor?: string): Promise<Log> {
-  const log: Log = { all: [], sets: [], own: [], read: 0 };
+  const log: Log = { all: [], sets: [], own: [], read: 0, forgets: [], forgotten: new Set() };
   let after = cursor;
   if (!cursor) {
     // A first read: from the first change, or else from the latest checkpoint and what came after it.
@@ -114,7 +161,10 @@ async function logOf(end: End, name: string, peer: string, cursor?: string): Pro
       let at: string | undefined;
       do {
         const page = await output<{ items: { id: Id; fields: Fields }[]; next?: string }>(end, "history.state", { limit: LIMIT_MAX, ...(at ? { after: at } : {}) });
-        for (const it of page.items) log.base.set(it.id, it.fields);
+        for (const it of page.items) {
+          if (it.fields.forgotten === true) log.forgotten.add(it.id);
+          log.base.set(it.id, takeableFields(it.fields));
+        }
         at = page.next;
       } while (at);
       after = String(peek.checkpoint.seq);
@@ -132,11 +182,20 @@ async function logOf(end: End, name: string, peer: string, cursor?: string): Pro
         );
       }
     }
-    for (const c of page.items) {
+    for (const raw of page.items) {
       log.read++;
+      after = String(raw.seq);
+      const fromPeer = raw.header.actor.id === actorOf(peer).id;
+      if (raw.header.action === FORGET) {
+        // Not sent as facts: the other map runs the forget itself. One the peer's sync ran here came from there.
+        const items = raw.facts.filter(([op, , field, value]) => op === "+" && field === "forgotten" && value === true).map((f) => f[1]);
+        for (const id of items) log.forgotten.add(id);
+        if (!fromPeer && items.length) log.forgets.push({ set: { ...raw, header: headerOf(raw.header) }, items });
+        continue;
+      }
+      const c = takeable(raw);
       log.all.push(c);
-      after = String(c.seq);
-      if (c.header.action === "sync.apply" && c.header.actor.id === actorOf(peer).id) continue;
+      if (c.header.action === "sync.apply" && fromPeer) continue;
       (ownWork(c) ? log.own : log.sets).push(c);
     }
     if (!page.next || !page.items.length) break;
@@ -237,8 +296,35 @@ export async function syncMaps(a: End, b: End, opts: { dry?: boolean; keep?: Sid
     refused: [],
     dry: !!opts.dry,
   };
-  const apply = async (to: End, side: Side, writes: Write[], reason: string, authority: Authority, from: Status, set: string) => {
+  /** Items a forget took, on either map, in a's ids: they take none of this run's changes, from either side. */
+  const gone = () => new Set<Id>([...la.forgotten, ...[...lb.forgotten].map((id) => pairs.ba.get(id) ?? id)]);
+  /** Each forget on one map run on the other for the item it pairs with, on the forget's authority, after this run's writes. */
+  const forgetOn = async (to: End, side: Side, from: Status, forgets: Log["forgets"], there: (id: Id) => Id) => {
+    const want = forgets.flatMap(({ set, items }) => items.map((id) => ({ set, item: there(id) })));
+    if (!want.length) return;
+    const now = await itemsOf(to, [...new Set(want.map((w) => w.item))]);
+    const done = new Set<Id>();
+    for (const { set, item } of want) {
+      const it = now.get(item);
+      // Not there, or forgotten there already: nothing to do.
+      if (!it || it.forgotten === true || done.has(item)) continue;
+      done.add(item);
+      report.forgotten ??= [];
+      if (opts.dry) {
+        report.forgotten.push({ to: side, item, ok: true });
+        continue;
+      }
+      const r = await invoke(to, FORGET, { item }, `From ${from.name}: ${set.header.reason}`, set.header.authority, actorOf(from.id));
+      report.forgotten.push({ to: side, item, ok: r.ok });
+      if (!r.ok) report.refused.push({ to: side, set: set.id, item, code: r.refused.code, message: r.refused.message });
+    }
+  };
+  const apply = async (to: End, side: Side, all: Write[], reason: string, authority: Authority, from: Status, set: string) => {
     const mine = side === "a" ? report.b : report.a;
+    // An item forgotten on the map it goes to takes nothing more.
+    const ids0 = [...new Set(all.map((w) => w.id))];
+    const there = ids0.length ? await itemsOf(to, ids0) : new Map<Id, Fields | null>();
+    const writes = all.filter((w) => there.get(w.id)?.forgotten !== true);
     const send = (ws: Write[]) => invoke<{ facts: number }>(to, "sync.apply", { writes: ws as unknown as Json }, reason, authority, actorOf(from.id));
     const sent = (r: Outcome<{ facts: number }>, item?: Id) => {
       if (r.ok) {
@@ -284,6 +370,10 @@ export async function syncMaps(a: End, b: End, opts: { dry?: boolean; keep?: Sid
     const j = join(replay(la.all, la.base), replay(lb.all, lb.base), keep);
     for (const p of j.pairs) known(p[0], p[1]), fresh.push(p);
     report.joined = { same: j.same, differed: j.differed, kept: keep, copied: j.copied, ambiguous: j.ambiguous };
+    // An item a forget took on either map is neither copied nor changed: the forget goes over, below.
+    const g = gone();
+    j.toA = j.toA.filter((w) => !g.has(w.id));
+    j.toB = j.toB.filter((w) => !g.has(pairs.ba.get(w.id) ?? w.id));
     if (!opts.dry) {
       const kept = keep === "a" ? sa.name : sb.name;
       await apply(a, "a", j.toA, `Joined with ${sb.name}: the first sync, ${kept}'s kept where they differed`, RUN, sb, "join");
@@ -334,8 +424,9 @@ export async function syncMaps(a: End, b: End, opts: { dry?: boolean; keep?: Sid
       if (r) moved.add(s.id);
       return r ?? s;
     });
-    // Everyone else's sets, in a's ids, merged.
-    const p = plan(onto(la.sets, mergedB), onto(bSets, mergedA));
+    // Everyone else's sets, in a's ids, merged; none of their facts on an item a forget took, whatever their time.
+    const g = gone();
+    const p = plan(onto(la.sets.map((s) => without(s, g)), mergedB), onto(bSets.map((s) => without(s, g)), mergedA));
     if (moved.size) report.merged = { sets: moved.size };
     report.conflicts = p.conflicts;
     if (!opts.dry) {
@@ -348,7 +439,8 @@ export async function syncMaps(a: End, b: End, opts: { dry?: boolean; keep?: Sid
           writes: x.writes.flatMap((w): Write[] => {
             if (!("whole" in w) || w.whole !== true) return [w];
             const f = items.get(toFrom.get(w.id) ?? w.id);
-            return f ? [{ id: w.id, whole: swapValue(f, fromTo) as Fields }] : [];
+            // Forgotten there since: nothing of it goes.
+            return f && f.forgotten !== true ? [{ id: w.id, whole: swapValue(takeableFields(f), fromTo) as Fields }] : [];
           }),
         }));
       };
@@ -370,6 +462,10 @@ export async function syncMaps(a: End, b: End, opts: { dry?: boolean; keep?: Sid
       }
     }
   }
+
+  // Each forget goes over: a's to b, b's to a, for the item each pairs with.
+  await forgetOn(b, "b", sa, la.forgets, (id) => pairs.ab.get(id) ?? id);
+  await forgetOn(a, "a", sb, lb.forgets, (id) => pairs.ba.get(id) ?? id);
 
   // Each conflict's item by its title as it stands now (or would, dry).
   const ids = [...new Set(report.conflicts.map((c) => c.id))];

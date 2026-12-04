@@ -12,7 +12,13 @@
  * With `config.data` it keeps `vault.sqlite` there, encrypted with its own
  * store key, and the chain in keys.ts: the root key in the system's key
  * store, the map's data key wrapped by it in the keys folder. Without it,
- * everything is in memory: keys made now, gone when it stops. Node only.
+ * everything is in memory: keys made now, gone when it stops.
+ *
+ * A data folder kept in clear (a map written before this edition, no
+ * `vault.json`) is served as it is, until it is moved (`npm run vault --
+ * migrate`, migrate.ts): each store's key is empty, so each store stays
+ * plain, the journal isn't sealed, and `about` says how to move it, which
+ * the page shows. Node only.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -25,7 +31,7 @@ import { aad, CODES, isDigest, isSealed } from "../../spec/vault.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { inTransaction, openStore, type Db } from "../../runtime/sqlite.ts";
 import { digestOf, itemKeyAad, open, seal, storeKey, unwrap, wrap } from "./crypto.ts";
-import { keysDir, openChain, rootKey, type RootPlace } from "./keys.ts";
+import { clearStores, keysDir, migrateLine, openChain, rootKey, type RootPlace } from "./keys.ts";
 
 export interface VaultConfig {
   /** The map's data folder: `vault.json` and `vault.sqlite` are kept there. None: in memory. */
@@ -192,7 +198,15 @@ const vault: Plugin<VaultConfig> = {
     let root: RootPlace;
     let version = K;
     let keyFile: string | undefined;
-    if (config.data) {
+    /** A map kept in clear: the command that moves it, shown until it is run. */
+    const clear = config.data ? clearStores(config.data) : [];
+    const migrate = clear.length ? migrateLine(config.data!) : undefined;
+    if (migrate) {
+      map = randomUUID();
+      dataKey = randomBytes(32);
+      root = "memory";
+      console.log(`vault: this map is kept in clear (${clear.join(", ")}), written before encryption at rest. Encrypt it, with the server stopped: ${migrate}`);
+    } else if (config.data) {
       const keys = config.keys ?? keysDir();
       const chain = openChain({ data: config.data, keys, root: rootKey({ keys, ...(config.root !== undefined ? { given: config.root } : {}) }) });
       ({ map, dataKey, root, version } = chain);
@@ -203,7 +217,8 @@ const vault: Plugin<VaultConfig> = {
       dataKey = randomBytes(32);
       root = "memory";
     }
-    const keys = new Keys(map, dataKey, config.data ? join(config.data, "vault.sqlite") : undefined);
+    // In clear, nothing is sealed: the item keys are in memory, and no vault.sqlite is written beside the plain stores.
+    const keys = new Keys(map, dataKey, config.data && !migrate ? join(config.data, "vault.sqlite") : undefined);
     ctx.effect(() => () => {
       keys.close();
       dataKey.fill(0);
@@ -211,6 +226,8 @@ const vault: Plugin<VaultConfig> = {
 
     ctx.provide<VaultStore>("vault.store", (caller: Caller) => ({
       async key(store: string) {
+        // A map in clear: no key, so the store stays as it is (at-rest.ts keyOf).
+        if (migrate) return { store, key: "", version: 0 };
         return keys.store(store, caller.plugin);
       },
       async about(): Promise<VaultAbout> {
@@ -218,7 +235,7 @@ const vault: Plugin<VaultConfig> = {
         try {
           if (keyFile && existsSync(keyFile)) recovery = (JSON.parse(readFileSync(keyFile, "utf8")) as { recovery?: string }).recovery;
         } catch {}
-        return { map, atRest: !!config.data, root, version, stores: keys.stores(), ...(recovery ? { recovery } : {}) };
+        return { map, atRest: !!config.data && !migrate, root, version, stores: keys.stores(), ...(recovery ? { recovery } : {}), ...(migrate ? { migrate } : {}) };
       },
     }));
 

@@ -200,7 +200,9 @@ export class Journal {
   private readonly q: Record<string, Statement>;
 
   /** Whether its content is sealed (layout 2): each sealed field's current sealed form is kept in `sealed`. */
-  readonly sealed: boolean;
+  sealed: boolean;
+  /** Opened with `upgrade` on a journal in clear (layout 1): it is sealed by `sealLog` (upgrade.ts) before it takes a set. */
+  needsSealing = false;
 
   /**
    * `file` is the database; none, or `:memory:`, keeps it in memory. `key`
@@ -208,17 +210,21 @@ export class Journal {
    * entries it is given are sealed (layout 2); a journal sealed never opens
    * as one that isn't, nor the other way.
    */
-  constructor(file: string = ":memory:", opts: { key?: string; sealed?: boolean } = {}) {
+  constructor(file: string = ":memory:", opts: { key?: string; sealed?: boolean; upgrade?: boolean } = {}) {
     this.sealed = !!opts.sealed;
     this.db = openStore(file, opts.key ? { key: opts.key } : {});
     this.db.exec(SCHEMA);
     const want = this.sealed ? SEALED_LAYOUT : LAYOUT;
     const layout = this.db.prepare("SELECT value FROM meta WHERE key = 'layout'").get() as { value: string } | undefined;
     if (!layout) this.db.prepare("INSERT INTO meta (key, value) VALUES ('layout', ?)").run(want);
-    else if (layout.value !== want) {
+    else if (layout.value === LAYOUT && this.sealed && opts.upgrade) {
+      // A journal kept in clear, to be sealed in place once (upgrade.ts): until then it reads and writes as it is.
+      this.sealed = false;
+      this.needsSealing = true;
+    } else if (layout.value !== want) {
       throw new Error(
         `history journal ${file} has layout ${layout.value}${layout.value === SEALED_LAYOUT ? " (sealed)" : ""}; this plugin reads ${want}${this.sealed ? " (sealed)" : ""}` +
-          (this.sealed ? ": a journal in clear is moved to the sealed layout by the migration (spec/vault.md, Migration)" : ": a sealed journal opens only with the vault (plugins/history/at-rest.ts)"),
+          (this.sealed ? ": the history plugin at rest seals a journal in clear when it loads it (upgrade.ts)" : ": a sealed journal opens only with the vault (plugins/history/at-rest.ts)"),
       );
     }
     const p = (sql: string) => this.db.prepare(sql);

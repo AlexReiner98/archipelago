@@ -11,7 +11,7 @@
  * with no key (in memory, a test) is plain.
  *
  * Refused with a plain message: a store kept in clear opened with a key
- * (written before encryption at rest; moving it is step 4, the migration),
+ * (written before encryption at rest; `npm run vault -- migrate` moves it),
  * one encrypted opened without a key, and one opened with a key that isn't
  * its own.
  */
@@ -56,8 +56,7 @@ export function openStore(file: string = ":memory:", opts: OpenOptions = {}): Db
   if (opts.key && !/^[0-9a-f]{64}$/i.test(opts.key)) throw new Error(`store ${file}: a store key is 64 hex digits`);
   if (opts.key && !memory && clear === true) {
     throw new Error(
-      `store ${file} is kept in clear, written before encryption at rest; this version opens only encrypted stores. ` +
-        "Moving a map to encryption at rest is step 4 of the sealing plan (spec/vault.md, Migration): until then, serve this map with the version it was written by.",
+      `store ${file} is kept in clear, written before encryption at rest: npm run vault -- migrate encrypts it, with the server stopped (spec/vault.md, Migration).`,
     );
   }
   if (!opts.key && clear === false) {

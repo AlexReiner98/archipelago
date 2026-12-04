@@ -47,6 +47,21 @@ when the map sends its log back. Where the other map's schema refuses a set
 one set without the items the refusal named, and each of those alone, so
 only what doesn't fit is held there; the report names each.
 
+### Sealed maps, and forgets
+
+A map at rest gives its log opened, and the other seals what it takes with
+its own keys as its journal records it: keys never travel
+([vault](../../spec/vault.md), "Sync and export"). A value whose key was
+forgotten comes as its digest and writes nothing; a reason forgotten goes
+as "(its reason is forgotten)". A `history.forget` set isn't sent as
+facts: after the run's writes, the other map runs `history.forget` for
+the item it pairs with, on the first set's authority, as
+`agent:sync/<map>` (the report's `forgotten`). The forgotten item takes
+none of the run's changes from either side, whatever their time, and an
+item forgotten on the map a write goes to takes none either. The first
+run copies nothing of a forgotten item, and forgets the one the other map
+holds by the same id.
+
 ## The first run: a join
 
 Two maps that grew apart hold the same things under different ids (a
@@ -143,4 +158,4 @@ run's sets in and out and each field both maps changed, with the value
 kept. Nothing on a map that never synced.
 
 Injects `graph.read` and `action.register` (server), `action.invoke` and
-`slot.fill` (page). Tested in `test/sync.test.ts`.
+`slot.fill` (page). Tested in `test/sync.test.ts`, and between maps at rest in `test/sync-sealed.test.ts`.

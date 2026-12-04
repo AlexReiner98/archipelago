@@ -22,5 +22,7 @@ export function isAtRest(ctx: Context): boolean {
 /** The key of a store this plugin keeps, when it was loaded at rest and keeps it in a file; else none, and the store is plain. */
 export async function keyOf(ctx: Context, store: string, file: string | undefined): Promise<StoreKey | undefined> {
   if (!file || file === ":memory:" || !isAtRest(ctx)) return undefined;
-  return ctx.get<VaultStore>("vault.store").key(store);
+  const key = await ctx.get<VaultStore>("vault.store").key(store);
+  // An empty key: the map is kept in clear until it is moved (vault index.ts), and its stores stay plain.
+  return key.key ? key : undefined;
 }

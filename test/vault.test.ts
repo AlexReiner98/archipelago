@@ -447,4 +447,12 @@ test("the page: the header says encrypted, and the Plugins view where the keys a
   assert.equal(rows.find((r) => r.label === "Recovery")!.warn, true);
   assert.match(rows.find((r) => r.label === "Stores")!.text, /graph\.sqlite \(graph\)/);
   assert.equal(rowsOf({ ...s, recovery: "2026-12-03T10:00:00.000Z" }).find((r) => r.label === "Recovery")!.warn, undefined);
+  // A map kept in clear: the header says so, and the Plugins view gives the command that moves it.
+  const clear: Status = { ...s, atRest: false, root: "memory", migrate: "npm run vault -- migrate --data /home/me/maps/m" };
+  assert.equal(lineOf(clear)!.text, "in clear");
+  assert.match(lineOf(clear)!.title, /npm run vault -- migrate --data \/home\/me\/maps\/m/);
+  const row = rowsOf(clear).find((r) => r.label === "In clear")!;
+  assert.equal(row.warn, true);
+  assert.match(row.text, /migrate --data/);
+  assert.deepEqual(rowsOf(clear).map((r) => r.label), ["In clear", "At rest"], "no keys yet to show");
 });

@@ -332,7 +332,7 @@ only there.
   reached it, a backup taken off the machine. The forget says so to the
   person forgetting.
 
-## Migration (what must hold, not built here)
+## Migration
 
 A journal written before this edition holds plaintext. Moving one to the
 sealed layout must:
@@ -354,6 +354,27 @@ Every store is moved to encryption at rest the same way: each encrypted
 into a new file with its store key, checked by opening it and, for the
 graph and journal, by `history.verify`; then the plaintext file and its
 write-ahead log deleted. A map is on one layout or the other, never half.
+
+Built in two parts (step 4):
+
+- **`npm run vault -- migrate --data <folder>`**, with the map's server
+  stopped (plugins/vault/migrate.ts): each store's write-ahead log folded
+  in, the log checked against the graph's tables as `history.verify`
+  does; a data key made and each store copied encrypted into
+  `<folder>/migrating/` (the exchange's journal a sealed record a line,
+  read back), with `vault.sqlite` and `vault.json`; the copies checked
+  the same way, else refused, the copies and the new key deleted. Then
+  `migrating/READY`, and each copy replaces its old file, the old file's
+  write-ahead log deleted, and the folder goes. Stopped before READY, a
+  run starts again from the old files; after it, a run finishes the
+  switch. While `migrating/` is there the map doesn't open.
+- **The journal's content sealed on its first load at rest**
+  (plugins/history/upgrade.ts): a journal of layout 1 in an encrypted
+  store is sealed in place by the history plugin, which knows the types
+  that decide what is sealed, in one transaction, in log order; it
+  commits only when the sealed log, replayed and opened, makes every item
+  as the log in clear made it, else rolls back and the plugin doesn't
+  load. Then the store is vacuumed and its write-ahead log truncated.
 
 ## Departures from the old core
 
@@ -418,6 +439,39 @@ And on the second draft, the same day, every default it took:
 - A store a plugin keeps is named by its file (`graph.sqlite`,
   `history.sqlite`, `schema.sqlite`, `sync.sqlite`, `exchange.jsonl`,
   `vault.sqlite`).
+
+## Changed while building (step 4, 3 Dec 2026)
+
+- **A map kept in clear is served as it is** until it is moved: a data
+  folder with stores in clear and no `vault.json` gets no key, its stores
+  stay in clear and the journal isn't sealed. `VaultAbout.migrate` gives
+  the command that moves it; the header says "in clear" and the Plugins
+  view gives the command. (Step 2 refused such a folder.)
+- **The journal is sealed by the history plugin, not by the migrate
+  command**: what is sealed depends on a field's kind, and the kinds are
+  the types the map's plugins define, known only once they run. A type
+  defined by a plugin loaded after history has its fields sealed, the
+  safe side. So the migration's two parts are each whole on their own:
+  every store encrypted, then the journal sealed, each checked, each
+  undone if its check fails.
+- **Sync**: a set whose facts are all of digests sends nothing; a
+  `history.forget` set is never sent as facts, and one the peer's sync
+  ran is not sent back; a `forgotten` mark is never sent; a header whose
+  reason or basis was forgotten is sent as "(its reason is forgotten)";
+  an item forgotten on the map a write goes to takes none. A forget whose
+  set the log no longer holds (folded into a checkpoint before a first
+  sync) keeps the item from the other map but doesn't forget it there.
+  The sets the person chose to forget with the item (`sets`) are
+  forgotten only on the map they were chosen on: the peer's copies of
+  their reasons are its own sets, offered there by `history.forgetting`.
+- **Export**: `node scripts/graph.ts export` opens a store encrypted at
+  rest with its map's key, writes in clear by design, and says so, and
+  that the copy is out of any forget's reach.
+- Found while building, not changed here: a journal whose log begins at a
+  checkpoint ignores its snapshots on replay, so with `keep` set the sets
+  folded after the checkpoint are lost to `history.verify` (it reports
+  them as differing). Older than this edition; the migration checks and
+  keeps whatever the log made before.
 
 ## Changed while building (step 3, 3 Dec 2026)
 

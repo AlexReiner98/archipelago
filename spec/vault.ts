@@ -184,6 +184,12 @@ export interface VaultAbout {
   stores: { store: string; plugin: string }[];
   /** When a recovery copy of the data key was last written, if one was. */
   recovery?: string;
+  /**
+   * A map kept in clear, written before this edition: the command that
+   * moves it to encryption at rest. Its stores are given an empty key
+   * (`key: ""`), and stay plain until it is run.
+   */
+  migrate?: string;
 }
 
 /** A value to seal or open: where it sits, and the value. */

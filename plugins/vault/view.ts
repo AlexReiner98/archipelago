@@ -3,7 +3,9 @@
  * keys are, from `vault-status.keys` (status.ts). A short line in the header
  * ("encrypted"), and in the Plugins view a section "Keys": the root key's
  * place, the data key's version, each store with the plugin it is kept by,
- * and whether a recovery copy was written (and how to write one).
+ * and whether a recovery copy was written (and how to write one). A map
+ * kept in clear (written before edition 15) says so, with the command that
+ * moves it (`about.migrate`).
  *
  * Asks once, and again when the page comes back into view. Nothing while
  * the server has no vault. Injects action.invoke and slot.fill. Writes
@@ -25,6 +27,10 @@ export type Status = VaultAbout & { rootPlace: string };
 /** The header's words and title, or nothing to show. Pure. */
 export function lineOf(s: Status | undefined): { text: string; title: string; atRest: boolean } | undefined {
   if (!s) return undefined;
+  if (s.migrate) {
+    return { text: "in clear", title: `This map was written before encryption at rest: its stores are in clear. Move it, with the server stopped:
+${s.migrate}`, atRest: false };
+  }
   if (!s.atRest) return { text: "in memory", title: "This map is kept in memory: nothing is written, so nothing is encrypted at rest.", atRest: false };
   return {
     text: "encrypted",
@@ -35,6 +41,13 @@ export function lineOf(s: Status | undefined): { text: string; title: string; at
 
 /** The Plugins view's section: its rows. Pure. */
 export function rowsOf(s: Status): { label: string; text: string; warn?: boolean }[] {
+  // A map in clear has no keys yet: only what it is and the command that moves it.
+  if (s.migrate) {
+    return [
+      { label: "In clear", text: `written before encryption at rest: every store in clear. Move it once, with the server stopped: ${s.migrate}`, warn: true },
+      { label: "At rest", text: "not yet: once moved, every store is encrypted and the journal's content sealed per item on the next start" },
+    ];
+  }
   return [
     { label: "At rest", text: s.atRest ? "every store encrypted (SQLCipher 4 pages, sealed records), content sealed per item in the journal" : "in memory: nothing written" },
     { label: "Root key", text: s.rootPlace },
@@ -96,13 +109,13 @@ const vaultView: Plugin = {
 
     const Line = () => {
       const l = lineOf(useStatus());
-      return l ? html`<span class="vt-line" data-at-rest=${String(l.atRest)} title=${l.title}>${l.atRest ? "🔒 " : ""}${l.text}</span>` : null;
+      return l ? html`<span class="vt-line" data-at-rest=${String(l.atRest)} title=${l.title}>${l.atRest ? "🔒 " : l.text === "in clear" ? "🔓 " : ""}${l.text}</span>` : null;
     };
     const Keys = () => {
       const s = useStatus();
       if (!s) return null;
       return html`<section class="dk-list vt-keys" data-vault=${s.map}>
-        <h3>Keys<span>${s.atRest ? "this map is encrypted at rest" : "this map is in memory"}</span></h3>
+        <h3>Keys<span>${s.migrate ? "this map is kept in clear" : s.atRest ? "this map is encrypted at rest" : "this map is in memory"}</span></h3>
         ${rowsOf(s).map(
           (r) => html`<div class="vt-row" key=${r.label}><span class="vt-label">${r.label}</span><span class=${r.warn ? "vt-text vt-warn" : "vt-text"}>${r.text}</span></div>`,
         )}

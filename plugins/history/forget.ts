@@ -99,8 +99,8 @@ export function forgetting(deps: {
   const digest = async (ids: readonly Id[]) => {
     const changes = journal.digest(ids);
     for (const part of chunks(changes)) await graphForget.forget(part);
-    // TODO(step 4, sync): a forget reaching a peer runs history.forget there for the item it pairs with
-    // (spec/vault.md, "Sync and export"); the sync plugin hooks in here, after the keys and digests.
+    // A peer learns of it by its log: sync reads this set and runs history.forget there for the item it
+    // pairs with (plugins/sync/run.ts, forgetOn; spec/vault.md, "Sync and export").
   };
 
   /** Steps 2 and 3 for one item: its keys, its links' and the chosen sets', then their values digested. */

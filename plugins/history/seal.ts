@@ -60,12 +60,12 @@ export class Sealer {
   }
 
   /** Whether a value is written sealed: its field's kind says so, or it has a sealed value's or a digest's shape (someone's data). */
-  private seals(type: string | undefined, field: string, value: Json): boolean {
+  seals(type: string | undefined, field: string, value: Json): boolean {
     return sealable(field, this.kindOf(type, field)) || isSealed(value) || isDigest(value);
   }
 
   /** Seals values, LIMIT_MAX a call. */
-  private async sealAll(values: (Place & { value: Json })[]): Promise<Sealed[]> {
+  async sealAll(values: (Place & { value: Json })[]): Promise<Sealed[]> {
     const out: Sealed[] = [];
     for (let i = 0; i < values.length; i += LIMIT_MAX) out.push(...(await this.vault.seal(values.slice(i, i + LIMIT_MAX))));
     return out;

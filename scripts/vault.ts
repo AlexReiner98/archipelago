@@ -13,6 +13,11 @@
  *        this machine's keys folder, under this machine's root key.
  *   status --data <dir> [--keys <dir>]
  *        where the map's keys are: never a key.
+ *   migrate --data <dir> [--keys <dir>]
+ *        moves a map kept in clear (written before edition 15) to
+ *        encryption at rest, with its server stopped: each store copied
+ *        encrypted, checked against the old, then the old files deleted
+ *        (plugins/vault/migrate.ts). Stopped anywhere, run it again.
  *
  * The secret is read from ARCHIPELAGO_RECOVERY_SECRET, else asked for on
  * the terminal. The keys folder is `<home>/keys` unless --keys names one;
@@ -23,6 +28,8 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { keysDir, openChain, restoreRecovery, rootKey, ROOT_PLACES, writeRecovery } from "../plugins/vault/keys.ts";
+import { migrate } from "../plugins/vault/migrate.ts";
+import { servers } from "./maps.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -77,8 +84,23 @@ try {
       console.log(`map ${chain.map}: encrypted at rest; root key in ${ROOT_PLACES[root.place]}; data key version ${chain.version} in ${keys}; ${k.recovery ? `recovery copy written ${k.recovery}` : "no recovery copy yet"}`);
       break;
     }
+    case "migrate": {
+      if (!values.data) fail("migrate --data <the map's folder>, with its server stopped");
+      const data = resolve(values.data);
+      // A server serving this folder holds its stores: the move waits for it to stop.
+      const busy = () => {
+        const s = servers().find((x) => x.running && resolve(x.data) === data);
+        return s ? `map ${s.map} in ${data} is served by pid ${s.pid}${s.port ? ` on port ${s.port}` : ""}` : undefined;
+      };
+      const done = migrate({ data, keys, root: rootKey({ keys }), busy, say: (l) => console.log(l) });
+      console.log(
+        `${done.finished ? "finished" : "moved"}: map ${done.map} is encrypted at rest (${done.checked.sets} sets, ${done.checked.items} items, ${done.checked.differ} differing, as before). ` +
+          `Its journal's content is sealed per item when the server next loads it. Keep a recovery copy: npm run vault -- recovery --data ${data} --out <a file outside the map>`,
+      );
+      break;
+    }
     default:
-      console.log("npm run vault -- recovery --data <dir> --out <file> | restore --file <file> | status --data <dir>   [--keys <dir>]");
+      console.log("npm run vault -- recovery --data <dir> --out <file> | restore --file <file> | status --data <dir> | migrate --data <dir>   [--keys <dir>]");
       if (verb) process.exit(1);
   }
 } catch (err) {

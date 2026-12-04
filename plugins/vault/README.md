@@ -33,8 +33,9 @@ root key     the system's key store (keys.ts), never in a data folder
   no copy or backup of a map carries its key.
 - **The data folder** says which key opens it, in clear and nothing else:
   `vault.json`, `{ map, key }`. A folder that holds a store in clear and no
-  `vault.json` (a map written before this edition) is refused: moving it is
-  step 4.
+  `vault.json` (a map written before this edition) is **kept in clear**:
+  served as it is, no key made, the journal not sealed, and
+  `about().migrate` gives the command that moves it (below).
 - **In memory** (no `config.data`): a random id and data key, nothing kept.
 
 ## Recovery
@@ -45,6 +46,19 @@ the data key wrapped under a secret the person keeps (scrypt, at least 12
 characters), outside the map; `npm run vault -- restore --file <file>`
 keeps it on another machine under that machine's root key. A new map says
 so on its first start, and the Plugins view warns until a copy is written.
+
+## Moving a map kept in clear
+
+`npm run vault -- migrate --data <map folder>` ([migrate.ts](migrate.ts)),
+with the map's server stopped (refused while one serves the folder): each
+store copied encrypted into `<map folder>/migrating/` with a new data key,
+the exchange's journal sealed a record a line, checked against the old as
+`history.verify` does, then switched in: the old files and their
+write-ahead logs deleted. Stopped before its copies are whole it starts
+again; after, it finishes; while `migrating/` is there the map doesn't
+open. The journal's content is sealed per item by the history plugin on
+the next start ([upgrade.ts](../history/upgrade.ts)). Run it once per map,
+then write a recovery copy.
 
 ## Stores at rest
 
@@ -62,6 +76,7 @@ exchange's journal is written as sealed records (records.ts).
 action plugin) says where the keys are, never a key. The page
 ([view.ts](view.ts)) shows "🔒 encrypted" in the header and a section
 "Keys" in the Plugins view: the root key's place, the data key's version,
-each store and its plugin, and whether a recovery copy was written.
+each store and its plugin, and whether a recovery copy was written. A map
+kept in clear shows "🔓 in clear", and the command that moves it.
 
-Tests: `test/vault.test.ts`. Node only, but view.ts.
+Tests: `test/vault.test.ts`, `test/migrate.test.ts`. Node only, but view.ts.

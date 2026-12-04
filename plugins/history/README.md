@@ -43,6 +43,17 @@ other.
   `vault.forgotten` where a value's key is gone, `vault.broken` where one
   won't open.
 
+### A journal kept in clear
+
+A journal of layout 1 (written before edition 15) in a store the vault
+encrypts, once `npm run vault -- migrate` has moved it, is sealed in place
+on its first load ([upgrade.ts](upgrade.ts)): every sealable value of every
+entry, snapshot and checkpoint in log order, each retraction given the form
+of the value it removes, each header's reason and basis; one transaction,
+committed only when the sealed log replays and opens to what the log in
+clear made, else rolled back and the plugin not loaded. Then vacuumed, its
+write-ahead log truncated. In a map still kept in clear, nothing is sealed.
+
 ## Forget (edition 15)
 
 `history.forget { item, sets? }` ([forget.ts](forget.ts)) is the one change
@@ -175,5 +186,5 @@ step that changed nothing isn't there. Titles are what the map held at
 the later point, else what the sets say.
 
 Its words and steps are pure in [then.ts](then.ts), tested in
-`test/history.test.ts` and `test/items-batch.test.ts`. Injects
+`test/history.test.ts`, `test/items-batch.test.ts` and, for a journal kept in clear, `test/migrate.test.ts`. Injects
 `slot.fill`, `here.*` and `action.invoke`; it only reads.

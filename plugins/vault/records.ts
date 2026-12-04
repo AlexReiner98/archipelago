@@ -31,8 +31,7 @@ export function recordCodec(keyHex: string, store: string, file: string): LineCo
       }
       if (!isRecord(r)) {
         throw new Error(
-          `${file} holds a line in clear, written before encryption at rest; this version opens only sealed records. ` +
-            "Moving a map is step 4 of the sealing plan (spec/vault.md, Migration).",
+          `${file} holds a line in clear, written before encryption at rest: npm run vault -- migrate seals every line (spec/vault.md, Migration).`,
         );
       }
       try {

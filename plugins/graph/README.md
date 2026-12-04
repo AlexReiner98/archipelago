@@ -27,7 +27,10 @@ the tables inside stay plaintext, as the spec has them. Provides
 - `interchange.ts` writes a store out as change sets (JSON Lines of `+`
   facts) and reads them back in: the way a graph moves between stores.
   `node scripts/graph.ts` runs it by hand (export, import, from-json for the
-  old JSON file, counts).
+  old JSON file, counts). An export is in clear by design, and says so: a
+  store encrypted at rest opens with its map's key (`--keys`, else the
+  keys folder), and the copy written is outside the map, out of any
+  forget's reach ([vault](../../spec/vault.md), "Sync and export").
 - No schema and no history here: those are their own plugins, joining the
   chain as stages ([history](../history/README.md)).
 - `renamed.ts` reads what was written before spec edition 11, when a

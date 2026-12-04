@@ -27,6 +27,7 @@ import { keyOf } from "../vault/at-rest.ts";
 import { difference, Journal, type Difference, type Entry } from "./journal.ts";
 import { forgetting } from "./forget.ts";
 import { Sealer } from "./seal.ts";
+import { sealLog } from "./upgrade.ts";
 
 export { Journal, difference, netFacts, type Difference } from "./journal.ts";
 
@@ -52,14 +53,20 @@ const history: Plugin<HistoryConfig> = {
       await mkdir(dirname(config.db), { recursive: true });
     }
     // At rest (at-rest.ts): the journal's store encrypted with its key, and its content sealed per item.
-    const sealing = ctx.fiber.inject.includes("vault.seal");
     const storeKey = await keyOf(ctx, "history.sqlite", config.db);
-    const journal = new Journal(config.db, { ...(storeKey ? { key: storeKey.key } : {}), sealed: sealing });
+    // A journal file given no key is a map kept in clear until it is moved (plugins/vault): it isn't sealed either.
+    const sealing = ctx.fiber.inject.includes("vault.seal") && !(config.db && config.db !== ":memory:" && !storeKey);
+    const journal = new Journal(config.db, { ...(storeKey ? { key: storeKey.key } : {}), sealed: sealing, upgrade: sealing });
     const keep = config.keep === undefined ? undefined : Math.max(1, config.keep);
     const fold = Math.max(1, config.fold ?? 1000);
     const graph = ctx.get<GraphRead>("graph.read");
     const all = ctx.get<GraphAll>("graph.all");
     const sealer = sealing ? new Sealer(ctx.get<VaultSeal>("vault.seal"), ctx.get<TypesRead>("types.read"), graph, journal) : undefined;
+    // A journal kept in clear, its store just moved to encryption at rest: sealed in place, once, before it takes a set (upgrade.ts).
+    if (sealer && journal.needsSealing) {
+      const done = await sealLog(journal, sealer);
+      console.log(`history: the journal is sealed now, ${done.sets} sets making ${done.items} items, each value with its item's key (spec/vault.md, Migration)`);
+    }
     // The forget (forget.ts): with the vault only, which holds the keys it destroys.
     const forget =
       sealer && ctx.fiber.inject.includes("vault.forget")
