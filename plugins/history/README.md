@@ -192,3 +192,14 @@ the later point, else what the sets say.
 Its words and steps are pure in [then.ts](then.ts), tested in
 `test/history.test.ts`, `test/items-batch.test.ts` and, for a journal kept in clear, `test/migrate.test.ts`. Injects
 `slot.fill`, `here.*` and `action.invoke`; it only reads.
+
+## The Today tile
+
+Page side, [tile.ts](tile.ts), its own entry `history-tile`: a tile on the
+[grid](../grid/README.md). How many change sets were made since midnight
+and how many items they touched (`history.diff` from today, one row), and
+the last few sets, newest first, each its actor and reason
+(`history.since`, only today's). A taller tile lists more. A click opens
+Then from today. It reads again a second after the map changes
+(`graph.watch`). Injects `action.invoke`, `graph.watch`, `here.set` and
+`slot.fill`; it only reads.

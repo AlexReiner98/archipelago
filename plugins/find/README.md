@@ -63,3 +63,11 @@ word", and the reader picks another word. The line shows it beside its count
 (`no title holds “zebra”`), and mcp's `query` answer carries both fields.
 
 The suggestions list and the count follow the query once it holds still for `LIST_WAIT_MS` (220), so typing does not flicker them; the list fades in over 140 ms as it opens and out over `LIST_OUT_MS` (140) as it closes.
+
+## The In progress tile
+
+[tile.ts](tile.ts), its own entry `find-tile`: a tile on the
+[grid](../grid/README.md). How many items match `status:doing` in the index,
+then the first of them by title, more as the tile is taller; a click jumps
+to one. It reads only the index, again whenever the index changes. Injects
+`find.index`, `find.line` and `slot.fill`.
