@@ -11,7 +11,7 @@ export type Tokens = Partial<Record<Token, string>>;
 export const LIGHT: Tokens = {
   bg: "#fbfbfa",
   fg: "#1d1d1b",
-  dim: "#77756f",
+  dim: "#6b6963",
   line: "#e4e2dc",
   panel: "#ffffff",
   lit: "#fff3c4",
@@ -45,7 +45,7 @@ export const DERIVED: Tokens = {
   "mark-gone": "var(--quiet)",
   control: "var(--panel)",
   "control-fg": "var(--fg)",
-  "control-line": "var(--line)",
+  "control-line": "color-mix(in srgb, var(--dim) 70%, var(--line))",
 };
 
 /** Colours by night. */

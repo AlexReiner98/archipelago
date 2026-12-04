@@ -385,3 +385,48 @@ test("books: a company account's charges are confirmed with no loan entry; rules
   assert.equal((await m.no("books.setup", { incorporated_on: "2026-02-01", hst_registered_on: "2026-01-01" })).code, "books.date");
   await m.stop();
 });
+
+test("books: an answer can go in the books in the same change, with the receipt's tax; one undo takes both back", async () => {
+  const m = await setup();
+  await m.ok("books.setup", { incorporated_on: "2026-01-01", hst_registered_on: "2026-01-10" });
+  await m.ok("books.import", { text: CIBC, source: "records/statements/card-2026-01.pdf" });
+  const cs = await m.of(T.charge);
+  const hosting = byVendor(cs, "SAMPLE CLOUD HOSTING").map((c) => c.id);
+  const domains = byVendor(cs, "DEMO DOMAINS INC").map((c) => c.id);
+
+  // After the HST registration, a business charge needs the tax its receipt shows: nothing is written without it.
+  const noTax = await m.no("books.answer", { charges: domains, business: "yes", what_for: "Domain names", book: true });
+  assert.equal(noTax.code, "books.not_ready");
+  assert.match(noTax.message, /needs the tax its receipt shows/);
+  assert.equal((await m.get(domains[0]!)).fields.review, "new");
+  // books.confirm holds to the same: an answer with no tax can't be confirmed later either.
+  await m.ok("books.answer", { charges: domains, business: "yes", what_for: "Domain names" });
+  assert.equal((await m.no("books.confirm", { charges: domains })).code, "books.not_ready");
+  // Before the registration there is no tax to claim, so none is asked for.
+  const early = await m.ok("books.answer", { charges: hosting, business: "yes", what_for: "Website hosting", book: true });
+  assert.deepEqual((early.output as { booked: unknown }).booked, { entries: 1, total: 798, hst: 0 });
+  await m.ok("history.undo", { change: early.change });
+
+  // With the tax, it is answered and in the books at once: the charge confirmed, its loan entry written.
+  const done = await m.ok("books.answer", { charges: domains, business: "yes", what_for: "Domain names", hst_pct: 13, book: true });
+  assert.deepEqual((done.output as { booked: unknown }).booked, { entries: 1, total: 1340, hst: 154 });
+  const charge = await m.get(domains[0]!);
+  assert.deepEqual([charge.fields.review, charge.fields.what_for, charge.fields.hst_pct], ["confirmed", "Domain names", 13]);
+  assert.equal((await m.of(T.entry)).length, 1);
+
+  // One undo takes the answer and the entry back together: the charge is as it was before (answered, no tax).
+  await m.ok("history.undo", { change: done.change });
+  assert.deepEqual([(await m.get(domains[0]!)).fields.review, (await m.get(domains[0]!)).fields.hst_pct], ["answered", undefined]);
+  assert.equal((await m.of(T.entry)).length, 0);
+
+  // Kept as the vendor's rule too, it is still one change, and one undo.
+  const kept = await m.ok("books.answer", { charges: domains, business: "yes", what_for: "Domain names", hst_pct: 13, book: true, remember: true });
+  await m.ok("history.undo", { change: kept.change });
+  assert.equal((await m.get(domains[0]!)).fields.review, "answered");
+  assert.equal((await m.of(T.rule)).length, 0);
+
+  // Not business needs no tax, and writes no entry.
+  const grocer = byVendor(cs, "FICTIONAL GROCER").map((c) => c.id);
+  assert.deepEqual((await m.ok("books.answer", { charges: grocer, business: "no", book: true })).output, { answered: 1, booked: { entries: 0, total: 0, hst: 0 } });
+  await m.stop();
+});

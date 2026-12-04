@@ -42,13 +42,18 @@ HST that can be claimed back split out.
    the statement's own totals; only when they match to the cent can you
    **Import**.
 3. **Review**: one row per vendor, those that need you first. Each row
-   says where it stands (**Needs you**, **Answered**, **In the books**) and
-   what was chosen for it, and a line at the top says how many are answered.
-   Open a row to see its charges and answer them at once: business, not
-   business, or partly (a percent); what for; what kind of cost; the tax the
-   receipt shows. Leave **Use this answer for … next charges** ticked and it
-   becomes the vendor's rule. Saving opens the next vendor that needs you.
-   **Confirm** at the foot puts every answered charge in the books.
+   says where it stands (**Needs you**, **To book**, **In the books**),
+   what was chosen for it (what is still missing marked, such as *tax?*)
+   and what goes to the loan, and a line at the top says how far along the
+   list is. Open a row to see its charges and answer them at once:
+   business, not business, or partly (a percent; keys B, N, P); what for;
+   what kind of cost; the tax the receipt shows, needed for a business
+   charge made once the company is registered for HST. **Put in the
+   books** saves the answer and books it in one change: the foot says what
+   went to the loan, **Undo** takes it back, and the next vendor that needs
+   you opens. Tick **Fill this in for … next charges** and it becomes the
+   vendor's rule. Vendors a rule filled in completely wait under **To
+   book**, and the foot books them all at once.
 4. **Shareholder loan**: the entries, what is owed, the HST to claim back,
    and the check that the entries tie out to the confirmed charges. **Reverse…**
    takes a wrong one back.
@@ -99,9 +104,9 @@ Actions, each one change set that `history.undo` takes back:
 |---|---|
 | `books.setup` | Sets the company's dates. |
 | `books.import` | Reads a statement's text, checks its totals, makes its charges, pre-filled from the vendor rules. `dry: true` checks only. |
-| `books.answer` | Answers charges; `remember` keeps the answer as the vendor's rule. A business answer needs what it was for. |
+| `books.answer` | Answers charges; `remember` keeps the answer as the vendor's rule. A business answer needs what it was for. `book: true` also puts them in the books in the same change, under `books.confirm`'s rules, so one undo takes both back. |
 | `books.rule` | Makes, changes or retires a vendor rule (one per pattern). |
-| `books.confirm` | Puts answered charges in the books: a loan entry for each business charge on the owner's card. All or none. |
+| `books.confirm` | Puts answered charges in the books: a loan entry for each business charge on the owner's card. A business charge made once the company is registered for HST needs the tax its receipt shows (0 when none). All or none. |
 | `books.reverse` | Takes an entry back with a new one of opposite amounts, and sends its charge back to be answered again. |
 
 ## Its rules

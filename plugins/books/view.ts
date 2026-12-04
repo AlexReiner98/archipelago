@@ -2,11 +2,12 @@
  * Page side of the books plugin: the view Books, in center. Tabs:
  *
  * - Review: a row per vendor, those that need you first, each with its
- *   status and what was chosen for it. A row opens to its charges and the
- *   answer (business yes, no or a part; what for; the receipt's HST), which
- *   can be kept as the vendor's rule so its next charges come pre-filled.
- *   Then confirmed into the books, all at once from the foot. Built from
- *   sdk/ui.ts, by guide/ui.md.
+ *   status, what was chosen for it and what goes to the loan. A row opens
+ *   to its charges and the answer (business yes, no or a part; what for;
+ *   the receipt's tax), which can be kept as the vendor's rule. Saving puts
+ *   it in the books in the same change (books.answer with book), and the
+ *   foot offers Undo. Vendors a rule filled in are booked from the foot.
+ *   Built from sdk/ui.ts, by guide/ui.md.
  * - Shareholder loan: what the company owes the owner, entry by entry, each
  *   back to its charge and statement, with the check that the entries tie
  *   out to the confirmed charges. A wrong entry is reversed, never deleted.
@@ -20,13 +21,13 @@
 import { h } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import htm from "htm";
-import type { ActionInvoke } from "../../spec/action.ts";
+import { UNDO, type ActionInvoke } from "../../spec/action.ts";
 import type { Json } from "../../spec/common.ts";
 import type { GraphRead, GraphWatch, Item } from "../../spec/graph.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
-import { addUi, Button, Choice, Field, Foot, Notice, Progress, Row, Status, Tabs, type Tone } from "../../sdk/ui.ts";
+import { addUi, Button, Choice, Field, Filter, Foot, Notice, Progress, Row, Status, Tabs, type Tone } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { FORMAT_NAMES, money, type Format } from "./parse.ts";
 import { entryFor, flagsFor, T, type Answer, type Settings } from "./review.ts";
@@ -34,9 +35,13 @@ import { entryFor, flagsFor, T, type Answer, type Settings } from "./review.ts";
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
 const STYLE = sheet(`
-.bk { padding:var(--space-4) var(--space-5); overflow:auto; height:100%; box-sizing:border-box; font-variant-numeric:tabular-nums; max-width:1100px; }
-.bk h2 { font-size:var(--text-l); font-weight:var(--bold); margin:0 0 4px; }
-.bk-lead { color:var(--dim); margin:0 0 14px; max-width:70ch; line-height:var(--leading); }
+.bk { padding:var(--space-4) var(--space-5); overflow:auto; height:100%; box-sizing:border-box; font-variant-numeric:tabular-nums; max-width:960px; }
+.bk h2 { font-size:calc(var(--text-l) + 3px); font-weight:var(--bold); margin:var(--space-3) 0 var(--space-2); }
+.bk-lead { color:var(--dim); margin:0 0 var(--space-5); max-width:65ch; line-height:var(--leading); text-wrap:pretty; }
+.bk-missing { color:var(--pick); font-weight:var(--bold); }
+.bk-flagline { color:var(--dim); font-size:var(--text-m); margin-top:var(--space-1); }
+.bk-flagline.warn { color:var(--failed); }
+.bk-note { color:var(--dim); margin:var(--space-3) 0; }
 .bk-tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; }
 .bk-tab, .bk-chip { border:1px solid var(--line); background:none; color:var(--dim); border-radius:var(--radius); padding:3px 10px; cursor:pointer; font:inherit; font-size:var(--text-s); }
 .bk-tab[aria-pressed="true"], .bk-chip[aria-pressed="true"] { color:var(--fg); border-color:var(--fg); }
@@ -187,151 +192,319 @@ const books: Plugin = {
 
     type Props = { data: Data; st: Settings; act: (action: string, input: Record<string, Json>, reason: string, done?: (out: Json) => string) => Promise<Json | undefined>; setTab: (t: Tab) => void };
 
-    const Flags = ({ c, st }: { c: Item; st: Settings }) => {
-      const f = flagsFor(s(c.fields.as_of), st);
-      return html`${f.before_incorporation ? html`<span class="bk-flag warn" title="Made before the company existed: the accountant decides how it is treated.">before incorporation</span>` : null}${f.before_hst ? html`<span class="bk-flag" title="Made before the GST/HST registration: no HST is claimed back on it.">before HST registration</span>` : null}`;
+    /**
+     * Where a vendor stands, from its charges not yet in the books: any that
+     * need an answer (or a missing part of one) need you; filled in and
+     * complete is to book; none left is in the books.
+     */
+    type Stand = "need" | "check" | "booked";
+    const STAND: Record<Stand, [Tone, string]> = { need: ["todo", "Needs you"], check: ["check", "To book"], booked: ["done", "In the books"] };
+    const ORDER: Stand[] = ["need", "check", "booked"];
+    const pendingOf = (cs: Item[]) => cs.filter((c) => c.fields.review !== "confirmed" && c.fields.review !== "none");
+    /** What a charge still lacks before it can go in the books, in words. */
+    const missing = (c: Item, st: Settings): string[] => {
+      const b = s(c.fields.business);
+      if (c.fields.review === "new" || !b) return ["an answer"];
+      const out: string[] = [];
+      if (b !== "no" && !s(c.fields.what_for)) out.push("what it was for");
+      if (entryFor(answerOf(c), st).hst_check) out.push("the receipt's tax");
+      return out;
     };
-
-    /** Where a vendor stands, from its charges: any that need you, then any still to confirm, then all in the books. */
-    type Stand = "need" | "confirm" | "confirmed";
-    const standOf = (cs: Item[]): Stand =>
-      cs.some((c) => c.fields.review === "new") ? "need" : cs.some((c) => c.fields.review === "answered" || c.fields.review === "prefilled") ? "confirm" : "confirmed";
-    const STAND: Record<Stand, [Tone, string]> = { need: ["todo", "Needs you"], confirm: ["ready", "Answered"], confirmed: ["done", "In the books"] };
-    const ORDER: Stand[] = ["need", "confirm", "confirmed"];
-
-    /** What was chosen for a vendor's charges, in words: "Business · design software · 13% HST". */
-    const chosenText = (c: Item | undefined) => {
-      const b = s(c?.fields.business);
-      if (!c || !b) return "";
-      const head = b === "yes" ? "Business" : b === "no" ? "Not business" : `${n(c.fields.business_pct)}% business`;
-      const hst = b === "no" ? "" : typeof c.fields.hst_pct === "number" ? `${c.fields.hst_pct}% on receipt` : "receipt tax not known";
-      return [head, s(c.fields.what_for), hst].filter(Boolean).join(" · ");
+    const standOf = (cs: Item[], st: Settings): Stand => {
+      const p = pendingOf(cs);
+      return !p.length ? "booked" : p.some((c) => missing(c, st).length) ? "need" : "check";
     };
+    /** A statement's shouted vendor name, as a person writes it: "SAMPLE CLOUD HOSTING" → "Sample Cloud Hosting". */
+    const nameOf = (v: string) => v.toLowerCase().replace(/(^|[\s\-/&(])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
     const day = (d: string) => (d ? new Date(`${d}T12:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
+    const plural = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
 
-    const Review = ({ data, st, act }: Props) => {
-      const [filter, setFilter] = useState<Filter>("all");
+    /** One charge's answer in words, with what it still lacks marked. */
+    const answerWords = (c: Item, st: Settings) => {
+      const b = s(c.fields.business);
+      if (!b || c.fields.review === "new") return null;
+      const head = b === "yes" ? "Business" : b === "no" ? "Not business" : `${n(c.fields.business_pct)}% business`;
+      const parts: unknown[] = [head];
+      if (b !== "no") {
+        parts.push(s(c.fields.what_for) || html`<span class="bk-missing">what for?</span>`);
+        const f = flagsFor(s(c.fields.as_of), st);
+        if (!f.before_hst && !f.before_incorporation) parts.push(typeof c.fields.hst_pct === "number" ? (c.fields.hst_pct ? `${c.fields.hst_pct}% tax` : "no tax") : html`<span class="bk-missing">tax?</span>`);
+      }
+      return parts.flatMap((p, i) => (i ? [" · ", p] : [p]));
+    };
+
+    /** What goes to the loan from these charges as answered, and the tax back. */
+    const loanOf = (cs: Item[], st: Settings) =>
+      cs.filter((c) => c.fields.business && c.fields.review !== "new" && c.fields.paid_by === "owner").reduce((a, c) => {
+        const e = entryFor(answerOf(c), st);
+        return { amount: a.amount + e.amount, hst: a.hst + e.hst };
+      }, { amount: 0, hst: 0 });
+
+    /** An answer being written, kept per vendor until it is saved, so a look elsewhere loses nothing. */
+    interface Draft {
+      business?: Answer;
+      pct: number;
+      whatFor: string;
+      expense: string;
+      hst: string;
+      remember?: boolean;
+      picked?: string[];
+    }
+    const draftOf = (c: Item): Draft => ({
+      business: (s(c.fields.business) || undefined) as Answer | undefined,
+      pct: n(c.fields.business_pct) || 50,
+      whatFor: s(c.fields.what_for),
+      expense: s(c.fields.expense),
+      hst: typeof c.fields.hst_pct === "number" ? String(c.fields.hst_pct) : "",
+    });
+
+    type Show = "all" | Stand;
+    interface Last { text: string; change?: string; vendor?: string; bad?: boolean }
+
+    const Review = ({ data, st, setTab }: Props) => {
+      const [filter, setFilter] = useState<Show>("all");
       const [opened, setOpened] = useState<string>();
+      const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+      const [refused, setRefused] = useState<Record<string, string>>({});
+      const [last, setLast] = useState<Last>();
+      const [flash, setFlash] = useState<string>();
       const reviewable = data.charges.filter((c) => c.fields.review !== "none");
       const vendors = useMemo(() => {
         const m = new Map<string, Item[]>();
         for (const c of reviewable) m.set(s(c.fields.vendor), [...(m.get(s(c.fields.vendor)) ?? []), c]);
-        return [...m.entries()].map(([vendor, cs]) => ({ vendor, cs, stand: standOf(cs) })).sort((a, b) => ORDER.indexOf(a.stand) - ORDER.indexOf(b.stand) || a.vendor.localeCompare(b.vendor));
-      }, [reviewable]);
-      const count = (f: Filter) => (f === "all" ? vendors.length : vendors.filter((v) => v.stand === f).length);
+        return [...m.entries()].map(([vendor, cs]) => ({ vendor, cs, stand: standOf(cs, st) })).sort((a, b) => ORDER.indexOf(a.stand) - ORDER.indexOf(b.stand) || a.vendor.localeCompare(b.vendor));
+      }, [reviewable, st]);
+      const count = (f: Show) => (f === "all" ? vendors.length : vendors.filter((v) => v.stand === f).length);
       const shown = vendors.filter((v) => filter === "all" || v.stand === filter);
-      const answeredVendors = vendors.length - count("need");
-      const ready = reviewable.filter((c) => c.fields.review === "answered" || c.fields.review === "prefilled");
-      const owed = ready.filter((c) => c.fields.paid_by === "owner").map((c) => entryFor(answerOf(c), st));
-      const confirm = (cs: Item[]) =>
-        act("books.confirm", { charges: cs.map((c) => c.id) }, `confirmed ${cs.length} charge${cs.length > 1 ? "s" : ""} in the Books view`, (o) => {
-          const out = o as { confirmed: number; entries: number; total: number; hst: number };
-          return `Confirmed ${out.confirmed}. ${out.entries} shareholder-loan entr${out.entries === 1 ? "y" : "ies"} written: ${$(out.total)} owed to you, ${$(out.hst)} of HST to claim back.`;
-        });
-      /** After an answer, the next vendor that needs you opens. */
-      const next = (after: string) => setOpened(vendors.find((v) => v.stand === "need" && v.vendor !== after)?.vendor);
-      if (!reviewable.length) return html`<div><h2>Review charges</h2><p class="bk-lead">No charges yet. Import a statement under <b>Statements</b>.</p></div>`;
+      const toBook = vendors.filter((v) => v.stand === "check");
+      const toBookCharges = toBook.flatMap((v) => pendingOf(v.cs));
+      const toBookLoan = loanOf(toBookCharges, st);
+      const openShown = !!opened && shown.some((v) => v.vendor === opened);
+
+      /** Runs a books action as the person at the page; says what came of it at the foot, with Undo. */
+      const run = async (action: string, input: Record<string, Json>, reason: string, vendor?: string): Promise<Json | undefined> => {
+        const r = await invoke.invoke({ action, input, authority: { of: "human", basis: "the Books view" }, reason });
+        if (!r.ok) {
+          if (vendor) setRefused({ ...refused, [vendor]: r.refused.message });
+          else setLast({ text: r.refused.message, bad: true });
+          return undefined;
+        }
+        if (vendor) setRefused({ ...refused, [vendor]: "" });
+        return { out: r.output, change: r.change ?? null } as Json;
+      };
+      const undo = async () => {
+        if (!last?.change) return;
+        const r = await invoke.invoke({ action: UNDO, input: { change: last.change }, authority: { of: "human", basis: "the Books view" }, reason: "undid it in the Books view" });
+        setLast(r.ok ? { text: `Undone${last.vendor ? `: ${nameOf(last.vendor)} is out of the books again` : ""}.` } : { text: r.refused.message, bad: true });
+        if (r.ok && last.vendor) (setOpened(last.vendor), setFlash(last.vendor));
+      };
+      const saved = (vendor: string, booked: { entries: number; total: number; hst: number } | undefined, change: string | undefined) => {
+        const owed = booked?.total ?? 0;
+        setLast({ vendor, change, text: `${nameOf(vendor)} is in the books${owed ? `: ${$(owed)} owed to you${booked!.hst ? `, ${$(booked!.hst)} of HST back` : ""}` : ", not claimed"}.` });
+        setFlash(vendor);
+        const rest = { ...drafts };
+        delete rest[vendor];
+        setDrafts(rest);
+        setOpened(vendors.find((v) => v.stand === "need" && v.vendor !== vendor)?.vendor);
+      };
+      const bookAll = async () => {
+        const got = (await run("books.confirm", { charges: toBookCharges.map((c) => c.id) }, `put ${toBook.length} pre-filled vendors in the books in the Books view`)) as { out: { total: number; hst: number }; change: string } | undefined;
+        if (got) setLast({ change: got.change, text: `${plural(toBook.length, "vendor")} in the books${got.out.total ? `: ${$(got.out.total)} owed to you${got.out.hst ? `, ${$(got.out.hst)} of HST back` : ""}` : ", nothing to the loan"}.` });
+      };
+
+      if (!reviewable.length)
+        return html`<div><h2>Review charges</h2><p class="bk-lead">No charges yet. Import a card or bank statement and its charges show up here.</p><${Button} primary onClick=${() => setTab("statements")}>Import a statement</${Button}></div>`;
+
+      const booked = count("booked");
+      const empty: Record<Show, string> = {
+        all: "",
+        need: toBook.length ? `Nothing needs you. ${plural(toBook.length, "vendor is", "vendors are")} filled in and ready to book.` : "Nothing needs you: every vendor is in the books.",
+        check: "Nothing is waiting to be booked.",
+        booked: "Nothing is in the books yet. Answer a vendor and it goes straight in.",
+      };
       return html`<div>
         <h2>Review charges</h2>
-        <p class="bk-lead">Say what each vendor's charges were for. Nothing goes in the books until you confirm.</p>
-        <${Progress} done=${answeredVendors} total=${vendors.length}><b>${answeredVendors} of ${vendors.length}</b> vendors answered${count("confirmed") ? ` · ${count("confirmed")} in the books` : ""}</${Progress}>
-        <${Tabs} items=${[["all", "All", vendors.length], ["need", "Needs you", count("need")], ["confirm", "To confirm", count("confirm")], ["confirmed", "In the books", count("confirmed")]] as const} value=${filter} onPick=${setFilter} />
-        ${shown.length ? null : html`<p class="bk-lead">Nothing here.</p>`}
+        <p class="bk-lead">Say what each vendor's charges were for. Each answer goes straight into the books, and Undo takes it back.</p>
+        <${Progress} done=${booked} check=${toBook.length} total=${vendors.length}>
+          <b>${booked} of ${vendors.length}</b> vendors in the books${toBook.length ? ` · ${toBook.length} to book` : ""}${count("need") ? ` · ${count("need")} need you` : ""}
+        </${Progress}>
+        <${Filter} label="Show" items=${[["all", "All", vendors.length], ["need", "Needs you", count("need")], ["check", "To book", toBook.length], ["booked", "In the books", booked]] as const} value=${filter} onPick=${setFilter} />
+        ${shown.length ? null : html`<p class="bk-lead">${empty[filter]}</p>`}
         <div class="ui-list">
-          ${shown.map((v) => html`<${Vendor} key=${v.vendor} ...${v} st=${st} data=${data} act=${act} open=${opened === v.vendor} onToggle=${() => setOpened(opened === v.vendor ? undefined : v.vendor)} onAnswered=${() => next(v.vendor)} />`)}
+          ${shown.map(
+            (v) => html`<${Vendor}
+              key=${v.vendor}
+              ...${v}
+              st=${st}
+              data=${data}
+              open=${opened === v.vendor}
+              flash=${flash === v.vendor}
+              onToggle=${() => setOpened(opened === v.vendor ? undefined : v.vendor)}
+              draft=${drafts[v.vendor]}
+              setDraft=${(d: Draft) => setDrafts({ ...drafts, [v.vendor]: d })}
+              refused=${refused[v.vendor]}
+              run=${run}
+              saved=${saved}
+              setTab=${setTab}
+            />`,
+          )}
         </div>
-        ${ready.length
-          ? html`<${Foot}>
-              <${Button} primary=${!opened} onClick=${() => confirm(ready)}>Confirm ${ready.length} answered charge${ready.length > 1 ? "s" : ""}</${Button}>
-              <span>Adds ${$(owed.reduce((a, e) => a + e.amount, 0))} to what the company owes you, with ${$(owed.reduce((a, e) => a + e.hst, 0))} of HST to claim back.</span>
-            </${Foot}>`
-          : null}
+        <${Foot}>
+          ${last
+            ? html`<span class=${last.bad ? "ui-why bad" : "said"}>${last.text}</span>${last.change ? html`<${Button} link onClick=${undo}>Undo</${Button}>` : null}`
+            : filter === "need"
+              ? html`<span>${count("need") ? `${plural(count("need"), "vendor needs", "vendors need")} you.` : "Nothing needs you."}</span>`
+              : toBook.length
+                ? html`<span>${plural(toBook.length, "vendor is", "vendors are")} filled in and ready${toBookLoan.amount ? `: ${$(toBookLoan.amount)} to the loan, ${$(toBookLoan.hst)} of HST back` : ", nothing to the loan"}.</span>`
+                : html`<span>In the books: ${$(loanOf(reviewable.filter((c) => c.fields.review === "confirmed"), st).amount)} owed to you.</span>`}
+          ${toBook.length && filter !== "need" ? html`<${Button} primary=${!openShown} onClick=${bookAll}>Book ${plural(toBook.length, "vendor")}</${Button}>` : null}
+        </${Foot}>
       </div>`;
     };
 
-    type Filter = "all" | Stand;
-
+    const TAX: [string, string][] = [["", "Choose…"], ["13", "13% HST"], ["5", "5% GST"], ["0", "No tax on the receipt"]];
     const HST_CHOICES: [string, string][] = [["", "Not sure yet"], ["13", "13% HST"], ["5", "5% GST"], ["0", "No tax on the receipt"]];
 
-    const Vendor = ({ vendor, cs, stand, data, st, act, open, onToggle, onAnswered }: { vendor: string; cs: Item[]; stand: Stand; data: Data; st: Settings; act: Props["act"]; open: boolean; onToggle: () => void; onAnswered: () => void }) => {
-      const pending = cs.filter((c) => c.fields.review !== "confirmed");
+    /** A charge's date flags, said in words. */
+    const FlagWords = ({ c, st }: { c: Item; st: Settings }) => {
+      const f = flagsFor(s(c.fields.as_of), st);
+      return f.before_incorporation
+        ? html`<div class="bk-flagline warn">Made before the company existed: the accountant decides how it counts.</div>`
+        : f.before_hst
+          ? html`<div class="bk-flagline">Made before your HST registration: no HST back on it.</div>`
+          : null;
+    };
+
+    const Vendor = ({ vendor, cs, stand, data, st, open, flash, onToggle, draft, setDraft, refused, run, saved, setTab }: {
+      vendor: string; cs: Item[]; stand: Stand; data: Data; st: Settings; open: boolean; flash: boolean; onToggle: () => void;
+      draft: Draft | undefined; setDraft: (d: Draft) => void; refused: string | undefined;
+      run: (action: string, input: Record<string, Json>, reason: string, vendor?: string) => Promise<Json | undefined>;
+      saved: (vendor: string, booked: { entries: number; total: number; hst: number } | undefined, change: string | undefined) => void;
+      setTab: (t: Tab) => void;
+    }) => {
+      const pending = pendingOf(cs);
       const first = pending[0] ?? cs[0]!;
       const rule = data.rules.find((r) => r.id === first.fields.rule && r.fields.status === "current");
-      const [business, setBusiness] = useState<Answer | undefined>((s(first.fields.business) || undefined) as Answer | undefined);
-      const [pct, setPct] = useState<number>(n(first.fields.business_pct) || 50);
-      const [whatFor, setWhatFor] = useState(s(first.fields.what_for));
-      const [expense, setExpense] = useState(s(first.fields.expense));
-      const [hst, setHst] = useState(typeof first.fields.hst_pct === "number" ? String(first.fields.hst_pct) : "");
-      const [remember, setRemember] = useState(!rule);
-      const [picked, setPicked] = useState<Set<string>>(new Set(pending.map((c) => c.id)));
-      useEffect(() => setPicked(new Set(pending.map((c) => c.id))), [pending.map((c) => c.id).join()]);
+      const d = draft ?? draftOf(first);
+      const set = (patch: Partial<Draft>) => setDraft({ ...d, ...patch });
+      const picked = new Set(d.picked ?? pending.map((c) => c.id));
       const chosen = pending.filter((c) => picked.has(c.id));
-      const total = cs.reduce((a, c) => a + n(c.fields.amount), 0);
+      const gross = cs.reduce((a, c) => a + n(c.fields.amount), 0);
+      const pickedGross = chosen.reduce((a, c) => a + n(c.fields.amount), 0);
       const dates = [...new Set(cs.map((c) => day(s(c.fields.as_of))))];
-      const answer = async () => {
-        const out = await act(
+      const name = nameOf(vendor);
+      const remember = d.remember ?? (d.business === "yes" && !rule);
+      const needsTax = d.business !== undefined && d.business !== "no" && chosen.some((c) => { const f = flagsFor(s(c.fields.as_of), st); return !f.before_hst && !f.before_incorporation; });
+      const why = !chosen.length ? "Pick at least one charge." : !d.business ? "Say whether it is the company's." : d.business !== "no" && !d.whatFor.trim() ? "Say what it was for." : needsTax && d.hst === "" ? "Choose the tax on the receipt." : "";
+      const save = async () => {
+        if (why) return;
+        const got = (await run(
           "books.answer",
           {
             charges: chosen.map((c) => c.id),
-            business: business!,
-            ...(business === "part" ? { business_pct: pct } : {}),
-            ...(whatFor.trim() ? { what_for: whatFor.trim() } : {}),
-            ...(expense.trim() ? { expense: expense.trim() } : {}),
-            hst_pct: hst === "" ? null : Number(hst),
+            business: d.business!,
+            ...(d.business === "part" ? { business_pct: d.pct } : {}),
+            ...(d.business !== "no" && d.whatFor.trim() ? { what_for: d.whatFor.trim() } : {}),
+            ...(d.business !== "no" && d.expense.trim() ? { expense: d.expense.trim() } : {}),
+            ...(needsTax ? { hst_pct: Number(d.hst) } : {}),
             ...(remember ? { remember: true, vendor } : {}),
+            book: true,
           },
-          `answered ${chosen.length} ${vendor} charge${chosen.length > 1 ? "s" : ""} in the Books view`,
-          () => `Saved for ${vendor}${remember ? ", and its next charges will come pre-filled" : ""}.`,
-        );
-        if (out !== undefined) onAnswered();
+          `answered ${plural(chosen.length, "charge")} from ${vendor} and put them in the books, in the Books view`,
+          vendor,
+        )) as { out: { booked?: { entries: number; total: number; hst: number } }; change: string } | undefined;
+        if (got) saved(vendor, got.out.booked, got.change);
       };
+      const keys = (e: KeyboardEvent) => {
+        const t = e.target as HTMLElement;
+        if (e.key === "Escape") return (e.preventDefault(), onToggle());
+        if (e.target === e.currentTarget || t.getAttribute("role") === "button") { if (e.key === "Enter" || e.key === " ") return; }
+        if (e.key === "Enter" && t.tagName === "INPUT" && (t as HTMLInputElement).type !== "checkbox") return (e.preventDefault(), save());
+        if (/INPUT|SELECT|TEXTAREA/.test(t.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+        const k = ({ b: "yes", n: "no", p: "part" } as Record<string, Answer>)[e.key.toLowerCase()];
+        if (k && pending.length) (e.preventDefault(), set({ business: k }));
+      };
+
+      // The row: what was chosen, and the figure that goes to the loan. While an answer is being written, the row shows it.
+      const shown = cs.map((c) => !draft || !d.business || !picked.has(c.id) ? c : ({
+        ...c,
+        fields: {
+          ...c.fields,
+          review: "answered",
+          business: d.business,
+          business_pct: d.business === "part" ? d.pct : undefined,
+          what_for: d.business === "no" ? undefined : d.whatFor.trim() || undefined,
+          hst_pct: d.hst === "" ? undefined : Number(d.hst),
+        },
+      }) as Item);
+      const answers = [...new Map(shown.filter((c) => answerWords(c, st)).map((c) => [JSON.stringify([c.fields.business, c.fields.business_pct, c.fields.what_for, c.fields.hst_pct]), c])).values()];
+      const answer = answers.length > 1 ? `${answers.length} different answers` : answers[0] ? answerWords(answers[0], st) : null;
+      const loan = loanOf(shown, st);
+      const anyAnswered = shown.some((c) => c.fields.business && c.fields.review !== "new");
+      const aside = !anyAnswered
+        ? html`<b>${$(gross)}</b><small>on the card</small>`
+        : shown.every((c) => c.fields.business === "no")
+          ? html`<b class="bk-dim">${$(gross)}</b><small>not claimed</small>`
+          : html`<b>${$(loan.amount)}</b><small>${loan.amount === gross ? "to the loan" : `to loan, of ${$(gross)}`}</small>`;
       const [tone, label] = STAND[stand];
-      const prefilled = stand === "confirm" && pending.some((c) => c.fields.review === "prefilled");
+      const outOf = (k: number) => (k === pending.length ? "" : ` (${k} of ${pending.length})`);
+
       return html`<${Row}
-        status=${html`<${Status} tone=${tone}>${prefilled ? "Pre-filled" : label}</${Status}>`}
-        title=${vendor}
-        detail=${`${cs.length} charge${cs.length > 1 ? "s" : ""} · ${dates.length > 2 ? `${dates[0]} – ${dates.at(-1)}` : dates.join(", ")}`}
-        answer=${chosenText(first)}
-        aside=${$(total)}
+        status=${html`<${Status} tone=${tone}>${label}</${Status}>`}
+        title=${name}
+        detail=${`${plural(cs.length, "charge")} · ${dates.length > 2 ? `${dates[0]} – ${dates.at(-1)}` : dates.join(", ")}`}
+        answer=${answer}
+        aside=${aside}
         open=${open}
+        flash=${flash}
         onToggle=${onToggle}
+        onKeyDown=${keys}
       >
-        <table class="bk-charges">
-          <tbody>
-            ${cs.map(
-              (c) => html`<tr key=${c.id} class=${c.fields.review === "confirmed" ? "bk-in" : ""}>
-                <td>${c.fields.review === "confirmed" || pending.length < 2
-                  ? null
-                  : html`<input type="checkbox" aria-label="Answer this charge" checked=${picked.has(c.id)} onChange=${(e: Event) => {
-                      const next = new Set(picked);
-                      (e.target as HTMLInputElement).checked ? next.add(c.id) : next.delete(c.id);
-                      setPicked(next);
-                    }} />`}</td>
-                <td>${day(s(c.fields.as_of))}</td>
-                <td class="bk-desc" title=${`statement line ${n(c.fields.line)}`}>${s(c.fields.description)}<${Flags} c=${c} st=${st} /></td>
-                <td class="n">${$(n(c.fields.amount))}${c.fields.foreign ? html` <span class="bk-dim">(${money(n((c.fields.foreign as { amount: number }).amount))} ${(c.fields.foreign as { currency: string }).currency})</span>` : null}</td>
-                <td class="bk-dim">${c.fields.review === "confirmed" ? "in the books" : ""}</td>
-              </tr>`,
-            )}
-          </tbody>
-        </table>
-        ${pending.length
-          ? html`<div>
-              <${Field} label="Is it the company's?"><${Choice} options=${[["yes", "Business"], ["no", "Not business"], ["part", "Partly"]] as const} value=${business} onPick=${setBusiness} /></${Field}>
-              ${business === "part" ? html`<${Field} label="Business share"><input type="number" min="1" max="99" style="width:5rem" value=${pct} onInput=${(e: Event) => setPct(Number((e.target as HTMLInputElement).value))} /> %</${Field}>` : null}
-              ${business && business !== "no"
-                ? html`
-                    <${Field} label="What for?"><input placeholder="e.g. design software" value=${whatFor} onInput=${(e: Event) => setWhatFor((e.target as HTMLInputElement).value)} /></${Field}>
-                    <${Field} label="Kind of cost" hint="Optional: how the accountant groups it."><input placeholder="e.g. Software" value=${expense} onInput=${(e: Event) => setExpense((e.target as HTMLInputElement).value)} /></${Field}>
-                    <${Field} label="Tax on the receipt"><select value=${hst} onChange=${(e: Event) => setHst((e.target as HTMLSelectElement).value)}>${HST_CHOICES.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select></${Field}>`
-                : null}
-              <${Field} label="Next time"><label><input type="checkbox" checked=${remember} onChange=${(e: Event) => setRemember((e.target as HTMLInputElement).checked)} /> Use this answer for ${vendor}'s next charges</label></${Field}>
-              <div class="ui-actions">
-                <${Button} primary disabled=${!business || !chosen.length} onClick=${answer}>${chosen.length === pending.length ? "Save answer" : `Save answer for ${chosen.length} of ${pending.length}`}</${Button}>
-                ${rule ? html`<span class="bk-dim">Pre-filled from the rule for ${vendor}.</span>` : null}
-              </div>
-            </div>`
-          : null}
+        <div>
+          <table class="bk-charges">
+            <tbody>
+              ${cs.map((c) => {
+                const inBooks = c.fields.review === "confirmed";
+                return html`<tr key=${c.id} class=${inBooks ? "bk-in" : ""}>
+                  <td>${inBooks || pending.length < 2
+                    ? null
+                    : html`<input type="checkbox" aria-label=${`Answer the ${day(s(c.fields.as_of))} charge`} checked=${picked.has(c.id)} onChange=${(e: Event) => {
+                        const next = new Set(picked);
+                        (e.target as HTMLInputElement).checked ? next.add(c.id) : next.delete(c.id);
+                        set({ picked: [...next] });
+                      }} />`}</td>
+                  <td>${day(s(c.fields.as_of))}</td>
+                  <td><span class="bk-desc" title=${`Statement line ${n(c.fields.line)}`}>${s(c.fields.description)}</span><${FlagWords} c=${c} st=${st} />${answers.length > 1 && answerWords(c, st) ? html`<div class="bk-flagline">${answerWords(c, st)}</div>` : null}</td>
+                  <td class="n">${$(n(c.fields.amount))}${c.fields.foreign ? html`<div class="bk-dim">${money(n((c.fields.foreign as { amount: number }).amount))} ${(c.fields.foreign as { currency: string }).currency}</div>` : null}</td>
+                  <td class="bk-dim">${inBooks ? "in the books" : ""}</td>
+                </tr>`;
+              })}
+            </tbody>
+          </table>
+          ${!pending.length
+            ? html`<p class="bk-note">In the books${loan.amount ? `: ${$(loan.amount)} owed to you, ${$(loan.hst)} of HST back` : ", not claimed"}. To change it, reverse its entries under <${Button} link onClick=${() => setTab("loan")}>Shareholder loan</${Button}>.</p>`
+            : html`
+                ${pending.some((c) => c.fields.review === "prefilled") ? html`<p class="bk-note">Filled in from your rule for ${name}. Check it, then book it.</p>` : null}
+                <${Field} label="Is it the company's?" hint="Keys: B, N or P.">${(id: string) => html`<${Choice} id=${id} options=${[["yes", "Business"], ["no", "Not business"], ["part", "Partly"]] as const} value=${d.business} onPick=${(b: Answer) => set({ business: b })} />`}</${Field}>
+                ${d.business === "part"
+                  ? html`<${Field} label="Company's share" hint=${`${d.pct}% of ${$(pickedGross)} is ${$(Math.round((pickedGross * d.pct) / 100))} to the loan.`}>${(id: string) => html`<input id=${id} type="number" min="1" max="99" style="width:6rem" value=${d.pct} onInput=${(e: Event) => set({ pct: Number((e.target as HTMLInputElement).value) })} />`}</${Field}>`
+                  : null}
+                ${d.business && d.business !== "no"
+                  ? html`
+                      <${Field} label="What for?">${(id: string) => html`<input id=${id} placeholder="e.g. design software" value=${d.whatFor} onInput=${(e: Event) => set({ whatFor: (e.target as HTMLInputElement).value })} />`}</${Field}>
+                      <${Field} label="Kind of cost" hint="Optional: how the accountant groups it.">${(id: string) => html`<input id=${id} placeholder="e.g. Software" value=${d.expense} onInput=${(e: Event) => set({ expense: (e.target as HTMLInputElement).value })} />`}</${Field}>
+                      ${needsTax
+                        ? html`<${Field} label="Tax on the receipt" hint="Not sure? Find the receipt first: no HST can be claimed back without it.">${(id: string) => html`<select id=${id} value=${d.hst} onChange=${(e: Event) => set({ hst: (e.target as HTMLSelectElement).value })}>${TAX.map(([v, l]) => html`<option value=${v} disabled=${v === ""}>${l}</option>`)}</select>`}</${Field}>`
+                        : html`<${Field} label="Tax on the receipt">${() => html`<span class="bk-dim">None to claim: made before your HST registration.</span>`}</${Field}>`}`
+                  : null}
+                ${d.business
+                  ? html`<${Field} label="Next time">${(id: string) => html`<label><input id=${id} type="checkbox" checked=${remember} onChange=${(e: Event) => set({ remember: (e.target as HTMLInputElement).checked })} /> Fill this in for ${name}'s next charges</label>`}</${Field}>`
+                  : null}
+                <div class="ui-actions">
+                  <${Button} primary disabled=${!!why} onClick=${save}>Put in the books${outOf(chosen.length)}</${Button}>
+                  ${refused ? html`<span class="ui-why bad" role="alert">${refused}</span>` : why ? html`<span class="ui-why">${why}</span>` : null}
+                </div>`}
+        </div>
       </${Row}>`;
     };
 

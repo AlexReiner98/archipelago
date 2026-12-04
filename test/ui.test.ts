@@ -26,10 +26,21 @@ test("ui: the sheet uses only the style's tokens, and no colour of its own", () 
   assert.doesNotMatch(UI_CSS, /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
 });
 
-test("ui: a status says itself in words with a mark, whatever its tone", () => {
-  for (const tone of ["todo", "ready", "done", "bad", "off"] as Tone[]) {
-    const said = text(Status({ tone, children: "Needs you" }));
-    assert.match(said, /^\S+Needs you$/, `${tone}: ${said}`);
+/** Whether a vnode tree draws an svg. */
+function draws(node: unknown): boolean {
+  if (node == null || typeof node !== "object") return false;
+  if (Array.isArray(node)) return node.some(draws);
+  const v = node as { type: unknown; props: { children?: unknown } };
+  if (v.type === "svg") return true;
+  if (typeof v.type === "function") return draws((v.type as (p: unknown) => unknown)(v.props));
+  return draws(v.props?.children);
+}
+
+test("ui: a status says itself in words with a drawn mark, whatever its tone", () => {
+  for (const tone of ["todo", "check", "done", "bad", "off"] as Tone[]) {
+    const tag = Status({ tone, children: "Needs you" });
+    assert.equal(text(tag), "Needs you", tone);
+    assert.ok(draws(tag), `${tone}: no drawn mark`);
   }
 });
 

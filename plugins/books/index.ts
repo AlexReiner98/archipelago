@@ -143,8 +143,10 @@ const refuse = (code: string, message: string, detail?: Json): never => {
 /** A new item's facts. */
 function make(type: string, title: string, fields: Record<string, Json | undefined>): { id: Id; facts: Fact[] } {
   const id = newId();
-  const facts: Fact[] = [["+", id, "type", type], ["+", id, "title", title], ["+", id, "status", "current"]];
-  for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== null) facts.push(["+", id, k, v]);
+  // Each field once: a status given in fields replaces the default, or undo would retract it twice.
+  const all: Record<string, Json | undefined> = { type, title, status: "current", ...fields };
+  const facts: Fact[] = [];
+  for (const [k, v] of Object.entries(all)) if (v !== undefined && v !== null) facts.push(["+", id, k, v]);
   return { id, facts };
 }
 /** A link's facts. */
@@ -214,6 +216,64 @@ export function prefill(r: Rule | undefined): Record<string, Json | undefined> {
   const base = { rule: r.id, expense: r.expense, hst_pct: r.hst_pct, ...(r.vendor ? { vendor: r.vendor } : {}) };
   if (r.business === "ask") return { ...base, review: "new" };
   return { ...base, review: "prefilled", business: r.business, business_pct: r.business === "part" ? r.business_pct : undefined, what_for: r.what_for };
+}
+
+/** Why a charge can't go in the books as it stands: none when it can. */
+function notReady(c: Item, s: Settings): string[] {
+  const r = c.fields.review;
+  if (r === "confirmed") return [`“${c.fields.title}” is in the books already.`];
+  if (r === "none") return [`“${c.fields.title}” has nothing to confirm.`];
+  if (r === "new" || !c.fields.business) return [`“${c.fields.title}” isn't answered yet.`];
+  if (c.fields.business !== "no" && !str(c.fields.what_for)) return [`“${c.fields.title}” needs what it was for.`];
+  if (entryFor(answerOf(c), s).hst_check) return [`“${c.fields.title}” needs the tax its receipt shows (0 if none).`];
+  return [];
+}
+
+export interface Booked {
+  entries: number;
+  total: number;
+  hst: number;
+}
+
+/** The charge as it will be with `also` set on it. */
+function withFields(c: Item, also: Record<string, Json | undefined>): Item {
+  const fields = { ...c.fields };
+  for (const [k, v] of Object.entries(also)) if (v === null) delete fields[k]; else if (v !== undefined) fields[k] = v;
+  return { ...c, fields };
+}
+
+/** Puts charges (as they are stored) in the books: a shareholder-loan entry for each business share paid on the owner's card. `also` is written with them, an answer given in the same change. */
+function bookAll(stored: Item[], s: Settings, call: ActionContext, also: Record<string, Json | undefined> = {}): Booked {
+  let total = 0, hst = 0, entries = 0;
+  for (const c0 of stored) {
+    const c = withFields(c0, also);
+    const a = entryFor(answerOf(c), s);
+    if (c.fields.paid_by !== "owner" || a.amount === 0) {
+      call.write(set(c0, { ...also, review: "confirmed" }));
+      continue;
+    }
+    const vendor = str(c.fields.vendor) ?? "";
+    const e = make(T.entry, `${answerOf(c).on} ${vendor} $${money(a.amount)}`, {
+      kind: "owed",
+      as_of: answerOf(c).on,
+      amount: a.amount,
+      hst: a.hst,
+      net: a.net,
+      vendor,
+      expense: str(c.fields.expense),
+      what_for: str(c.fields.what_for),
+      charge: c.id,
+      statement: str(c.fields.statement),
+      before_incorporation: a.before_incorporation,
+      before_hst: a.before_hst,
+      hst_check: a.hst_check,
+    });
+    call.write([...e.facts, ...link("about", e.id, c.id), ...set(c0, { ...also, review: "confirmed", entry: e.id })]);
+    total += a.amount;
+    hst += a.hst;
+    entries++;
+  }
+  return { entries, total, hst };
 }
 
 const ANSWERABLE: Kind[] = ["charge", "credit", "withdrawal"];
@@ -385,6 +445,7 @@ const books: Plugin = {
         pattern: { type: "string", description: "With remember: the words that find the vendor's charges. Default: the vendor's name." },
         vendor: { type: "string", description: "With remember: the name to group them under." },
         receipt: { type: "string", description: "With remember: where the vendor's receipts are found." },
+        book: { type: "boolean", description: "Put them in the books in the same change, as books.confirm does: one undo takes both back." },
       },
       required: ["charges", "business"],
       additionalProperties: false,
@@ -392,9 +453,9 @@ const books: Plugin = {
     register.register({
       name: "books.answer",
       title: "Answer charges: business or not, and what for",
-      doc: "Sets the answer on each charge: business yes, no, or part with its percent, and what the company used it for (needed unless no). remember keeps it as the vendor's rule. A confirmed charge is refused: reverse its entry first.",
+      doc: "Sets the answer on each charge: business yes, no, or part with its percent, and what the company used it for (needed unless no). remember keeps it as the vendor's rule. book: true also puts them in the books, in the same change set, under books.confirm's rules (the receipt's tax is needed). A confirmed charge is refused: reverse its entry first.",
       input: answerInput,
-      async run(input: { charges: Id[]; business: Answer; business_pct?: number; what_for?: string; expense?: string; hst_pct?: number | null; remember?: boolean; pattern?: string; vendor?: string; receipt?: string }, call: ActionContext) {
+      async run(input: { charges: Id[]; business: Answer; business_pct?: number; what_for?: string; expense?: string; hst_pct?: number | null; remember?: boolean; pattern?: string; vendor?: string; receipt?: string; book?: boolean }, call: ActionContext) {
         const what = input.what_for?.trim();
         if (input.business === "part" && !input.business_pct) refuse("pct", "Say what percent is the company's (1 to 99).");
         if (input.business !== "no" && !what) refuse("what_for", "Say what the company used it for: the accountant needs it for every business cost.");
@@ -411,7 +472,14 @@ const books: Plugin = {
           ...(input.expense !== undefined ? { expense: input.expense.trim() || null } : {}),
           ...(input.hst_pct !== undefined ? { hst_pct: input.hst_pct } : {}),
         };
-        for (const c of cs) call.write(set(c, fields));
+        let booked: Booked | undefined;
+        if (input.book) {
+          const s = await settings();
+          if (!s.incorporated_on || !s.hst_registered_on) refuse("setup", "Set the company's dates first (books.setup): the incorporation day and the HST registration day.");
+          const problems = cs.flatMap((c) => notReady(withFields(c, fields), s));
+          if (problems.length) refuse("not_ready", `Nothing was put in the books. ${problems.slice(0, 5).join(" ")}${problems.length > 5 ? ` And ${problems.length - 5} more.` : ""}`);
+          booked = bookAll(cs, s, call, fields);
+        } else for (const c of cs) call.write(set(c, fields));
         let rule: Id | undefined;
         if (input.remember) {
           const vendor = input.vendor?.trim() || str(cs[0]!.fields.vendor) || vendorOf(String(cs[0]!.fields.description));
@@ -429,7 +497,7 @@ const books: Plugin = {
           rule = out.id;
           for (const c of cs) call.write(set(c, { rule }));
         }
-        return { answered: cs.length, ...(rule ? { rule } : {}) };
+        return { answered: cs.length, ...(rule ? { rule } : {}), ...(booked ? { booked } : {}) };
       },
     });
 
@@ -486,49 +554,15 @@ const books: Plugin = {
     register.register({
       name: "books.confirm",
       title: "Confirm answered charges into the books",
-      doc: "Each charge must be answered (or pre-filled by a rule). A business charge paid on the owner's own card becomes a shareholder-loan entry, about the charge: the business share, tax included, with the GST/HST that can be claimed split out, flagged when it came before incorporation or the HST registration. Every charge named is confirmed, or none is.",
+      doc: "Each charge must be answered (or pre-filled by a rule), and a business charge made once the company was registered for HST needs the tax its receipt shows (0 when none). A business charge paid on the owner's own card becomes a shareholder-loan entry, about the charge: the business share, tax included, with the GST/HST that can be claimed split out, flagged when it came before incorporation or the HST registration. Every charge named is confirmed, or none is.",
       input: { type: "object", properties: { charges: ids }, required: ["charges"], additionalProperties: false },
       async run(input: { charges: Id[] }, call: ActionContext) {
         const s = await settings();
         if (!s.incorporated_on || !s.hst_registered_on) refuse("setup", "Set the company's dates first (books.setup): the incorporation day and the HST registration day.");
         const cs = await charges(input.charges);
-        const problems: string[] = [];
-        for (const c of cs) {
-          const r = c.fields.review;
-          if (r === "confirmed") problems.push(`“${c.fields.title}” is confirmed already.`);
-          else if (r === "none") problems.push(`“${c.fields.title}” has nothing to confirm.`);
-          else if (r === "new" || !c.fields.business) problems.push(`“${c.fields.title}” isn't answered yet.`);
-          else if (c.fields.business !== "no" && !str(c.fields.what_for)) problems.push(`“${c.fields.title}” needs what it was for.`);
-        }
+        const problems = cs.flatMap((c) => notReady(c, s));
         if (problems.length) refuse("not_ready", `Nothing was confirmed. ${problems.slice(0, 5).join(" ")}${problems.length > 5 ? ` And ${problems.length - 5} more.` : ""}`);
-        let total = 0, hst = 0, entries = 0;
-        for (const c of cs) {
-          const a = entryFor(answerOf(c), s);
-          if (c.fields.paid_by !== "owner" || a.amount === 0) {
-            call.write(set(c, { review: "confirmed" }));
-            continue;
-          }
-          const vendor = str(c.fields.vendor) ?? "";
-          const e = make(T.entry, `${answerOf(c).on} ${vendor} $${money(a.amount)}`, {
-            kind: "owed",
-            as_of: answerOf(c).on,
-            amount: a.amount,
-            hst: a.hst,
-            net: a.net,
-            vendor,
-            expense: str(c.fields.expense),
-            what_for: str(c.fields.what_for),
-            charge: c.id,
-            statement: str(c.fields.statement),
-            before_incorporation: a.before_incorporation,
-            before_hst: a.before_hst,
-            hst_check: a.hst_check,
-          });
-          call.write([...e.facts, ...link("about", e.id, c.id), ...set(c, { review: "confirmed", entry: e.id })]);
-          total += a.amount;
-          hst += a.hst;
-          entries++;
-        }
+        const { entries, total, hst } = bookAll(cs, s, call);
         return { confirmed: cs.length, entries, total, hst };
       },
     });

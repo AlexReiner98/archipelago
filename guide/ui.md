@@ -12,28 +12,35 @@ space are the style's tokens ([spec/style.md](../spec/style.md)).
    what was chosen for it, then the figure. A row opens to show its detail
    and its form. Only one row is open at a time.
 3. **State in words, always in view.** Every item says where it stands
-   ("Needs you", "Answered", "In the books") with a `Status` tag, never by
-   colour alone. A count or a progress line says how far along the whole
+   ("Needs you", "To book", "In the books") with a `Status` tag, never by
+   colour alone. One word per state, the same in the tag, the filter and
+   the progress line. A count or a progress line says how far along the whole
    list is.
 4. **What needs the person stands out; finished work steps back.** Only
-   unfinished items get a tinted tag. Finished ones are plain text with a ✓.
-   Items that need the person are listed first.
+   unfinished items get a tinted tag. Finished ones are plain text with a
+   tick. Items that need the person are listed first. Marks are the drawn
+   ones in `sdk/ui.ts`, never characters such as ✓ or ●.
 5. **Show what was chosen.** After an answer, the row says it in plain
    words ("50% business · studio supplies"), so nobody has to open it to
-   find out.
+   find out. Mark what is still missing ("tax?"), so it doesn't read as a
+   fact. While an answer is being written, the row shows it.
 6. **One primary button on the screen**: the next thing to do. Everything
    else is a plain button or a link.
 7. **Forms are labelled rows**: the question on the left, the control on
    the right, an optional hint under it. Ask only what's needed now, and
-   hide a question until an earlier answer makes it matter.
+   hide a question until an earlier answer makes it matter. The button
+   stays off until the answer can be saved, with the reason beside it; a
+   hint says what an answer will do ("50% of $184.25 is $92.13 to the
+   loan"). An answer half written is kept when the person looks elsewhere.
 8. **Fewer lines and boxes.** Separate with space and one hairline between
    rows, not a border around everything. No new colours, sizes or
    spacings: only the tokens.
 9. **Plain words, said once.** Sentence case, no jargon, no word the
    status already says. Empty, loading and error states each say what to
    do next.
-10. **After an action, say what happened**, in a `Notice`, and move the
-    person on (the next item opens).
+10. **After an action, say what happened, where the person is looking**:
+    in the `Foot`, with **Undo**, and move the person on (the next item
+    opens). An action that can be undone needs no "are you sure" step.
 
 ## The parts
 
@@ -42,13 +49,14 @@ Use these before writing your own. If one doesn't fit, change it in
 
 | Part | For |
 |---|---|
-| `Tabs` | The sections of a view, or the filters of a list, with counts |
-| `Status` | Where an item stands: `todo`, `ready`, `done`, `bad`, `off` |
-| `Row` | One item of a list, which opens |
-| `Field`, `Choice` | A labelled question, and a few answers all in view |
-| `Button` | `primary` once per screen |
-| `Notice` | What came of the last action |
-| `Progress`, `Foot` | How far along the list is; the bar with the one button that finishes it |
+| `Tabs` | The sections of a view (arrow keys move between them) |
+| `Filter` | Which items of a list to show, with counts |
+| `Status` | Where an item stands, a drawn mark and words: `todo`, `check`, `done`, `bad`, `off` |
+| `Row` | One item of a list, which opens; `flash` marks the one just changed |
+| `Field`, `Choice` | A labelled question (its control gets the label's id), and a few answers all in view |
+| `Button` | `primary` once per screen; `link` for Undo and the like |
+| `Notice` | A message that belongs above the list, such as a sync problem |
+| `Progress`, `Foot` | How far along the list is, in two stages; the bar that says what came of the last action and holds the button that finishes the list |
 
 Call `addUi(ctx)` once in the plugin's `apply`.
 
@@ -72,6 +80,9 @@ the code.
      doesn't separate two things?
    - Do the empty state and an error say what to do next?
    - Does it still read in the other scheme, and at 1024 wide?
+   For a deeper look, the Impeccable skill's critique (Nielsen's ten
+   heuristics, scored) is a good second opinion; install it outside this
+   repository.
 4. Fix every no and take the screenshot again. Stop after three rounds,
    and show the person the screenshot with what is still open: a model's
    critique of its own screen gets worse after a round or two, so a
