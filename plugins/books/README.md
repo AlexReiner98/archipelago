@@ -41,10 +41,14 @@ HST that can be claimed back split out.
    records), and press **Check**. Its lines are added up and compared with
    the statement's own totals; only when they match to the cent can you
    **Import**.
-3. **Review**: the charges, grouped by vendor. Answer a group at once:
-   business, not business, or a part (a percent); what for; what kind of cost;
-   the tax the receipt shows. Leave **remember** ticked and it becomes the
-   vendor's rule. Then **Confirm**.
+3. **Review**: one row per vendor, those that need you first. Each row
+   says where it stands (**Needs you**, **Answered**, **In the books**) and
+   what was chosen for it, and a line at the top says how many are answered.
+   Open a row to see its charges and answer them at once: business, not
+   business, or partly (a percent); what for; what kind of cost; the tax the
+   receipt shows. Leave **Use this answer for … next charges** ticked and it
+   becomes the vendor's rule. Saving opens the next vendor that needs you.
+   **Confirm** at the foot puts every answered charge in the books.
 4. **Shareholder loan**: the entries, what is owed, the HST to claim back,
    and the check that the entries tie out to the confirmed charges. **Reverse…**
    takes a wrong one back.
