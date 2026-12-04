@@ -387,24 +387,22 @@ The owner, 3 Dec 2026, on this edition's first draft:
 4. **Encryption at rest comes with this edition**, for every store
    ("super important for firm data").
 
+And on the second draft, the same day, every default it took:
+
+5. **The root key locally** is in the system's key store.
+6. **Hosted keys**: one key per firm in the host's key service, a firm's
+   own key as an option; which service is step 5's.
+7. **Recovery**: a recovery copy of the data key, under a secret the person
+   or firm keeps, offered when the map is set up.
+8. **The dependency**: every store moves from `node:sqlite` to
+   `better-sqlite3-multiple-ciphers`, behind one small module of our own
+   so it can be swapped.
+
 ## Open questions
 
-For the owner, each with the path this edition takes until decided:
-
-1. **The root key locally**: the system's key store (taken), or a file
-   outside `maps/` that a person can copy to a second machine.
-2. **Hosted keys**: one key per firm in the host's key service (taken),
-   with a firm's own key as an option; which service is step 5's.
-3. **Recovery**: a recovery copy of the data key, under a secret the person
-   or firm keeps (taken, offered when the map is set up), or none, so a
-   lost machine is a lost history.
-4. **How long the vault's backups are kept** (step 6): the old core kept
+1. **How long the vault's backups are kept** (step 6): the old core kept
    them 30 days, so a forget is complete 30 days after at most.
-5. **The new dependency**: every store moves from `node:sqlite` to
-   `better-sqlite3-multiple-ciphers`, a native package with prebuilt
-   binaries, maintained by one person. Taken: yes, behind one small
-   module of our own so it can be swapped.
-6. **The exchange holds content in clear inside its records**: it is now
+2. **The exchange holds content in clear inside its records**: it is
    encrypted at rest with the rest, but not sealed per item, so a forget
    doesn't reach what an agent was told. A later edition should seal it
    by the same item keys.
