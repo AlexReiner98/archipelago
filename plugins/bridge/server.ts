@@ -8,9 +8,11 @@
  * - `POST /call` `{ key, method, args }`: calls it, answers `{ value }` or
  *   `{ error, refusal? }`.
  * - `GET /events`: an event stream; its first message names the stream.
- * - `POST /watch` `{ stream, id, key, method, args }`: calls a watch with a
- *   callback last, whose calls go down the stream as `{ watch: id, args }`.
- *   `POST /unwatch` `{ stream, id }` stops it; so does the stream closing.
+ * - `POST /watch` `{ stream, id, key, method: "watch", args }`: calls a
+ *   key's `watch` with a callback last, whose calls go down the stream as
+ *   `{ watch: id, args }`. No other method is called this way: everything
+ *   else goes through `/call`. `POST /unwatch` `{ stream, id }` stops it;
+ *   so does the stream closing.
  *
  * Every call is made from this plugin's context, intercepted with
  * `config.actor`: whoever is at the page acts as that person. There is no
@@ -32,9 +34,10 @@
  * Behind a host that signs people in, many people can share one map:
  * `config.personHeader` names the header that host sets on every request
  * (`personActor`), and each `/call` acts as that person (`person:<value>`)
- * instead of `config.actor`. A `/call` without it is refused. Set it only
- * where every request reaches the bridge through that host, which must
- * replace the header on what it passes on.
+ * instead of `config.actor`. A `/call` without it is refused. So is a
+ * `/watch`, which runs as that person too, and only on a stream that person
+ * opened; `/unwatch` likewise. Set it only where every request reaches the
+ * bridge through that host, which must replace the header on what it passes on.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Actor, Dispose } from "../../spec/common.ts";
@@ -150,7 +153,8 @@ const bridge: Plugin<BridgeConfig> = {
   inject: KEYS,
   async apply(ctx: Context, config: BridgeConfig = {}) {
     const as = config.actor ? ctx.intercept({ [META.actor]: config.actor }) : ctx;
-    const streams = new Map<string, { res: ServerResponse; watches: Map<number, Dispose> }>();
+    // Each stream with its watches, and on a shared map the person who opened it.
+    const streams = new Map<string, { res: ServerResponse; watches: Map<number, Dispose>; person?: string }>();
     // Keys served besides the core's, each by the plugin that handed it over (bridge.serve).
     const more = new Map<string, { cap: Record<string, unknown>; sync?: string }>();
     ctx.provide(SERVE, (_caller, from): BridgeServe => ({
@@ -207,7 +211,8 @@ const bridge: Plugin<BridgeConfig> = {
         if (req.method === "GET" && path === "/events") {
           const id = streamId();
           res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
-          streams.set(id, { res, watches: new Map() });
+          const person = personActor(req, config.personHeader);
+          streams.set(id, { res, watches: new Map(), ...(person && !("error" in person) ? { person: person.id } : {}) });
           push(res, { stream: id });
           req.on("close", () => close(id));
           return;
@@ -245,15 +250,25 @@ const bridge: Plugin<BridgeConfig> = {
           }
         }
         if (path === "/watch") {
+          // Only a watch, and as the person who asked: never a way round /call.
+          if (msg.method !== "watch") return send(res, 200, { error: "/watch calls a key's watch only; anything else goes through /call" });
+          const args: unknown = msg.args ?? [];
+          if (!Array.isArray(args)) return send(res, 200, { error: "args: a list" });
+          const person = personActor(req, config.personHeader);
+          if (person && "error" in person) return send(res, 200, { error: person.error });
           const s = streams.get(msg.stream);
-          if (!s) return send(res, 404, { error: "no such stream" });
+          if (!s || (person && s.person !== person.id)) return send(res, 404, { error: "no such stream" });
+          const fn = method(msg.key, "watch", person ? ctx.intercept({ [META.actor]: person }) : as);
           s.watches.get(msg.id)?.();
-          const dispose = method(msg.key, msg.method)(...(msg.args ?? []), (...args: unknown[]) => push(s.res, { watch: msg.id, args })) as Dispose;
+          const dispose = fn(...args, (...a: unknown[]) => push(s.res, { watch: msg.id, args: a })) as Dispose;
           s.watches.set(msg.id, dispose);
           return send(res, 200, { ok: true });
         }
         if (path === "/unwatch") {
+          const person = personActor(req, config.personHeader);
+          if (person && "error" in person) return send(res, 200, { error: person.error });
           const s = streams.get(msg.stream);
+          if (s && person && s.person !== person.id) return send(res, 404, { error: "no such stream" });
           const d = s?.watches.get(msg.id);
           s?.watches.delete(msg.id);
           await d?.();

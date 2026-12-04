@@ -11,7 +11,7 @@
  * page (app/boot.ts).
  */
 import { h } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useCallback, useRef } from "preact/hooks";
 import htm from "htm";
 import { BOX_CALLS, boxActor, CHANNEL, SANDBOX, type BoxAnswer, type BoxDef, type BoxTokens } from "../../spec/box.ts";
 import type { Actor, Json } from "../../spec/common.ts";
@@ -123,11 +123,13 @@ const host: Plugin<BoxHostConfig> = {
     for (const box of config.boxes) {
       const src = new URL(`${encodeURIComponent(config.plugin)}/${box.src.replaceAll("\\", "/")}`, config.origin).href;
       const View = () => {
-        const ref = useRef<HTMLIFrameElement>(null);
-        useEffect(() => {
-          const el = ref.current!;
-          frames.add(el);
-          return () => void frames.delete(el);
+        // Heard from as soon as it is in the page: an effect runs a frame later, and a box that
+        // loads sooner says `ready` to no one, so it never gets its tokens.
+        const at = useRef<HTMLIFrameElement | null>(null);
+        const ref = useCallback((el: HTMLIFrameElement | null) => {
+          if (at.current) frames.delete(at.current);
+          at.current = el;
+          if (el) frames.add(el);
         }, []);
         return html`<iframe
           ref=${ref}
