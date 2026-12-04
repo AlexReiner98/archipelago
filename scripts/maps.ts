@@ -16,7 +16,9 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { copyStore, openStore } from "../runtime/sqlite.ts";
+import { storeKey } from "../plugins/vault/crypto.ts";
+import { keysDir, openChain, rootKey } from "../plugins/vault/keys.ts";
 import { alive, CURRENT, currentFile, currentOf, entryOf, homeOf, MAP_NAME, mapDir, remoteFile, remoteOf, serverFile, type Remote, type Served } from "../plugins/claude-code/registry.ts";
 
 export { alive, CURRENT, currentOf, homeOf, MAP_NAME, mapDir, reachOf, remoteOf, serverFile, servedOf, type PluginFolders, type Remote, type Served } from "../plugins/claude-code/registry.ts";
@@ -235,12 +237,24 @@ export function snapshot(from: string, to: string, { takeover = false } = {}): v
 
 function copyMap(from: string, to: string): void {
   mkdirSync(to, { recursive: true });
-  for (const name of ["graph.sqlite", "schema.sqlite", "history.sqlite"]) {
+  // A map encrypted at rest (plugins/vault) is copied encrypted, with its vault: the copy opens with the same data key.
+  const sealed = existsSync(join(from, "vault.json"));
+  let keyOf = (_name: string): string | undefined => undefined;
+  if (sealed) {
+    // Its key is beside the map's own home (<home>/maps/<name> → <home>/keys), else in this home's. Nothing is made.
+    const { map } = JSON.parse(readFileSync(join(from, "vault.json"), "utf8")) as { map: string };
+    const keys = [join(from, "..", "..", "keys"), keysDir()].find((k) => existsSync(join(k, `${map}.json`))) ?? keysDir();
+    const chain = openChain({ data: from, keys, root: rootKey({ keys, make: false }), create: false });
+    keyOf = (name) => storeKey(chain.dataKey, chain.map, name).toString("hex");
+    copyFileSync(join(from, "vault.json"), join(to, "vault.json"));
+  }
+  for (const name of ["graph.sqlite", "schema.sqlite", "history.sqlite", ...(sealed ? ["vault.sqlite"] : [])]) {
     const db = join(from, name);
     if (!existsSync(db)) continue;
     for (const f of [name, `${name}-wal`, `${name}-shm`]) rmSync(join(to, f), { force: true });
-    const src = new DatabaseSync(db, { readOnly: true });
-    src.exec(`VACUUM INTO '${join(to, name).replaceAll("'", "''")}'`);
+    const key = keyOf(name);
+    const src = openStore(db, { readOnly: true, ...(key ? { key } : {}) });
+    copyStore(src, join(to, name));
     src.close();
   }
   const journal = join(from, "exchange.jsonl");

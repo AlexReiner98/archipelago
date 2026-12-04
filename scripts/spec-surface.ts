@@ -20,8 +20,12 @@ import ts from "typescript";
 const SPEC = fileURLToPath(new URL("../spec/", import.meta.url));
 const FROZEN = fileURLToPath(new URL("../test/spec-frozen.json", import.meta.url));
 
-/** Exports that name the edition the files are or the one accepted, or gather other modules: they move with every edition. */
-const MOVING = new Set(["common.ts:EDITION", "common.ts:ACCEPTED", "index.ts:capabilities"]);
+/**
+ * Exports that name the edition the files are or the one accepted, or gather other modules: they move with every edition.
+ * `index.ts:Capabilities` gathers each contract's map, so a new contract (vault, edition 15) adds to it; it was frozen
+ * with edition 12 before any contract came after, and a frozen entry of one of these is not compared.
+ */
+const MOVING = new Set(["common.ts:EDITION", "common.ts:ACCEPTED", "index.ts:capabilities", "index.ts:Capabilities"]);
 
 const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
 
@@ -117,7 +121,7 @@ const isRename = (key: string) => key.startsWith("common.ts:RENAMED[");
  */
 export async function asNow(frozen: Frozen): Promise<Record<string, string>> {
   const { renamed } = await import("../spec/common.ts");
-  return Object.fromEntries(Object.entries(frozen.entries).map(([k, v]) => (isRename(k) ? [k, v] : [renamed(k), renamed(v)])));
+  return Object.fromEntries(Object.entries(frozen.entries).filter(([k]) => !MOVING.has(k)).map(([k, v]) => (isRename(k) ? [k, v] : [renamed(k), renamed(v)])));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1] && process.argv.includes("--accept")) {

@@ -4,7 +4,8 @@
  *
  * Without a journal (a test, a page), events are kept in memory (`Log`).
  * When `config.journal` names a file, events are appended to it as JSON
- * lines and read back on load, so the record outlives a restart, and memory
+ * lines (sealed records, from the at-rest entry: plugins/vault/records.ts)
+ * and read back on load, so the record outlives a restart, and memory
  * keeps no event at all (`FileLog`): only where each one's line is, which
  * runs and nodes it belongs to, and each run's summary (its begins merged,
  * its end, its last time). A page of events is read back from the file, a
@@ -24,6 +25,8 @@ import type {
 import { LIMIT_MAX } from "../../spec/graph.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { eventNow } from "../graph/renamed.ts";
+import { keyOf } from "../vault/at-rest.ts";
+import { PLAIN, recordCodec, type LineCodec } from "../vault/records.ts";
 
 export interface ExchangeConfig {
   /** A file to keep events in, one JSON object per line. Node only. */
@@ -160,8 +163,12 @@ export class FileLog implements Record {
   private size = 0;
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(file: string) {
+  /** How a line is kept: as it is, or sealed with the store's key (`recordCodec`). */
+  private readonly codec: LineCodec;
+
+  constructor(file: string, codec: LineCodec = PLAIN) {
     this.file = file;
+    this.codec = codec;
   }
 
   /** Indexes an event at its line's place. */
@@ -205,7 +212,7 @@ export class FileLog implements Record {
     const take = (line: Buffer, start: number) => {
       const text = line.toString("utf8");
       if (!text.trim()) return;
-      const raw = eventNow(JSON.parse(text) as ExchangeEvent);
+      const raw = eventNow(JSON.parse(this.codec.decode(text)) as ExchangeEvent);
       this.index(this.complete(raw, (this.runs.get(raw.run)?.length ?? 0) + 1), start, line.length);
     };
     for await (const chunk of createReadStream(this.file) as AsyncIterable<Buffer>) {
@@ -230,7 +237,7 @@ export class FileLog implements Record {
   append(e: NewEvent) {
     const seq = e.seq ?? (this.runs.get(e.run)?.length ?? 0) + 1;
     const event: ExchangeEvent = { ...e, seq, id: e.id ?? `${e.run}:${seq}` };
-    const line = Buffer.from(JSON.stringify(event) + "\n", "utf8");
+    const line = Buffer.from(this.codec.encode(JSON.stringify(event)) + "\n", "utf8");
     this.index(event, this.size, line.length - 1);
     this.size += line.length;
     const done = this.queue.then(async () => {
@@ -252,7 +259,7 @@ export class FileLog implements Record {
       for (const n of numbers) {
         const buf = Buffer.alloc(this.len[n]!);
         await fh.read(buf, 0, buf.length, this.at[n]!);
-        out.push(this.complete(eventNow(JSON.parse(buf.toString("utf8")) as ExchangeEvent), this.seqs[n]!));
+        out.push(this.complete(eventNow(JSON.parse(this.codec.decode(buf.toString("utf8"))) as ExchangeEvent), this.seqs[n]!));
       }
       return out;
     } finally {
@@ -282,7 +289,8 @@ const exchange: Plugin<ExchangeConfig> = {
   async apply(ctx: Context, config: ExchangeConfig = {}) {
     let record: Record;
     if (config.journal) {
-      const file = new FileLog(config.journal);
+      const key = await keyOf(ctx, "exchange.jsonl", config.journal);
+      const file = new FileLog(config.journal, key ? recordCodec(key.key, "exchange.jsonl", config.journal) : PLAIN);
       await file.load();
       record = file;
     } else record = new Log();

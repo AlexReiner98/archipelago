@@ -20,6 +20,9 @@ import { wanted } from "../plugins/connect/here.ts";
 import { foldersOf, hotOf, lineOf } from "../plugins/serving/view.ts";
 // @ts-expect-error: plain JavaScript, read before any TypeScript runs; no types of its own.
 import { newEnough } from "../bin/node-min.mjs";
+// The servers these start keep their maps encrypted (plugins/vault): off Windows, whose root key sits in the test's own home, the
+// system's key store is the person's own, so they get a root key of the test's instead.
+if (process.platform !== "win32") process.env.ARCHIPELAGO_ROOT_KEY ??= (await import("node:crypto")).randomBytes(32).toString("hex");
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const home = mkdtempSync(join(tmpdir(), "archipelago-maps-"));

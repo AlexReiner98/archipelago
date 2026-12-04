@@ -1,8 +1,9 @@
 /**
  * graph: bounded reads, live watch, the write chain. See graph.md.
  */
-import type { Committed, Proposed } from "./changeset.ts";
+import type { ChangeSetId, Committed, Proposed } from "./changeset.ts";
 import type { Actor, Capability, Cursor, Dispose, Id, Json, Page, PageRequest, PluginId, Time } from "./common.ts";
+import type { Digest } from "./vault.ts";
 
 /** No read returns more than this many items, whatever it asks for. */
 export const LIMIT_MAX = 500;
@@ -160,6 +161,27 @@ export interface GraphCommit {
   commit(change: Proposed): Promise<Committed>;
 }
 
+/** One kept change set's values to forget: by fact index, and its header's free text. */
+export interface ForgetInSet {
+  set: ChangeSetId;
+  /** Each fact by its index in the set, with the digest the journal holds for it. */
+  facts?: [index: number, digest: Digest][];
+  reason?: Digest;
+  basis?: Digest;
+}
+
+/**
+ * `graph.forget`, edition 15. The graph keeps its last committed sets
+ * whole, in plaintext, for `since` and `watch`; a forget replaces the
+ * values named there with the journal's digest of each, so a forgotten
+ * value is not kept by the graph either. Given only to the provider of
+ * `history.forget` (vault.md). The items themselves need no call: the
+ * forget's change set has retracted their content.
+ */
+export interface GraphForget {
+  forget(changes: ForgetInSet[]): Promise<void>;
+}
+
 /** The context keys this file defines, and what each one is. */
 export interface Capabilities {
   "graph.read": GraphRead;
@@ -169,6 +191,7 @@ export interface Capabilities {
   "graph.all": GraphAll;
   "graph.scoped": GraphScoped;
   "graph.reads": GraphReads;
+  "graph.forget": GraphForget;
 }
 
 export const capabilities: Capability[] = [
@@ -179,4 +202,5 @@ export const capabilities: Capability[] = [
   { key: "graph.all", since: 12, doc: "Every item, a bounded page at a time, in the order each was first made: what a checkpoint of the log reads." },
   { key: "graph.scoped", since: 13, doc: "Bounded reads of the types granted to the calling plugin; any other is refused, and each read is recorded." },
   { key: "graph.reads", since: 13, doc: "The record of reads made through graph.scoped, newest first in bounded pages, and live: never an item's id or contents." },
+  { key: "graph.forget", since: 15, doc: "Replaces forgotten values in the change sets the graph keeps for since and watch with their digests." },
 ];

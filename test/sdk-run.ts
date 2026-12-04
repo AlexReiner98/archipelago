@@ -19,6 +19,9 @@ import { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { alive, entryOf, type Served } from "../plugins/claude-code/registry.ts";
 import { holdPort, PORTS_FROM } from "../scripts/maps.ts";
+// The servers these start keep their maps encrypted (plugins/vault): off Windows, whose root key sits in the test's own home, the
+// system's key store is the person's own, so they get a root key of the test's instead.
+if (process.platform !== "win32") process.env.ARCHIPELAGO_ROOT_KEY ??= (await import("node:crypto")).randomBytes(32).toString("hex");
 
 export const core = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** A folder of this test file's own, with its home in it; gone when its tests end. */

@@ -14,6 +14,9 @@ import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { graph, NodeHost, type HotResult } from "../runtime/node.ts";
 import { holds } from "../runtime/folders.ts";
+// The servers these start keep their maps encrypted (plugins/vault): off Windows, whose root key sits in the test's own home, the
+// system's key store is the person's own, so they get a root key of the test's instead.
+if (process.platform !== "win32") process.env.ARCHIPELAGO_ROOT_KEY ??= (await import("node:crypto")).randomBytes(32).toString("hex");
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const tmp = mkdtempSync(join(tmpdir(), "reload-"));

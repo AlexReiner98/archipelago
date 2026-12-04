@@ -35,6 +35,8 @@ export function pageTree(): Entry[] {
     { id: "connect", plugin: "plugins/connect/view.ts" },
     // In the header: which map, commit and checkout this page talks to. Its `hot` is this page's reloads (app/boot.ts).
     { id: "serving", plugin: "plugins/serving/view.ts" },
+    // In the header and the Plugins view: whether the map is encrypted at rest, and where its keys are (plugins/vault).
+    { id: "vault", plugin: "plugins/vault/view.ts" },
     { id: "sync", plugin: "plugins/sync/view.ts" },
     // Examples to copy, off until turned on (plugins/examples): a panel, and a frame of your own.
     { id: "today", plugin: "plugins/examples/today.ts", disabled: true },
@@ -43,6 +45,8 @@ export function pageTree(): Entry[] {
     { id: "item", plugin: "plugins/item/index.ts" },
     // On the item page: merge it with its twin, after a confirm that says what stays and what goes (plugins/items).
     { id: "items", plugin: "plugins/items/view.ts" },
+    // On the item page: forget what it says, for good, after a confirm that says what goes and what stays (plugins/history).
+    { id: "forget", plugin: "plugins/history/forget-view.ts" },
     // On the item page: who made it, and the run and call it was told in (plugins/origin).
     { id: "origin", plugin: "plugins/origin/view.ts" },
     { id: "style-view", plugin: "plugins/style/view.ts" },

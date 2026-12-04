@@ -303,6 +303,67 @@ test("a journal begun after the map's first changes keeps a checkpoint of the wh
   }
 });
 
+test("a log that begins at a checkpoint folds after it: no fold crosses the checkpoint, and the log still makes the map", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "history-cp-fold-"));
+  const db = join(dir, "graph.sqlite");
+  const journalDb = join(dir, "history.sqlite");
+  const write = async (invoke: ActionInvoke, f: Fact[]) => {
+    const o = await invoke.invoke({ action: "probe.write", input: { facts: f } as unknown as Json, authority: { of: "agent", basis: "test" }, reason: "test" });
+    if (!o.ok) assert.fail(o.refused.message);
+  };
+  try {
+    // Before history: a title the checkpoint will hold.
+    {
+      const rt = new Runtime();
+      const modules: Record<string, Plugin> = { "graph.ts": graph, "action.ts": action, "probe.ts": probe };
+      const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)] }) });
+      await loader.apply([{ id: "graph", plugin: "graph.ts", config: { db, keep: 1 } }, { id: "action", plugin: "action.ts" }, { id: "probe", plugin: "probe.ts" }]);
+      const invoke = loader.fiber("probe")!.ctx.intercept({ actor: { id: "agent:test", kind: "agent" } }).get<ActionInvoke>("action.invoke");
+      await write(invoke, [["+", "a", "type", "task"]]);
+      await write(invoke, [["+", "a", "title", "Before"], ["+", "a", "note", "kept"]]);
+      await loader.apply([]);
+    }
+    const rt = new Runtime();
+    const errors: unknown[] = [];
+    rt.onError = (_f, e) => errors.push(e);
+    const modules: Record<string, Plugin> = { "graph.ts": graph, "action.ts": action, "history.ts": history, "probe.ts": probe };
+    const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)] }) });
+    await loader.apply([
+      { id: "graph", plugin: "graph.ts", config: { db, keep: 1 } },
+      { id: "action", plugin: "action.ts" },
+      { id: "history", plugin: "history.ts", config: { db: journalDb, keep: 2, fold: 3 } },
+      { id: "probe", plugin: "probe.ts" },
+    ]);
+    await rt.settle();
+    assert.deepEqual(errors, []);
+    const invoke = loader.fiber("probe")!.ctx.intercept({ actor: { id: "agent:test", kind: "agent" } }).get<ActionInvoke>("action.invoke");
+    // The title the checkpoint holds is emptied, then the note changed, then more: enough to fold twice.
+    await write(invoke, [["-", "a", "title", "Before"]]);
+    await write(invoke, [["-", "a", "note", "kept"], ["+", "a", "note", "changed"]]);
+    for (const [i, t] of ["one", "two", "three", "four", "five"].entries()) await write(invoke, [["+", `b${i}`, "type", "task"], ["+", `b${i}`, "title", t]]);
+    const o = await invoke.invoke({ action: "history.verify", input: {}, authority: { of: "agent", basis: "test" }, reason: "test" });
+    assert.ok(o.ok);
+    const v = o.output as { complete: boolean; from: number; items: number; differ: number; examples: Json };
+    assert.equal(v.differ, 0, JSON.stringify(v.examples));
+    assert.equal(v.items, 6);
+    await loader.apply([]);
+
+    const j = new Journal(journalDb);
+    try {
+      const cp = j.checkpoint()!;
+      const snaps = j.snapshots({ limit: 50 }).items as Snapshot[];
+      assert.ok(snaps.length >= 2, "it folded");
+      for (const s of snaps) assert.ok(s.last <= cp.seq || s.first > cp.seq, `fold c${s.first}–c${s.last} crosses the checkpoint at c${cp.seq}`);
+      const a = j.replay().items.get("a");
+      assert.deepEqual(a, { type: "task", note: "changed" });
+    } finally {
+      j.close();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("history.at: the map as a set left it, by seq, change id or time; refused before the log or inside a fold", async () => {
   const h = await setup();
   try {

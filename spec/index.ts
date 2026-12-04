@@ -13,6 +13,7 @@ import * as profile from "./profile.ts";
 import * as scene from "./scene.ts";
 import * as slot from "./slot.ts";
 import * as types from "./types.ts";
+import * as vault from "./vault.ts";
 
 export interface Capabilities
   extends action.Capabilities,
@@ -24,7 +25,8 @@ export interface Capabilities
     profile.Capabilities,
     scene.Capabilities,
     slot.Capabilities,
-    types.Capabilities {}
+    types.Capabilities,
+    vault.Capabilities {}
 
 export type CapabilityKey = keyof Capabilities;
 
@@ -39,4 +41,5 @@ export const capabilities: Capability[] = [
   ...types.capabilities,
   ...profile.capabilities,
   ...loader.capabilities,
+  ...vault.capabilities,
 ];

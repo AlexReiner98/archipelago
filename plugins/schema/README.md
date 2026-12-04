@@ -4,7 +4,8 @@ A check stage on the graph's write chain ([spec](../../spec/graph.md)).
 Before calling `next`, it checks each change set against the types defined
 now (`types.read`, [spec](../../spec/types.md)). A set that doesn't fit is
 refused whole and **quarantined**: kept with what was wrong, in SQLite
-(`config.db`), or in memory without one. It is neither dropped nor applied
+(`config.db`; encrypted at rest from its `at-rest.ts` entry,
+[vault](../vault/README.md)), or in memory without one. It is neither dropped nor applied
 on its own.
 
 | Action | Does |
@@ -32,6 +33,8 @@ What it checks (check.ts):
 - A field the type doesn't have: `schema.field_unknown`. A value not of the
   field's kind: `schema.field_kind`. A `status` not among its base's:
   `schema.status`. An `id` field naming nothing: `schema.id_missing`.
+  Any type has `forgotten` (edition 15), `true` or absent: what
+  `history.forget` marks ([vault](../../spec/vault.md)).
 - A link needs `from` and `to` naming items that exist, of the bases the
   kind of link allows: `schema.link_end`. A link given a new type is checked
   with the ends it already had, read from the graph like any other. An item that isn't a link has

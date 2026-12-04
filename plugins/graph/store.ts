@@ -1,6 +1,7 @@
 /**
  * The graph's store: items, links and the last committed change sets in
- * one SQLite database (Node's built-in `node:sqlite`, no dependency).
+ * one SQLite database (runtime/sqlite.ts), encrypted at rest when it is
+ * given its store key.
  *
  * - `items` holds each item's fields as one JSON object. `n` is the order
  *   it was first made in, which is the stable order of every page; `type`,
@@ -13,11 +14,11 @@
  *
  * Every read is bounded. `apply` is all or nothing, in one transaction.
  */
-import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { openStore, type Db, type Statement } from "../../runtime/sqlite.ts";
 import type { Committed, Fact, Proposed } from "../../spec/changeset.ts";
 import type { Cursor, Id, Json, Page, PageRequest } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
-import type { Direction, Item, Link } from "../../spec/graph.ts";
+import type { Direction, ForgetInSet, Item, Link } from "../../spec/graph.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
 import { withHeaderNow } from "./renamed.ts";
 
@@ -103,26 +104,23 @@ const LAYOUT = "1";
 type Row = { n: number; id: string; fields: string };
 
 export class Store {
-  readonly db: DatabaseSync;
+  readonly db: Db;
   readonly readOnly: boolean;
   private seq: number;
-  private readonly q: Record<string, StatementSync>;
+  private readonly q: Record<string, Statement>;
 
   private readonly keep: number;
 
   /**
    * `file` is the database; none, or `:memory:`, keeps it in memory.
    * `readOnly` opens an existing one that nothing may write: an archive.
+   * `key` is its store key (`vault.store`): it is kept encrypted at rest.
    */
-  constructor(file: string = ":memory:", keep = 1000, opts: { readOnly?: boolean } = {}) {
+  constructor(file: string = ":memory:", keep = 1000, opts: { readOnly?: boolean; key?: string } = {}) {
     this.keep = keep;
     this.readOnly = !!opts.readOnly;
-    this.db = new DatabaseSync(file, { readOnly: !!opts.readOnly });
-    this.db.exec("PRAGMA busy_timeout = 5000;");
-    if (!opts.readOnly) {
-      if (file !== ":memory:") this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
-      this.db.exec(SCHEMA);
-    }
+    this.db = openStore(file, { readOnly: !!opts.readOnly, ...(opts.key ? { key: opts.key } : {}) });
+    if (!opts.readOnly) this.db.exec(SCHEMA);
     const layout = this.db.prepare("SELECT value FROM meta WHERE key = 'layout'").get() as { value: string } | undefined;
     if (!layout && !opts.readOnly) this.db.prepare("INSERT INTO meta (key, value) VALUES ('layout', ?)").run(LAYOUT);
     else if (layout?.value !== LAYOUT) throw new Error(`graph store ${file} has layout ${layout?.value ?? "none"}; this plugin reads ${LAYOUT}`);
@@ -130,7 +128,7 @@ export class Store {
     this.seq = s ? Number(s.value) : 0;
     const p = (sql: string) => this.db.prepare(sql);
     // A read-only database refuses to prepare writes: those are left out, and apply refuses.
-    const w = (sql: string) => (opts.readOnly ? (undefined as unknown as StatementSync) : p(sql));
+    const w = (sql: string) => (opts.readOnly ? (undefined as unknown as Statement) : p(sql));
     this.q = {
       one: p("SELECT n, id, fields FROM items WHERE id = ?"),
       many: p("SELECT id, fields FROM items WHERE id IN (SELECT value FROM json_each(?))"),
@@ -154,7 +152,7 @@ export class Store {
   }
 
   close(): void {
-    if (this.db.isOpen) this.db.close();
+    if (this.db.open) this.db.close();
   }
 
   /** Applies a change set whole, or throws `Refused` and changes nothing. */
@@ -197,6 +195,44 @@ export class Store {
       this.db.exec("ROLLBACK");
       throw err;
     }
+  }
+
+  /**
+   * Forgotten values out of the sets it keeps (`graph.forget`, edition 15):
+   * each fact named by its index, and the header's `reason` and
+   * `authority.basis`, become the digest the journal holds for them. A set
+   * it no longer keeps is passed over. The store keeps no copy of what it
+   * overwrote: `secure_delete` (at rest), and its write-ahead log
+   * truncated after.
+   */
+  forget(changes: readonly ForgetInSet[]): number {
+    if (this.readOnly) throw new Refused({ code: "graph.read_only", message: "This store is read-only: nothing writes to it.", by: { plugin: "graph" } });
+    let n = 0;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const one = this.db.prepare("SELECT body FROM changes WHERE seq = ?");
+      const put = this.db.prepare("UPDATE changes SET body = ? WHERE seq = ?");
+      for (const c of changes) {
+        const seq = Number(/^c(\d+)$/.exec(c.set)?.[1]);
+        const row = Number.isFinite(seq) ? (one.get(seq) as { body: string } | undefined) : undefined;
+        if (!row) continue;
+        const body = JSON.parse(row.body) as Committed;
+        for (const [i, d] of c.facts ?? []) {
+          const f = body.facts[i];
+          if (f) body.facts[i] = [f[0], f[1], f[2], d as unknown as Json];
+        }
+        if (c.reason) body.header.reason = c.reason as unknown as string;
+        if (c.basis && body.header.authority) body.header.authority = { ...body.header.authority, basis: c.basis as unknown as string };
+        put.run(JSON.stringify(body), seq);
+        n++;
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+    if (!this.db.memory) this.db.pragma("wal_checkpoint(TRUNCATE)");
+    return n;
   }
 
   get(ids: Id[]): (Item | null)[] {

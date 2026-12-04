@@ -65,6 +65,8 @@ export interface TreeOptions {
   checkout?: string;
   /** Which code and map this server is, for the page's header (plugins/serving): its checkout, its map when it serves one by name, its commit, its plugin folders, and what hot reload does with them, read at each call. */
   serving?: { root?: string; map?: string; commit?: string; folders?: PluginFolders; hot?: () => Hot };
+  /** The map's keys (plugins/vault): the folder its data key is kept in, outside every data folder (default `<home>/keys`), and a root key a host gives (64 hex digits; default the system's key store, or ARCHIPELAGO_ROOT_KEY). */
+  vault?: { keys?: string; root?: string };
 }
 
 /** What the page server is given, so that it answers the same as the adapter and the bridge. */
@@ -76,14 +78,17 @@ export function pageAccess({ port: PAGE, origins = [], hosts = [] }: Pick<TreeOp
  * The server's config tree. A host that runs the server its own way (more
  * plugins, another front) starts from this tree and adds to it.
  */
-export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], checkout, serving = {} }: TreeOptions): Entry[] {
+export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], checkout, serving = {}, vault = {} }: TreeOptions): Entry[] {
   // The app's own origin is the page's: the adapter and the bridge answer it, and a host's in front.
   const access = pageAccess({ port: PAGE, origins, hosts });
   // A map served by name: the folders connected to it report by that name, so they follow it to any port (plugins/connect).
   const map = serving.map;
   const hosted = !!origins.length || !!hosts.length;
   return [
-    { id: "graph", plugin: "plugins/graph/index.ts", config: { db: join(data, "graph.sqlite") } },
+    // The map's keys: every store below is encrypted at rest with its own, and the journal's content sealed per item (spec/vault.md).
+    { id: "vault", plugin: "plugins/vault/index.ts", config: { data, ...vault } },
+    { id: "vault-status", plugin: "plugins/vault/status.ts" },
+    { id: "graph", plugin: "plugins/graph/at-rest.ts", config: { db: join(data, "graph.sqlite") } },
     // Reads of granted types only, each recorded: nothing is granted here, so each is refused (plugins/graph-scope).
     { id: "graph-scope", plugin: "plugins/graph-scope/index.ts" },
     { id: "action", plugin: "plugins/action/index.ts" },
@@ -97,12 +102,12 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     { id: "page", plugin: "plugins/page/index.ts" },
     { id: "views", plugin: "plugins/views/index.ts" },
     { id: "switch", plugin: "plugins/switch/server.ts" },
-    { id: "schema", plugin: "plugins/schema/index.ts", config: { db: join(data, "schema.sqlite") } },
-    { id: "history", plugin: "plugins/history/index.ts", config: { db: join(data, "history.sqlite") } },
+    { id: "schema", plugin: "plugins/schema/at-rest.ts", config: { db: join(data, "schema.sqlite") } },
+    { id: "history", plugin: "plugins/history/at-rest.ts", config: { db: join(data, "history.sqlite") } },
     { id: "interchange", plugin: "plugins/interchange/index.ts" },
     // Syncs this map with another, both ways, on `npm run map -- sync` (plugins/sync).
-    { id: "sync", plugin: "plugins/sync/index.ts", config: { db: join(data, "sync.sqlite"), ...(map ? { name: map } : {}) } },
-    { id: "exchange", plugin: "plugins/exchange/index.ts", config: { journal: join(data, "exchange.jsonl") } },
+    { id: "sync", plugin: "plugins/sync/at-rest.ts", config: { db: join(data, "sync.sqlite"), ...(map ? { name: map } : {}) } },
+    { id: "exchange", plugin: "plugins/exchange/at-rest.ts", config: { journal: join(data, "exchange.jsonl") } },
     { id: "agent", plugin: "plugins/agent/index.ts" },
     { id: "git", plugin: "plugins/git/index.ts" },
     { id: "hub", plugin: "plugins/hub/index.ts" },
