@@ -97,12 +97,20 @@ function longDate(s: string): string | undefined {
   return iso(Number(m[3]), month(m[1]!), Number(m[2]));
 }
 
-/** The statement's period, from its first "Month d, yyyy to Month d, yyyy". */
+/**
+ * The statement's period, from its first "Month d, yyyy to Month d, yyyy",
+ * or "Month d to Month d, yyyy" (a card's: the first year left out, so it
+ * is the last's, or the year before when the period crosses New Year).
+ */
 export function findPeriod(text: string): { from: string; to: string } | undefined {
-  const re = /([A-Z][a-z]+\.? \d{1,2},? \d{4})\s*(?:to|-|–|—)\s*([A-Z][a-z]+\.? \d{1,2},? \d{4})/g;
+  const re = /([A-Z][a-z]+)\.? (\d{1,2})(?:,? (\d{4}))?\s*(?:to|-|–|—)\s*([A-Z][a-z]+)\.? (\d{1,2}),? (\d{4})/g;
   for (const m of text.matchAll(re)) {
-    const from = longDate(m[1]!), to = longDate(m[2]!);
-    if (from && to && from <= to) return { from, to };
+    const m1 = month(m[1]!), m2 = month(m[4]!);
+    if (m1 < 1 || m2 < 1) continue;
+    const y2 = Number(m[6]);
+    const y1 = m[3] ? Number(m[3]) : m1 > m2 ? y2 - 1 : y2;
+    const from = iso(y1, m1, Number(m[2])), to = iso(y2, m2, Number(m[5]));
+    if (from <= to) return { from, to };
   }
   return undefined;
 }
@@ -156,7 +164,7 @@ function cibc(text: string, period: { from: string; to: string }): Parsed {
   const notes: string[] = [];
   const head = new RegExp(`^\\s*${MON}\\s+(\\d{1,2})\\s+${MON}\\s+(\\d{1,2})\\s+(.+?)\\s*$`, "i");
   const tail = new RegExp(`^(.*?)\\s*(${MONEY})\\s*$`);
-  const fx = /^\s*(\d{1,3}(?:,\d{3})*\.\d{2})\s+([A-Z]{3})\s*@\s*(\d+(?:\.\d+)?)\s*$/;
+  const fx = /^\s*(\d{1,3}(?:,\d{3})*\.\d{2})\s+([A-Z]{3})\s*@\s*(\d+(?:\.\d+)?)\**\s*$/;
   let section: "charges" | "payments" | undefined;
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
@@ -168,20 +176,27 @@ function cibc(text: string, period: { from: string; to: string }): Parsed {
     const mo = month(h[1]!), po = month(h[3]!);
     const on = iso(yearFor(mo, period), mo, Number(h[2]));
     const posted = iso(yearFor(po, period), po, Number(h[4]));
-    let description = h[5]!;
+    // A mark the card puts before some descriptions (a cash-back multiplier's `Ý`) isn't part of the name.
+    let description = h[5]!.replace(/^[^\x00-\x7F]\s+/, "");
     let amount: number | undefined;
     let category: string | undefined;
+    let foreign: Line["foreign"];
+    const fxAt = (k: number) => {
+      const f = fx.exec(rows[k] ?? "");
+      if (f) foreign = { amount: cents(f[1]!), currency: f[2]!, rate: Number(f[3]) };
+      return !!f;
+    };
     const inline = tail.exec(description);
     if (inline && inline[1]!.trim()) {
       // A payment: its amount on its own line.
       description = inline[1]!.trim();
       amount = cents(inline[2]!);
     } else {
-      // A charge: the next line is its category and amount.
-      const next = rows[i + 1] ?? "";
-      const t = tail.exec(next);
+      // A charge: the next line is its category and amount, with another currency's amount just before it or just after.
+      if (fxAt(i + 1)) i++;
+      const t = tail.exec(rows[i + 1] ?? "");
       if (!t) {
-        problems.push(`Line ${i + 1}: “${row.trim()}” has no amount after it.`);
+        problems.push(`Line ${at}: a charge with no amount after it.`);
         continue;
       }
       category = t[1]!.trim() || undefined;
@@ -189,11 +204,8 @@ function cibc(text: string, period: { from: string; to: string }): Parsed {
       i++;
     }
     const line: Line = { on, posted, description: description.replace(/\s+/g, " ").trim(), vendor: vendorOf(description), amount, kind: "charge", line: at, ...(category ? { category } : {}) };
-    const f = fx.exec(rows[i + 1] ?? "");
-    if (f) {
-      line.foreign = { amount: cents(f[1]!), currency: f[2]!, rate: Number(f[3]) };
-      i++;
-    }
+    if (!foreign && fxAt(i + 1)) i++;
+    if (foreign) line.foreign = foreign;
     const payment = section === "payments" || (/\bPAYMENT\b/i.test(line.description) && !category);
     line.kind = payment ? "payment" : amount < 0 ? "credit" : "charge";
     // A payment pays the card down: money into the card account.
@@ -255,8 +267,9 @@ function rbc(text: string, period: { from: string; to: string }): Parsed {
   const stated: Totals = {};
   const opening = figure(text, /opening balance(?: on)?/);
   const closing = figure(text, /closing balance(?: on)?/);
-  const deposits = figure(text, /total deposits(?: into your account)?/);
-  const withdrawals = figure(text, /total withdrawals(?: from your account)?/);
+  // "Total deposits into your account", or a business account's "Total deposits & credits (3)".
+  const deposits = figure(text, /total deposits(?: into your account| & credits)?(?: \(\d+\))?/);
+  const withdrawals = figure(text, /total (?:withdrawals(?: from your account)?|cheques & debits)(?: \(\d+\))?/);
   if (opening !== undefined) stated.opening = opening;
   if (closing !== undefined) stated.closing = closing;
   if (deposits !== undefined) stated.deposits = deposits;
@@ -270,17 +283,23 @@ function rbc(text: string, period: { from: string; to: string }): Parsed {
   let inTable = false;
   for (let i = 0; i < rows.length; i++) {
     let row = rows[i]!;
-    if (/details of your account activity|^\s*date\s+description/i.test(row)) inTable = true;
+    if (/details of your account activity|account activity details|^\s*date\s+description/i.test(row)) inTable = true;
+    if (!inTable) continue;
     const d = day.exec(row);
     if (d) {
       const m = month(d[2]!);
       on = iso(yearFor(m, period), m, Number(d[1]));
       row = d[3]!;
-      inTable = true;
       pending = undefined;
     }
-    if (!inTable || !on || !row.trim()) continue;
-    if (/opening balance|closing balance|balance forward/i.test(row)) {
+    if (/closing balance/i.test(row)) {
+      // The table ends here: what follows (the account's fees for the period) is a note, not a transaction.
+      inTable = false;
+      pending = undefined;
+      continue;
+    }
+    if (!on || !row.trim()) continue;
+    if (/opening balance|balance forward/i.test(row)) {
       pending = undefined;
       continue;
     }
@@ -329,7 +348,11 @@ function rbc(text: string, period: { from: string; to: string }): Parsed {
       if (withdrawals !== parsed.withdrawals) problems.push(`The withdrawals I read add up to $${money(parsed.withdrawals!)}, but the statement's total is $${money(withdrawals)}. Nothing was imported.`);
     }
     if (closing !== undefined && parsed.closing !== closing) problems.push(`Opening $${money(opening!)} + deposits − withdrawals is $${money(parsed.closing!)}, but the closing balance is $${money(closing)}.`);
-    if (!lines.length) problems.push("I found no transactions in this text.");
+    if (!lines.length) {
+      // A month with nothing in it is still a statement, kept for the month's close, when its totals say so too.
+      if (deposits === 0 && withdrawals === 0 && (closing === undefined || closing === opening)) notes.push("No activity in this period.");
+      else problems.push("I found no transactions in this text.");
+    }
   }
   return { format: "rbc_chequing", period, lines, stated, parsed, problems, notes };
 }
@@ -341,7 +364,7 @@ function rbc(text: string, period: { from: string; to: string }): Parsed {
  */
 export function vendorOf(description: string): string {
   let s = description.split(/\s{2,}/)[0]!;
-  s = s.split(/[*#]/)[0]!;
+  s = s.split(/[*#/]/)[0]!;
   const words = s.split(/\s+/).filter((w) => w && !/\d/.test(w));
   while (words.length > 1 && /^[A-Z]{2,3}$/.test(words.at(-1)!) && /^(ON|QC|BC|AB|MB|SK|NS|NB|NL|PE|YT|NT|NU|CA|US|USA|GB|IE|NL)$/.test(words.at(-1)!)) words.pop();
   return (words.join(" ") || description.trim()).toUpperCase();

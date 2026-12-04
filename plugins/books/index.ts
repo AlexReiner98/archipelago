@@ -324,7 +324,8 @@ const books: Plugin = {
         for (const s of await every(graph, T.statement)) {
           if (s.fields.status !== "current") continue;
           if (s.fields.digest === digest) refuse("duplicate", `This statement is in already: “${s.fields.title}”.`, { statement: s.id });
-          const overlaps = s.fields.account === account && String(s.fields.period_from) <= p.period.to && p.period.from <= String(s.fields.period_to);
+          // A bank's statements share their boundary day (March 2 to April 2, then April 2 to May 1): only more than that is an overlap.
+          const overlaps = s.fields.account === account && String(s.fields.period_from) < p.period.to && p.period.from < String(s.fields.period_to);
           if (overlaps) refuse("overlap", `“${s.fields.title}” already covers ${s.fields.period_from} to ${s.fields.period_to} of ${account}; this one is ${p.period.from} to ${p.period.to}.`, { statement: s.id });
         }
         if (input.dry) return summary(p) as Json;

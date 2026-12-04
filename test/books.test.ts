@@ -79,7 +79,7 @@ test("parse: a CIBC Visa statement's charges, foreign amount, credit and payment
     ["2026-01-15", "charge", 1340],
   ]);
   // The vendor is read before the spaces are evened out, so the city doesn't stick to it.
-  assert.deepEqual(p.lines.map((l) => l.vendor), ["PAYMENT THANK YOU/PAIEMENT MERCI", "EXAMPLE SOFTWARE", "SAMPLE CLOUD HOSTING", "FICTIONAL GROCER", "EXAMPLE SOFTWARE", "DEMO DOMAINS INC"]);
+  assert.deepEqual(p.lines.map((l) => l.vendor), ["PAYMENT THANK YOU", "EXAMPLE SOFTWARE", "SAMPLE CLOUD HOSTING", "FICTIONAL GROCER", "EXAMPLE SOFTWARE", "DEMO DOMAINS INC"]);
   const cloud = p.lines[2]!;
   assert.deepEqual(cloud.foreign, { amount: 565, currency: "USD", rate: 1.412389 });
   assert.equal(cloud.category, "Foreign Currency Transactions");
@@ -94,7 +94,7 @@ test("parse: a CIBC statement whose charges don't add up to Purchases is refused
   assert.match(p.problems[0]!, /add up to \$55\.98, but the statement's Purchases are \$163\.98: \$108\.00 short/);
   // A charge line with no amount after it is a problem too, never skipped quietly.
   const cut = parseStatement(CIBC.replace("Retail and Grocery 120.00\n", ""));
-  assert.ok(cut.problems.some((x) => /has no amount after it/.test(x)), cut.problems.join(" | "));
+  assert.ok(cut.problems.some((x) => /a charge with no amount after it/.test(x)), cut.problems.join(" | "));
   // No Purchases figure: nothing to check against, so refused.
   assert.match(parseStatement(CIBC.replace("Purchases $163.98\n", "")).problems.join(" "), /can't find the statement's “Purchases”/);
 });
@@ -114,6 +114,94 @@ test("parse: an RBC chequing statement's deposits and withdrawals, told apart by
   assert.match(off.problems.join(" "), /withdrawals I read add up to \$37\.50, but the statement's total is \$40\.00/);
   const bad = parseStatement(RBC.replace("12.50 1,237.50", "12.50 1,240.00"));
   assert.match(bad.problems.join(" "), /no mix of deposits and withdrawals gives the balance \$1,240\.00/);
+});
+
+// The layouts as the real statements give them (made-up vendors and amounts): a CIBC card's text from pypdf, and an RBC business account's from `pdftotext -table`.
+const CIBC_PYPDF = `Your account at a glance
+Previous balance $50.00
+Payments $50.00
+Other credits 0.00
+Total credits - $50.00
+Purchases 56.55
+Total balance = $56.55
+PAT EXAMPLE
+January statement period
+December 7 to January 6, 2026
+CIBC Dividend
+Visa
+Page 2 of 3
+Transactions from December 7 to January 6, 2026
+Your payments
+Trans
+date
+Post
+date Description Amount($)
+Dec 16 Dec 17 SAMPLE BANK OF EXAMPLE     EXAMPLETOWN 50.00
+Total payments $50.00
+Your new charges and credits
+Trans
+date
+Post
+date Description Spend Categories Amount($)
+Card number 4500 XXXX XXXX 0000
+Dec 30 Dec 31 Ý EXAMPLE GROCER #12        TORONTO      ON
+ Retail and Grocery 9.40
+Jan 02 Jan 05 SAMPLE AI LABS             SAMPLEAI.COM CA
+8.00  USD @ 1.3875**
+Foreign Currency Transactions 11.10
+Jan 04 Jan 05 Ý DEMO TRANSIT/Q7XYZ00      TORONTO      ON
+ Transportation 36.05
+If you find an error in this statement you must tell us within 30 days.`;
+
+const RBC_TABLE = `RBC Royal Bank
+Business Account Statement
+March 2, 2026 to April 2, 2026
+Account Summary for this Period
+Opening balance on March 2, 2026                               $0.00
+Total deposits & credits (1)                                   + 250.00
+Total cheques & debits (3)                                     - 15.25
+Closing balance on April 2, 2026                               = $234.75
+Account Activity Details
+Date    Description                                            Cheques & Debits ($)  Deposits & Credits ($)         Balance ($)
+        Opening balance                                                                                             0.00
+02 Mar  Monthly fee                                                       7.00                                      -7.00
+31 Mar  e-Transfer - Request Money      PAT     X1Y2Z3                                   250.00                         243.00
+01 Apr  e-Transfer - Request Money fee                                    1.25                                      241.75
+        Monthly fee                                                       7.00                                      234.75
+        Closing balance                                                                                             234.75
+        Account Fees: $12.00
+                                                                                                      1 of 1`;
+
+test("parse: a CIBC statement as pypdf reads it: a period with one year, a mark before the name, the other currency before the category", () => {
+  const p = parseStatement(CIBC_PYPDF);
+  assert.deepEqual(p.problems, []);
+  assert.deepEqual(p.period, { from: "2025-12-07", to: "2026-01-06" });
+  assert.deepEqual(p.lines.map((l) => [l.on, l.kind, l.amount, l.vendor, l.category ?? null]), [
+    ["2025-12-16", "payment", -5000, "SAMPLE BANK OF EXAMPLE", null],
+    ["2025-12-30", "charge", 940, "EXAMPLE GROCER", "Retail and Grocery"],
+    ["2026-01-02", "charge", 1110, "SAMPLE AI LABS", "Foreign Currency Transactions"],
+    ["2026-01-04", "charge", 3605, "DEMO TRANSIT", "Transportation"],
+  ]);
+  assert.deepEqual(p.lines[2]!.foreign, { amount: 800, currency: "USD", rate: 1.3875 });
+  assert.deepEqual([p.stated.purchases, p.parsed.purchases], [5655, 5655]);
+});
+
+test("parse: an RBC business statement as pdftotext -table reads it, and a month with no activity", () => {
+  const p = parseStatement(RBC_TABLE);
+  assert.deepEqual(p.problems, []);
+  assert.deepEqual(p.lines.map((l) => [l.on, l.kind, l.amount]), [
+    ["2026-03-02", "withdrawal", 700],
+    ["2026-03-31", "deposit", -25000],
+    ["2026-04-01", "withdrawal", 125],
+    ["2026-04-01", "withdrawal", 700],
+  ]);
+  assert.deepEqual([p.stated.deposits, p.stated.withdrawals, p.parsed.closing], [25000, 1525, 23475]);
+  const quiet = RBC_TABLE.replace(/Total deposits & credits \(1\)\s+\+ 250\.00/, "Total deposits & credits (0)   + 0.00")
+    .replace(/Total cheques & debits \(3\)\s+- 15\.25/, "Total cheques & debits (0)   - 0.00")
+    .replace("= $234.75", "= $0.00")
+    .replace(/02 Mar[\s\S]*?234\.75\n(\s+Closing)/, "        No activity for this statement period.\n$1");
+  const q = parseStatement(quiet);
+  assert.deepEqual([q.problems, q.lines.length, q.notes], [[], 0, ["No activity in this period."]]);
 });
 
 test("parse: amounts, periods and vendors", () => {
@@ -280,6 +368,9 @@ test("books: a company account's charges are confirmed with no loan entry; rules
     ["withdrawal", "new", "company"],
     ["withdrawal", "new", "company"],
   ].sort());
+  // The next statement starts on the day this one ends, as a bank's do: not an overlap.
+  const after = RBC.replace("From January 1, 2026 to January 31, 2026", "From January 31, 2026 to February 28, 2026").replace(/(\d\d) Jan/g, "$1 Feb");
+  await m.ok("books.import", { text: after, source: "records/bank/2026-02.pdf", dry: true });
   const fee = cs.find((c) => c.fields.description === "Monthly fee")!;
   await m.ok("books.answer", { charges: [fee.id], business: "yes", what_for: "Bank fee", hst_pct: 0 });
   assert.deepEqual((await m.ok("books.confirm", { charges: [fee.id] })).output, { confirmed: 1, entries: 0, total: 0, hst: 0 });

@@ -31,6 +31,12 @@ HST that can be claimed back split out.
    python -c "import pypdf,sys; print('\n'.join(p.extract_text() for p in pypdf.PdfReader(sys.argv[1]).pages))" statement.pdf > statement.txt
    ```
 
+   A bank statement PDF that is encrypted (RBC's are, with AES, which
+   pypdf reads only with the `cryptography` package) can be read with
+   xpdf's `pdftotext -table statement.pdf statement.txt` (Git for Windows
+   ships it). Keep `-table`: it keeps each row's amount and balance on the
+   row's own line.
+
    Pick the `.txt` (or paste it), say where the PDF is kept (a path in your
    records), and press **Check**. Its lines are added up and compared with
    the statement's own totals; only when they match to the cent can you
@@ -50,8 +56,8 @@ folder) and their own records, never in this repository.
 
 | Layout | Lines | Checked against |
 |---|---|---|
-| `cibc_visa` | `Jan 05 Jan 07 MERCHANT  CITY  ON`, then `Category 25.42`, then for another currency `5.65 USD @ 1.42`. A payment has its amount on its own line. | "Purchases" (the charges), and "Credits" when stated |
-| `rbc_chequing` | `05 Jan Description` … each transaction ends in its amount, the last of a day in the balance after it too. | total deposits, total withdrawals, and opening + deposits − withdrawals = closing |
+| `cibc_visa` | `Jan 05 Jan 07 MERCHANT  CITY  ON`, then `Category 25.42`; for another currency, `5.65 USD @ 1.42**` just before that line (or after it). A payment has its amount on its own line. A mark before the name (cash back's `Ý`) is dropped. The period may give one year: `December 7 to January 6, 2026`. | "Purchases" (the charges), and "Other credits" |
+| `rbc_chequing` | `05 Jan Description` … each transaction ends in its amount, the last of a day (or, as `pdftotext -table` gives it, every one) in the balance after it too. The table ends at "Closing balance". A period with "No activity" and zero totals is imported with no lines. | total deposits (`Total deposits & credits (n)`), total withdrawals (`Total cheques & debits (n)`), and opening + deposits − withdrawals = closing |
 
 Which layout is told from the bank's name, or chosen. A card's charges are
 paid by the owner (`paid_by: owner`, the shareholder loan); a bank
@@ -63,9 +69,11 @@ day that still can't be settled is refused, never guessed.
 When the lines don't add up, the import is refused and says by how much
 ("$0.01 too much", "$108.00 short"), and nothing is written. The same text
 twice, or a period of the same account that overlaps one already in, is
-refused too. The layouts were written from the statements' described shape
-and tested on made-up text; a real statement that reads differently is
-refused, not mis-read, and the parser is the place to fix it.
+refused too (two statements that share only their boundary day, as a
+bank's do, don't overlap). The layouts are fitted to real statements read
+these ways, and tested on made-up text in the same shape; a statement that
+reads differently is refused, not mis-read, and the parser is the place to
+fix it.
 
 ## What it adds
 
