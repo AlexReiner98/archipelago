@@ -60,14 +60,14 @@ async function map(home: string, name: string) {
   const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)] }) });
   await loader.apply([
     { id: "vault", plugin: "vault.ts", config: { data, keys, root } },
-    { id: "graph", plugin: "graph.ts", config: { db: join(data, "graph.sqlite") } },
+    { id: "graph", plugin: "graph.ts", config: { store: { dir: join(data, "postgres") } } },
     { id: "types", plugin: "types.ts" },
     { id: "work", plugin: "work.ts" },
     { id: "action", plugin: "action.ts" },
     { id: "history", plugin: "history.ts", config: { db: join(data, "history.sqlite") } },
-    { id: "schema", plugin: "schema.ts", config: { db: join(data, "schema.sqlite") } },
+    { id: "schema", plugin: "schema.ts", config: { store: { dir: join(data, "postgres") } } },
     { id: "interchange", plugin: "interchange.ts" },
-    { id: "sync", plugin: "sync.ts", config: { name, db: join(data, "sync.sqlite") } },
+    { id: "sync", plugin: "sync.ts", config: { name, store: { dir: join(data, "postgres") } } },
     { id: "probe", plugin: "probe.ts" },
   ]);
   await rt.settle();

@@ -343,13 +343,13 @@ one ([serving](../serving/README.md)).
 ## Running it
 
 ```
-node plugins/claude-code/host.ts [--port 5281] [--demo] [--journal file]
+node plugins/claude-code/host.ts [--port 5281] [--demo] [--data dir]
 ```
 
 starts exchange, agent and this plugin in one hot-reloaded process, with a
 live tail of the exchange on the console. `--demo` adds a few nodes
-([dev/demo.ts](dev/demo.ts)) so there is something to say. The journal
-defaults to `plugins/claude-code/.data/exchange.jsonl`.
+([dev/demo.ts](dev/demo.ts)) so there is something to say. The map's database (graph and
+exchange) is in `<data>/postgres`, by default `plugins/claude-code/.data/postgres`.
 
 Point Claude Code at it with [settings.json](settings.json) (the hooks) and
 [mcp.json](mcp.json) (the MCP server). Both name 5281, the dev port, so
