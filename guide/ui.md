@@ -58,7 +58,7 @@ Use these before writing your own. If one doesn't fit, change it in
 | Part | For |
 |---|---|
 | `Tabs` | The sections of a view (arrow keys move between them) |
-| `Filter` | Which items of a list to show, with counts |
+| `Filter` | Which items of a list to show, with counts; a choice that scopes no list (a range of months) leaves its count out |
 | `Status` | Where an item stands, a drawn mark and words: `todo`, `check`, `done`, `bad`, `off` |
 | `Row` | One item of a list, which opens; `flash` marks the one just changed; `wide` when no item has an answer |
 | `Field`, `Choice` | A labelled question (its control gets the label's id), and a few answers all in view |
