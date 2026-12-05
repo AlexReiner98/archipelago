@@ -18,6 +18,9 @@ import types from "../plugins/types/index.ts";
 import work from "../plugins/work/index.ts";
 import links from "../plugins/links/index.ts";
 import items from "../plugins/items/index.ts";
+import { map } from "../runtime/store.ts";
+import { ClaimStore } from "../plugins/claim/store.ts";
+import type { RunInfo } from "../spec/agent.ts";
 import claim, { absOf, covers, norm, planWords, rounds, type ClaimRead, type Hold, type IntentView } from "../plugins/claim/index.ts";
 
 const probe: Plugin = { id: "probe", inject: ["agent.run", "action.invoke"], apply() {} };
@@ -137,7 +140,7 @@ test("with the claim plugin, the second write is refused and the agent hears who
   // B's read of the held file is told, not refused; its prompt after hears the plan.
   assert.ok(b.heard.some((t) => t.startsWith("Rename greet holds src/app.ts")));
   assert.ok(b.heard.some((t) => t.includes("- Rename greet: src/greet.ts, src/app.ts")));
-  const plan = env.plan();
+  const plan = await env.plan();
   assert.equal(plan.prevented, 1);
   assert.equal(plan.turned[0]!.holder, "run-a");
   assert.equal(plan.turned[0]!.file, "src/app.ts");
@@ -164,7 +167,7 @@ test("a claim taken first keeps the other agent out before it writes anything, a
   await a.drop(["src/"]);
   assert.equal(await b.tool("Edit", "src/app.ts"), true);
   assert.ok((await b.take(["src/app.ts"], "add farewell")).ok);
-  const plan = env.plan();
+  const plan = await env.plan();
   assert.deepEqual(plan.holds.map((h) => [h.run, h.file, h.how]).sort(), [["run-a", "README.md", "claimed"], ["run-b", "docs/notes.md", "on_write"], ["run-b", "src/app.ts", "claimed"]]);
   assert.deepEqual(env.errors, []);
   await env.loader.apply([]);
@@ -177,10 +180,10 @@ test("after a restart, a run the map has not heard from can still drop its own c
   assert.ok((await a.take(["src/greet.ts"], "rename greet")).ok);
   await env.restart();
   // The intent is still open on the map, from a run this server has not heard.
-  assert.deepEqual(env.plan().holds.map((h) => [h.run, h.file, h.unheard]), [["run-a", "src/greet.ts", true]]);
+  assert.deepEqual((await env.plan()).holds.map((h) => [h.run, h.file, h.unheard]), [["run-a", "src/greet.ts", true]]);
   const dropped = await a.drop();
   assert.ok(dropped.ok, JSON.stringify(dropped));
-  assert.deepEqual(env.plan().holds, []);
+  assert.deepEqual((await env.plan()).holds, []);
   assert.deepEqual(env.errors, []);
   await env.loader.apply([]);
 });
@@ -206,7 +209,7 @@ test("after a restart, holds of a run the map does not hear again end on their o
   await new Promise((ok) => setTimeout(ok, 300));
   env.plan(); // a read lets unheard holds go
   await new Promise((ok) => setTimeout(ok, 20));
-  assert.deepEqual(env.plan().holds.map((h) => [h.run, h.file]), [["run-c", "README.md"]]);
+  assert.deepEqual((await env.plan()).holds.map((h) => [h.run, h.file]), [["run-c", "README.md"]]);
   assert.ok((await b.take(["src/greet.ts"], "add farewell")).ok);
   const intents = await env.graph().of("intent", { limit: 10 });
   assert.deepEqual(intents.items.map((i) => [i.fields.run, i.fields.status]).sort(), [["run-a", "done"], ["run-b", "doing"], ["run-c", "doing"]]);
@@ -230,7 +233,7 @@ test("any run can end the claims of a run that is not live, never of a live one"
   // A is not heard since the restart: B may end its claim.
   const ended = await release();
   assert.ok(ended.ok, JSON.stringify(ended));
-  assert.deepEqual(env.plan().holds, []);
+  assert.deepEqual((await env.plan()).holds, []);
   assert.deepEqual(env.errors, []);
   await env.loader.apply([]);
 });
@@ -267,8 +270,8 @@ test("a replayed run is not an agent working now: it neither holds nor is turned
   await run.begin({ run: "replay-1", agent: { id: "e_replay", kind: "agent" }, harness: "scripted", reaches: [], title: "Replay of Rename", cwd: CWD, facts: { replay_of: "run-b" } });
   const answer = await run.reach({ run: "replay-1", places: ["tool:Edit", "file:src/app.ts"], time: "2026-11-27T09:00:00.000Z", input: { file_path: `${CWD}/src/app.ts` } });
   assert.equal(answer.refused, undefined);
-  assert.equal(env.plan().prevented, 0);
-  assert.deepEqual(env.plan().holds.map((h) => h.run), ["run-a"]);
+  assert.equal((await env.plan()).prevented, 0);
+  assert.deepEqual((await env.plan()).holds.map((h) => h.run), ["run-a"]);
   assert.deepEqual(env.errors, []);
   await env.loader.apply([]);
 });
@@ -308,8 +311,8 @@ test("two worktrees of one repository share the plan, and the one that waited is
     // Another folder, the same repository: the hold reaches it, naming the branch.
     assert.equal(await b.tool("Edit", "src/greet.ts"), false);
     assert.match(b.refusals[0]!, /on branch rename: .*git merge rename/);
-    assert.equal(env.plan().holds[0]!.scope, "repo:" + remote);
-    assert.equal(env.plan().holds[0]!.branch, "rename");
+    assert.equal((await env.plan()).holds[0]!.scope, "repo:" + remote);
+    assert.equal((await env.plan()).holds[0]!.branch, "rename");
 
     // B waits; A ends; B gets the file and is told to merge A's branch first.
     const waited = b.invoke.invoke({ action: "claim.take", input: { files: ["src/greet.ts"], intent: "add farewell", wait_s: 20 }, authority: { of: "agent", basis: "test" }, reason: "test" });
@@ -361,14 +364,14 @@ test("the plan is on the map: a plan per repository, an intent per claim, done w
   const part = await env.graph().links(intent!.id, { type: "part_of", dir: "out" });
   assert.deepEqual(part.items.map((l) => l.to), [plan!.id]);
   // The page's plan: one plan, its intent.
-  assert.deepEqual(env.plan().plans.map((p) => [p.title, p.intents.map((i) => [i.title, i.status])]), [["Shared plan: shop", [["rename greet to hello", "doing"]]]]);
+  assert.deepEqual((await env.plan()).plans.map((p) => [p.title, p.intents.map((i) => [i.title, i.status])]), [["Shared plan: shop", [["rename greet to hello", "doing"]]]]);
 
   await a.end();
   await settle();
   const [after] = await env.graph().get([intent!.id]);
   assert.equal(after!.fields.status, "done");
   assert.ok(typeof after!.fields.ended === "string");
-  assert.deepEqual(env.plan().holds, []);
+  assert.deepEqual((await env.plan()).holds, []);
   await b.end();
   assert.deepEqual(env.errors, []);
   await env.loader.apply([]);
@@ -462,7 +465,7 @@ test("a hold lasts a turn: when the holder's reply ends, the one waiting gets th
   await settle();
   const [done] = await env.graph().get([took.output.intent]);
   assert.equal(done!.fields.status, "done");
-  assert.deepEqual(env.plan().holds.map((h) => [h.run, h.file]).sort(), [["run-b", "src/app.ts"], ["run-b", "src/greet.ts"]]);
+  assert.deepEqual((await env.plan()).holds.map((h) => [h.run, h.file]).sort(), [["run-b", "src/app.ts"], ["run-b", "src/greet.ts"]]);
   // A, in its next turn, finds them held by B.
   await a.prompt("Now tidy greet");
   assert.equal(await a.tool("Edit", "src/greet.ts"), false);
@@ -481,11 +484,11 @@ test("on a hosted map, the branch comes from the run's facts: the folders are on
   await a.begin();
   await b.begin();
   await a.take(["src/greet.ts"], "rename greet");
-  assert.equal(env.plan().holds[0]!.branch, "rename");
+  assert.equal((await env.plan()).holds[0]!.branch, "rename");
   assert.equal(await b.tool("Edit", "src/greet.ts"), false);
   assert.match(b.refusals[0]!, /on branch rename: .*git merge rename/);
   await settle();
-  assert.equal(env.plan().plans[0]!.intents[0]!.branch, "rename");
+  assert.equal((await env.plan()).plans[0]!.intents[0]!.branch, "rename");
   await a.end();
   await b.end();
   assert.deepEqual(env.errors, []);
@@ -533,4 +536,46 @@ test("keptWords: what a run holds, said at compact so the summary keeps it", asy
     keptWords([intent], loose),
     "Keep in the summary the files this run holds on the shared plan, and what for:\n- rename greet: src/greet.ts, src/ (claimed, i_mw0demo0item1)\n- written this turn: README.md",
   );
+});
+
+test("two servers on one map hold agents to one plan: a run heard on one is live on the other, and a file held on first write there is held here", async () => {
+  const at = map();
+  const one = await ClaimStore.open(await at("claim"));
+  const two = await ClaimStore.open(await at("claim"));
+  try {
+    const run = { run: "run-a", started: "2026-12-05T09:00:00Z", cwd: "/home/me/shop", task: "i_task" } as RunInfo;
+    assert.equal(await one.seen(run), false);
+    assert.equal(await two.seen(run), true);
+    assert.deepEqual((await two.live(0)).map((r) => r.info.run), ["run-a"]);
+    await one.hold({ scope: "/home/me/shop", file: "src/greet.ts", run: "run-a", title: "A", intent: "", how: "on_write", since: "2026-12-05T09:01:00Z" });
+    assert.deepEqual((await two.loose()).map((h) => h.file), ["src/greet.ts"]);
+    // Told once, by whichever server tells it first.
+    assert.equal(await one.tell("run-a"), true);
+    assert.equal(await two.tell("run-a"), false);
+    // Rows carry the run's task, for row-level security.
+    assert.deepEqual((await one.sql.query<{ item: string }>(`SELECT item FROM ${one.sql.t("loose")}`)).map((r) => r.item), ["i_task"]);
+    // A quiet run goes once, to whichever server expires it first.
+    assert.deepEqual(await one.quiet(Date.now() + 1), ["run-a"]);
+    assert.deepEqual(await two.quiet(Date.now() + 1), []);
+    assert.equal(await two.letGo("run-a"), 1);
+    assert.deepEqual(await one.loose(), []);
+  } finally {
+    await one.close();
+    await two.close();
+  }
+});
+
+test("writes turned away and runs waiting are kept in the map's database, counted and ended there", async () => {
+  const s = await ClaimStore.open();
+  try {
+    await s.turn({ scope: "x", file: "a", run: "r", title: "R", holder: "h", holder_title: "H", intent: "", tool: "Edit", time: "2026-12-05T09:00:00Z" });
+    assert.equal(await s.prevented(), 1);
+    assert.equal((await s.turned()).length, 1);
+    const n = await s.wait({ scope: "x", run: "r", title: "R", files: ["a"], intent: "i", since: "2026-12-05T09:00:00Z" }, Date.now() + 60_000);
+    assert.equal((await s.waits()).length, 1);
+    await s.waited(n);
+    assert.deepEqual(await s.waits(), []);
+  } finally {
+    await s.close();
+  }
 });

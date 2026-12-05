@@ -16,14 +16,14 @@ import type { TypesAcyclic, TypesRead } from "../../spec/types.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { after, check, type Fields } from "./check.ts";
 import { cycles, type Edge } from "./cycle.ts";
-import { keyOf } from "../vault/at-rest.ts";
+import type { Where } from "../../runtime/store.ts";
 import { Quarantine, type State } from "./quarantine.ts";
 
 export { check } from "./check.ts";
 
 export interface SchemaConfig {
-  /** The SQLite database quarantined sets are kept in. None: in memory. */
-  db?: string;
+  /** Where the map's database is (runtime/store.ts): `{ dir }` or `{ url }`. None: in memory. Quarantined sets are kept in its schema `schema`. */
+  store?: Where;
   /** Refuse items of a type nobody defines. Default false: they pass unchecked. */
   strict?: boolean;
 }
@@ -51,10 +51,11 @@ const schema: Plugin<SchemaConfig> = {
   category: "data",
   inject: ["graph.stage", "graph.read", "types.read", "types.acyclic", "action.register"],
   async apply(ctx: Context, config: SchemaConfig = {}) {
-    if (config.db) {
+    // A SQLite file must fail, not run on an empty quarantine in memory.
+    if ("db" in config) throw new Error("schema: config.db was the SQLite file; the map's database is config.store now ({ dir } or { url }). Move a map with npm run vault -- migrate.");
+    if (config.store?.dir) {
       const { mkdir } = await import("node:fs/promises");
-      const { dirname } = await import("node:path");
-      await mkdir(dirname(config.db), { recursive: true });
+      await mkdir(config.store.dir, { recursive: true });
     }
     const graph = ctx.get<GraphRead>("graph.read");
     const types = ctx.get<TypesRead>("types.read");
@@ -70,22 +71,25 @@ const schema: Plugin<SchemaConfig> = {
       } while (after);
       return edges;
     };
-    const quarantine = new Quarantine(config.db, (await keyOf(ctx, "schema.sqlite", config.db))?.key);
-    ctx.effect(() => () => quarantine.close());
+    const quarantine = await Quarantine.open(config.store ?? {});
+    let closed = false;
     // Every type defined, by whom, kept after it goes: what is left on the graph can then say whose it was.
+    // Kept in turn: each write waits for the one before, so the newest definition is the one that stays.
+    let remembering: Promise<void> = Promise.resolve();
     const remember = () => {
       const all = types.all();
-      try {
-        quarantine.knew(
-          [...all.types.map((t) => ({ type: t.name, plugin: t.plugin, base: t.base })), ...all.links.map((l) => ({ type: l.name, plugin: l.plugin, base: "link" }))],
-          new Date().toISOString(),
-        );
-      } catch (err) {
-        ctx.runtime.report(ctx.fiber, err);
-      }
+      const knew = [...all.types.map((t) => ({ type: t.name, plugin: t.plugin, base: t.base })), ...all.links.map((l) => ({ type: l.name, plugin: l.plugin, base: "link" }))];
+      const at = new Date().toISOString();
+      remembering = remembering.then(() => (closed ? undefined : quarantine.knew(knew, at))).catch((err) => ctx.runtime.report(ctx.fiber, err));
+      return remembering;
     };
-    remember();
-    types.watch(remember);
+    await remember();
+    ctx.effect(() => types.watch(() => void remember()));
+    // Unloaded: what is being remembered is kept, then the store closes.
+    ctx.effect(() => () => {
+      closed = true;
+      void remembering.finally(() => quarantine.close());
+    });
     /** How many items of a type the graph holds, up to UNTYPED_COUNT; past it, `more`. */
     const count = async (type: string): Promise<{ items: number; more?: true }> => {
       let items = 0;
@@ -147,8 +151,8 @@ const schema: Plugin<SchemaConfig> = {
         if (releases) {
           throw new Refused({ code: "schema.misfit", message: `${releases} still doesn't fit, so it stays held: ${list}`, by, detail: problems as unknown as Json });
         }
-        const held = quarantine.hold(change, problems);
-        quarantine.missed(problems.map((p) => typeAfter(change.facts, now, p.id)).filter((t): t is string => !!t), held.at);
+        const held = await quarantine.hold(change, problems);
+        await quarantine.missed(problems.map((p) => typeAfter(change.facts, now, p.id)).filter((t): t is string => !!t), held.at);
         throw new Refused({
           code: "schema.quarantined",
           message: `This change doesn't fit the types defined now, so it is held as ${held.id}, not applied: ${list} Send a change that fits, or schema.release ${held.id} once its types allow it.`,
@@ -157,11 +161,11 @@ const schema: Plugin<SchemaConfig> = {
         });
       }
       const committed = await next(change);
-      if (releases) quarantine.released(releases, committed.id);
+      if (releases) await quarantine.released(releases, committed.id);
       // What each type is made of: an item new to the graph, or given a new type.
       const made = change.facts.filter(([op, id, field, value]) => op === "+" && field === "type" && now.get(id)?.type !== value).map((f) => String(f[3]));
       try {
-        quarantine.made(made, committed.committed);
+        await quarantine.made(made, committed.committed);
       } catch (err) {
         ctx.runtime.report(ctx.fiber, err);
       }
@@ -183,7 +187,7 @@ const schema: Plugin<SchemaConfig> = {
         },
       },
       async run(input: { state?: State; limit?: number; after?: string }) {
-        return quarantine.list(input.state, { limit: input.limit, after: input.after }) as unknown as Json;
+        return (await quarantine.list(input.state, { limit: input.limit, after: input.after })) as unknown as Json;
       },
     });
 
@@ -193,7 +197,7 @@ const schema: Plugin<SchemaConfig> = {
       doc: "Writes the held set's facts again, as a change by whoever releases it. Applied if it fits now (its types defined since, say), and marked released; refused with schema.misfit if not, and it stays held.",
       input: { type: "object", properties: { quarantine: { type: "string", description: "q<n>" } }, required: ["quarantine"] },
       async run(input: { quarantine: string }, call: ActionContext) {
-        const held = quarantine.get(input.quarantine);
+        const held = await quarantine.get(input.quarantine);
         if (!held) throw new Refused({ code: "schema.unknown", message: `Nothing is held as ${input.quarantine}.`, by });
         if (held.state !== "held") throw new Refused({ code: "schema.not_held", message: `${input.quarantine} is ${held.state}, not held.`, by });
         const key = JSON.stringify(held.change.facts);
@@ -210,10 +214,11 @@ const schema: Plugin<SchemaConfig> = {
       doc: "Marks a held set dropped, with why. It is never applied; the record stays.",
       input: { type: "object", properties: { quarantine: { type: "string" } }, required: ["quarantine"] },
       async run(input: { quarantine: string }, call: ActionContext) {
-        const held = quarantine.get(input.quarantine);
+        const held = await quarantine.get(input.quarantine);
         if (!held) throw new Refused({ code: "schema.unknown", message: `Nothing is held as ${input.quarantine}.`, by });
         if (held.state !== "held") throw new Refused({ code: "schema.not_held", message: `${input.quarantine} is ${held.state}, not held.`, by });
-        quarantine.dropped(held.id, call.reason, call.caller.actor?.id ?? `plugin:${call.caller.plugin}`);
+        if (!(await quarantine.dropped(held.id, call.reason, call.caller.actor?.id ?? `plugin:${call.caller.plugin}`)))
+          throw new Refused({ code: "schema.not_held", message: `${input.quarantine} was released or dropped just now, so it is not held.`, by });
         return { quarantine: held.id, state: "dropped" } as Json;
       },
     });
@@ -225,7 +230,7 @@ const schema: Plugin<SchemaConfig> = {
       input: { type: "object", properties: { type: { type: "string" } } },
       async run(input: { type?: string }) {
         const defined = types.all().types;
-        const rows = new Map(quarantine.record().map((r) => [r.type, r]));
+        const rows = new Map((await quarantine.record()).map((r) => [r.type, r]));
         for (const t of defined) if (!rows.has(t.name)) rows.set(t.name, { type: t.name, made: 0, misses: 0 });
         const out = [...rows.values()]
           .filter((r) => !input.type || r.type === input.type)
@@ -261,8 +266,8 @@ const schema: Plugin<SchemaConfig> = {
           } as unknown as Json;
         }
         // The names items may have: every type ever seen defined, and every one items were made of.
-        const known = new Map(quarantine.known().map((k) => [k.type, k]));
-        const names = new Set([...known.keys(), ...quarantine.record().map((r) => r.type)]);
+        const known = new Map((await quarantine.known()).map((k) => [k.type, k]));
+        const names = new Set([...known.keys(), ...(await quarantine.record()).map((r) => r.type)]);
         const gone = [...names].filter((n) => !types.get(n)).slice(0, LIMIT_MAX);
         const out: Untyped[] = [];
         for (const type of gone) {

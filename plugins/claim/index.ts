@@ -14,6 +14,10 @@
  * history; the holds follow the map (graph.watch). A hold on first write is
  * not a claim: it stays off the map, and goes with the turn too.
  *
+ * What is not on the map (runs heard, holds on first write, writes turned
+ * away, waits) is in the map's database (store.ts), so two servers serving
+ * one map hold agents to one plan.
+ *
  * Injects agent.node, action.register, action.invoke, exchange.watch,
  * graph.read, graph.watch and types.define; provides its own `claim.read`
  * (the plan, and a watch on it) for the page.
@@ -29,6 +33,8 @@ import type { GraphRead, GraphWatch, Item } from "../../spec/graph.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
 import type { FlavourDef, TypesDefine } from "../../spec/types.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
+import type { Where } from "../../runtime/store.ts";
+import { ClaimStore } from "./store.ts";
 import {
   covers,
   absOf,
@@ -40,13 +46,11 @@ import {
   planWords,
   REPO,
   scopeTitle,
-  TURNED_KEEP,
   WRITES,
   type Hold,
   type IntentView,
   type PlanState,
   type PlanView,
-  type Turned,
   type Wait,
 } from "./plan.ts";
 
@@ -57,7 +61,7 @@ export const QUIET_MIN = 15;
 
 /** The longest one claim.take waits for a held file, in seconds: under a harness's tool call timeout, so the agent sees the answer and can call again. */
 export const WAIT_MAX = 25;
-/** Seconds a run this server has not heard from keeps its holds (a hold left on the map by a server that restarted): counted from the later of its claim and the server's start. A live run is heard again at its next step. */
+/** Seconds a run the map has not heard from keeps its holds (a hold left on the map by a server that restarted): counted from the later of its claim and the server's start. A live run is heard again at its next step. */
 export const UNHEARD_S = 120;
 const WAKE_MS = 5_000;
 
@@ -111,16 +115,18 @@ export const INTENT_DEF: FlavourDef = {
 
 /** `claim.read`: the plan now, and each change to it. */
 export interface ClaimRead {
-  plan(): PlanState;
+  plan(): Promise<PlanState>;
   watch(on: (plan: PlanState) => void): Dispose;
 }
 
 export interface ClaimConfig {
   /** What two runs share when they share a file: their repository (the `remote` fact; the default, when a run has one), so two worktrees or clones of one repository are held apart too; or only their folder. */
   by?: "folder" | "repo";
+  /** Where the map's database is (runtime/store.ts): `{ dir }` or `{ url }`. What is not on the map (runs heard, holds on first write, writes turned away) is kept in its schema `claim`, so two servers hold agents to one plan. None: in memory. */
+  store?: Where;
   /** Minutes quiet before a run's holds go. */
   quiet_min?: number;
-  /** Seconds a run this server has not heard from keeps its holds. */
+  /** Seconds a run the map has not heard from keeps its holds. */
   unheard_s?: number;
 }
 
@@ -144,34 +150,31 @@ const claim: Plugin<ClaimConfig> = {
 
     const quietMs = (config.quiet_min ?? QUIET_MIN) * 60_000;
     const unheardMs = (config.unheard_s ?? UNHEARD_S) * 1000;
-    // A server that restarts knows no run: the open intents on the map are from runs it has yet to hear.
+    if (config.store?.dir) {
+      const { mkdir } = await import("node:fs/promises");
+      await mkdir(config.store.dir, { recursive: true });
+    }
+    // Runs heard, holds on first write, writes turned away and waits: in the map's database, not this process.
+    const store = await ClaimStore.open(config.store ?? {});
+    // The open intents on the map of runs no server has heard (from before a restart that lost them, or quiet) go after unheardMs from this start.
     const started = Date.now();
-    const runs = new Map<string, { info: RunInfo; last: number }>();
     /** Plans by scope, and the intents to show: the map's, as last read or written. */
     const plans = new Map<string, { id: Id; title: string }>();
     const intents = new Map<Id, IntentView>();
-    /** Holds on first write: no claim, so not on the map. */
-    let loose: Hold[] = [];
-    let turned: Turned[] = [];
-    let prevented = 0;
-    let waits: Wait[] = [];
-    /** The files each run wrote: a claim let go after writing is done, not dropped. */
-    const wrote = new Map<string, Set<string>>();
-    /** Runs told how to claim, since another agent works beside them. */
-    const told = new Set<string>();
     const watchers = new Set<(p: PlanState) => void>();
     // Runs waiting in claim.take for a file to come free: woken at each change.
     const waiting = new Set<() => void>();
 
     /** Every hold now: each file of each intent held, then the holds on first write. */
-    const holdsNow = (): Hold[] => {
+    const holdsNow = async (): Promise<Hold[]> => {
       const out: Hold[] = [];
-      for (const i of intents.values()) {
-        if (i.status !== "doing") continue;
-        const unheard = !runs.has(i.run);
+      const open = [...intents.values()].filter((i) => i.status === "doing");
+      const known = await store.known([...new Set(open.map((i) => i.run))]);
+      for (const i of open) {
+        const unheard = !known.has(i.run);
         for (const file of i.files) out.push({ scope: i.scope, file, run: i.run, title: i.agent, intent: i.title, how: "claimed", since: i.since, ...(i.branch ? { branch: i.branch } : {}), ...(i.folder ? { where: i.folder } : {}), item: i.id, ...(unheard ? { unheard: true as const } : {}) });
       }
-      return [...out, ...loose];
+      return [...out, ...(await store.loose())];
     };
     const plansNow = (): PlanView[] => {
       const by = new Map<Id, PlanView>();
@@ -184,11 +187,16 @@ const claim: Plugin<ClaimConfig> = {
         .sort((a, b) => last(b).localeCompare(last(a)))
         .slice(0, SHOW_PLANS);
     };
-    const state = (): PlanState => ({ plans: plansNow(), holds: holdsNow(), waits: [...waits], turned: [...turned], prevented });
+    const state = async (): Promise<PlanState> => ({ plans: plansNow(), holds: await holdsNow(), waits: await store.waits(), turned: await store.turned(), prevented: await store.prevented() });
     const changed = () => {
-      const s = state();
-      for (const w of watchers) w(s);
       for (const wake of [...waiting]) wake();
+      if (!watchers.size) return;
+      void state().then(
+        (s) => {
+          for (const w of watchers) w(s);
+        },
+        (err) => ctx.runtime.report(ctx.fiber, err),
+      );
     };
     /** Keeps the open intents and the latest closed ones of each plan. */
     const trim = () => {
@@ -226,25 +234,19 @@ const claim: Plugin<ClaimConfig> = {
     /** Words for a hold whose run this server has not heard from: it goes on its own, or anyone ends it now. */
     const unheardWords = (h: Hold) =>
       h.unheard ? ` The map has not heard from that run since it restarted: its holds go on their own within ${Math.round(unheardMs / 1000)} s, or end them now with act claim.release {"run": "${h.run}"}.` : "";
-    const seen = (r: RunInfo) => {
-      const had = runs.get(r.run);
-      runs.set(r.run, { info: r, last: Date.now() });
-      return had;
-    };
+    const seen = (r: RunInfo) => store.seen(r);
     /** A replay (plugins/replay) plays a past run again: it is not an agent working now, so it holds nothing and is turned away from nothing. */
     const replay = (r: RunInfo) => r.facts?.replay_of !== undefined;
     /** The other runs live on this run's repository or folder now. */
-    const peers = (r: RunInfo) => {
+    const peers = async (r: RunInfo) => {
       const scope = scopeOf(r);
-      const now = Date.now();
-      return [...runs.values()].filter((x) => x.info.run !== r.run && !replay(x.info) && now - x.last <= quietMs && scopeOf(x.info) === scope);
+      return (await store.live(Date.now() - quietMs)).filter((x) => x.info.run !== r.run && !replay(x.info) && scopeOf(x.info) === scope);
     };
 
     /** A run's turn is over: its intents are done (on the map), its holds on first write go. */
     const releasing = new Set<string>();
-    const release = (run: string) => {
-      const before = loose.length;
-      loose = loose.filter((h) => h.run !== run);
+    const release = async (run: string) => {
+      const gone = await store.letGo(run);
       const open = [...intents.values()].some((i) => i.run === run && i.status === "doing");
       if (open && !releasing.has(run)) {
         releasing.add(run);
@@ -253,23 +255,25 @@ const claim: Plugin<ClaimConfig> = {
           // Tried again at the next expiry when it failed: a hold the map could not close is not left for good.
           .catch(() => undefined)
           .finally(() => releasing.delete(run));
-      } else if (loose.length !== before) changed();
+      } else if (gone) changed();
     };
     // Runs that went quiet let go, each time the plan is read. So do the intents of runs this server has not heard from
     // (left open on the map by a server that restarted), once unheard that long after the claim and the server's start.
-    const expire = () => {
+    const expire = async () => {
       const now = Date.now();
-      for (const [run, r] of runs) if (now - r.last > quietMs) (runs.delete(run), told.delete(run), release(run));
-      for (const i of intents.values()) if (i.status === "doing" && !runs.has(i.run) && now - Math.max(Date.parse(i.since) || 0, started) > unheardMs) release(i.run);
+      for (const run of await store.quiet(now - quietMs)) await release(run);
+      const open = [...intents.values()].filter((i) => i.status === "doing");
+      const known = await store.known([...new Set(open.map((i) => i.run))]);
+      for (const i of open) if (!known.has(i.run) && now - Math.max(Date.parse(i.since) || 0, started) > unheardMs) await release(i.run);
     };
-    /** A run is live while this server hears it: seen, and not quiet. */
-    const live = (run: string) => {
-      const r = runs.get(run);
+    /** A run is live while the map hears it: seen, and not quiet. */
+    const live = async (run: string) => {
+      const r = await store.run(run);
       return !!r && Date.now() - r.last <= quietMs;
     };
     const holdLoose = (r: RunInfo, file: string) => {
       const branch = branchOf(r);
-      loose.push({ scope: scopeOf(r), file, run: r.run, title: runName(r), intent: "", how: "on_write", since: new Date().toISOString(), ...(branch ? { branch } : {}), ...(r.cwd ? { where: r.cwd } : {}) });
+      return store.hold({ scope: scopeOf(r), file, run: r.run, title: runName(r), intent: "", how: "on_write", since: new Date().toISOString(), ...(branch ? { branch } : {}), ...(r.cwd ? { where: r.cwd } : {}) });
     };
 
     // The map as it is: plans, then the open intents and the latest closed, with what each built on.
@@ -324,24 +328,27 @@ const claim: Plugin<ClaimConfig> = {
       }),
     );
 
+    // What the exchange says of runs, kept in the order it said it.
+    let heard: Promise<unknown> = Promise.resolve();
+    const inTurn = (fn: () => Promise<unknown>) => {
+      heard = heard.then(fn).catch((err) => ctx.runtime.report(ctx.fiber, err));
+    };
     ctx.effect(() =>
       ctx.get<ExchangeWatch>("exchange.watch").watch({}, (e) => {
-        if (e.kind === "end") (runs.delete(e.run), branches.delete(e.run), told.delete(e.run), wrote.delete(e.run), release(e.run));
-        else if (e.kind === "begin" && e.detail && typeof e.detail === "object") seen(e.detail as unknown as RunInfo);
-        else {
-          const r = runs.get(e.run);
-          if (r) r.last = Date.now();
-        }
+        if (e.kind === "end") {
+          branches.delete(e.run);
+          inTurn(async () => (await store.ended(e.run), await release(e.run)));
+        } else if (e.kind === "begin" && e.detail && typeof e.detail === "object") inTurn(() => seen(e.detail as unknown as RunInfo));
+        else inTurn(() => store.heard(e.run));
       }),
     );
 
     const HOW =
       'Another agent is working on this repository now. Agree the plan before you edit: claim the files you will write, with what you will do, act claim.take {"files": [...], "intent": "what you will do"} (a folder ends in /). The plan is kept on the map. A file you write is held for you on its first write anyway; a write to a file another agent holds is refused. When a file you need is held, wait for it with "wait_s" in claim.take rather than leaving your task half done.';
     /** How to claim, said once to a run, and only while another agent works beside it. */
-    const howFor = (run: RunInfo): string => {
-      if (told.has(run.run) || !peers(run).length) return "";
-      told.add(run.run);
-      return HOW;
+    const howFor = async (run: RunInfo): Promise<string> => {
+      if ((await store.told(run.run)) || !(await peers(run)).length) return "";
+      return (await store.tell(run.run)) ? HOW : "";
     };
 
     const node = ctx.get<AgentNode>("agent.node");
@@ -352,11 +359,11 @@ const claim: Plugin<ClaimConfig> = {
       kind: "instruction",
       title: "Shared plan: what other agents hold",
       at: ["session_start", "prompt"],
-      speak(_m, run) {
+      async speak(_m, run) {
         if (replay(run)) return null;
-        seen(run);
-        expire();
-        const words = [howFor(run), planWords(holdsNow(), scopeOf(run), run.run, run.cwd)].filter(Boolean).join("\n\n");
+        await seen(run);
+        await expire();
+        const words = [await howFor(run), planWords(await holdsNow(), scopeOf(run), run.run, run.cwd)].filter(Boolean).join("\n\n");
         return words ? { say: words } : null;
       },
     });
@@ -368,34 +375,33 @@ const claim: Plugin<ClaimConfig> = {
       title: "Refuses a write to a file another agent holds",
       at: ["file:**"],
       repeat: "every",
-      speak(m, run) {
+      async speak(m, run) {
         if (replay(run)) return null;
-        seen(run);
-        expire();
+        await seen(run);
+        await expire();
         const tool = m.places.find((p) => p.startsWith("tool:"))?.slice(5) ?? "";
         const scope = scopeOf(run);
         const files = m.places.filter((p) => p.startsWith("file:")).map((p) => norm(p.slice(5), run.cwd));
-        const holds = holdsNow();
+        const holds = await holdsNow();
         for (const file of files) {
           const other = heldByOther(holds, scope, file, run.run, absOf(file, run.cwd));
           if (!other) continue;
           if (!WRITES.has(tool)) return { say: `${other.title} holds ${file}${other.intent ? ` to ${other.intent}` : ""}: it may change under you.` };
-          prevented++;
-          told.add(run.run);
-          turned = [{ scope, file, run: run.run, title: runName(run), holder: other.run, holder_title: other.title, intent: other.intent, tool, time: m.time }, ...turned].slice(0, TURNED_KEEP);
+          await store.tell(run.run);
+          await store.turn({ scope, file, run: run.run, title: runName(run), holder: other.run, holder_title: other.title, intent: other.intent, tool, time: m.time });
           changed();
           return {
             refuse: `${other.title} holds ${file}${other.intent ? ` (${other.intent})` : ""}.${unheardWords(other)} The shared plan gives it to them while they work. To wait for it, act claim.take {"files": ["${file}", …every other file you will change], "intent": "…", "wait_s": ${WAIT_MAX}}: it answers once they let go (call it again while it says they still hold it), then re-read the file, since it changed.${mergeWords(run, other)} Or pick work that doesn't touch it.`,
             code: "claim.held",
           };
         }
-        const how = howFor(run);
+        const how = await howFor(run);
         if (WRITES.has(tool)) {
-          wrote.set(run.run, new Set([...(wrote.get(run.run) ?? []), ...files]));
+          await store.wrote(run.run, files);
           let added = false;
           for (const file of files) {
             if (holds.some((h) => h.run === run.run && h.scope === scope && covers(h.file, file))) continue;
-            holdLoose(run, file);
+            await holdLoose(run, file);
             added = true;
           }
           if (added) changed();
@@ -411,10 +417,10 @@ const claim: Plugin<ClaimConfig> = {
       title: "Lets go of a run's holds as its turn ends",
       at: ["reply_end"],
       repeat: "every",
-      speak(_m, run) {
+      async speak(_m, run) {
         if (replay(run)) return null;
-        seen(run);
-        release(run.run);
+        await seen(run);
+        await release(run.run);
         return null;
       },
     });
@@ -426,26 +432,26 @@ const claim: Plugin<ClaimConfig> = {
       title: "What this run holds",
       at: ["compact"],
       repeat: "every",
-      speak(_m, run) {
+      async speak(_m, run) {
         if (replay(run)) return null;
-        seen(run);
-        const words = keptWords(openOf(run.run), loose.filter((h) => h.run === run.run));
+        await seen(run);
+        const words = keptWords(openOf(run.run), (await store.loose()).filter((h) => h.run === run.run));
         return words ? { say: words } : null;
       },
     });
 
     const reg = ctx.get<ActionRegister>("action.register");
-    const runOf = (call: ActionContext): RunInfo => {
+    const runOf = async (call: ActionContext): Promise<RunInfo> => {
       const id = call.caller.run;
-      const r = id ? runs.get(id) : undefined;
+      const r = id ? await store.run(id) : undefined;
       if (!r) throw new Refused({ code: "claim.no_run", message: "Only an agent in a run can hold files: call this from a session the map knows.", by: { plugin: "claim" } });
-      r.last = Date.now();
+      await store.heard(r.info.run);
       return r.info;
     };
     /** The run that calls, to let go: one this server has not heard from yet (it restarted since the claim) still lets go of its own intents, by their folder. */
-    const ownerOf = (call: ActionContext): { run: string; cwd?: string } => {
+    const ownerOf = async (call: ActionContext): Promise<{ run: string; cwd?: string }> => {
       const id = call.caller.run;
-      const open = id && !runs.has(id) ? [...intents.values()].find((i) => i.run === id && i.status === "doing") : undefined;
+      const open = id && !(await store.run(id)) ? [...intents.values()].find((i) => i.run === id && i.status === "doing") : undefined;
       if (!id || !open) return runOf(call);
       return { run: id, ...(open.folder ? { cwd: open.folder } : {}) };
     };
@@ -470,14 +476,17 @@ const claim: Plugin<ClaimConfig> = {
         },
       },
       async run(input: { files: string[]; intent: string; wait_s?: number }, call) {
-        const r = runOf(call);
-        told.add(r.run);
-        expire();
+        const r = await runOf(call);
+        await store.tell(r.run);
+        await expire();
         const scope = scopeOf(r);
         const intent = input.intent.trim();
         const files = [...new Set(input.files.map((f) => norm(f, r.cwd)).filter(Boolean))];
-        const clashOf = () => files.map((f) => heldByOther(holdsNow(), scope, f, r.run, absOf(f, r.cwd))).find(Boolean);
-        let clash = clashOf();
+        const clashOf = async () => {
+          const holds = await holdsNow();
+          return files.map((f) => heldByOther(holds, scope, f, r.run, absOf(f, r.cwd))).find(Boolean);
+        };
+        let clash = await clashOf();
         // Holders this run waited for: it builds on their intents, and merges their branches when they are in another checkout.
         const merge = new Set<string>();
         const built = new Set<Id>();
@@ -491,7 +500,8 @@ const claim: Plugin<ClaimConfig> = {
         const waitBranch = branchOf(r);
         const queued: Wait = { scope, run: r.run, title: runName(r), files, intent, since: new Date().toISOString(), ...(waitBranch ? { branch: waitBranch } : {}) };
         const asked = clash ? queued.since : undefined;
-        if (clash && Date.now() < until) (waits = [...waits, queued], changed());
+        const wait = clash && Date.now() < until ? await store.wait(queued, until) : undefined;
+        if (wait !== undefined) changed();
         while (clash && Date.now() < until) {
           // Woken by any change to the plan, or each few seconds to let quiet holders' holds go.
           await new Promise<void>((ok) => {
@@ -499,14 +509,13 @@ const claim: Plugin<ClaimConfig> = {
             const t = setTimeout(wake, Math.min(WAKE_MS, Math.max(until - Date.now(), 0)));
             waiting.add(wake);
           });
-          expire();
-          const me = runs.get(r.run);
-          if (me) me.last = Date.now();
-          clash = clashOf();
+          await expire();
+          await store.heard(r.run);
+          clash = await clashOf();
           note();
         }
-        if (waits.includes(queued)) {
-          waits = waits.filter((w) => w !== queued);
+        if (wait !== undefined) {
+          await store.waited(wait);
           if (clash) changed();
         }
         if (clash) {
@@ -554,10 +563,10 @@ const claim: Plugin<ClaimConfig> = {
         call.write(facts);
         intents.set(view.id, view);
         // A claim takes over the run's holds on first write of those files.
-        loose = loose.filter((h) => !(h.run === r.run && files.some((f) => covers(f, h.file))));
+        await store.letGo(r.run, (file) => files.some((f) => covers(f, file)));
         changed();
 
-        const holding = holdsNow().filter((h) => h.run === r.run).map((h) => h.file);
+        const holding = (await holdsNow()).filter((h) => h.run === r.run).map((h) => h.file);
         if (!merge.size) return { intent: view.id, holding } as unknown as Json;
         const bs = [...merge];
         return { intent: view.id, holding, merge: bs, next: `They let go. Their work is on ${bs.join(", ")}: run ${bs.map((b) => `\`git merge ${b}\``).join(", then ")} now, before you edit, then re-read the files.` } as unknown as Json;
@@ -570,8 +579,9 @@ const claim: Plugin<ClaimConfig> = {
       doc: "Takes the files off the run's intents; an intent left with none is done when the run wrote any of them, else dropped.",
       input: { type: "object", properties: { files: { type: "array", items: { type: "string" }, maxItems: 50 } } },
       async run(input: { files?: string[] }, call) {
-        const r = ownerOf(call);
+        const r = await ownerOf(call);
         const files = input.files?.map((f) => norm(f, r.cwd));
+        const wrote = await store.written(r.run);
         const facts: Fact[] = [];
         const now = new Date().toISOString();
         let dropped = 0;
@@ -581,11 +591,9 @@ const claim: Plugin<ClaimConfig> = {
           dropped += i.files.length - left.length;
           if (left.length) (facts.push(...move(i.id, "files", i.files, left)), intents.set(i.id, { ...i, files: left }));
           // Let go after writing there: the work is done. Without a write: dropped.
-          else facts.push(...close(i, i.files.some((f) => [...(wrote.get(r.run) ?? [])].some((w) => covers(f, w))) ? "done" : "dropped", now));
+          else facts.push(...close(i, i.files.some((f) => wrote.some((w) => covers(f, w))) ? "done" : "dropped", now));
         }
-        const before = loose.length;
-        loose = loose.filter((h) => h.run !== r.run || (files && !files.includes(h.file)));
-        dropped += before - loose.length;
+        dropped += await store.letGo(r.run, files ? (file) => files.includes(file) : undefined);
         if (facts.length) call.write(facts);
         if (dropped) changed();
         return { dropped } as unknown as Json;
@@ -598,7 +606,7 @@ const claim: Plugin<ClaimConfig> = {
       doc: "The claim plugin calls it when a run's reply ends, or the run ends or goes quiet. A run may call it for itself, and for another only when that one is not live: unheard by this server (a hold left by a restart) or quiet.",
       input: { type: "object", required: ["run"], properties: { run: { type: "string" } } },
       async run(input: { run: string }, call) {
-        if (call.caller.run && call.caller.run !== input.run && live(input.run))
+        if (call.caller.run && call.caller.run !== input.run && (await live(input.run)))
           throw new Refused({ code: "claim.not_yours", message: "That run is live: only it can end its claims. Wait for its files with claim.take and wait_s; claim.drop lets go of yours.", by: { plugin: "claim" } });
         const now = new Date().toISOString();
         const open = openOf(input.run);
@@ -609,8 +617,8 @@ const claim: Plugin<ClaimConfig> = {
     });
 
     ctx.provide<ClaimRead>("claim.read", (_caller, from) => ({
-      plan() {
-        expire();
+      async plan() {
+        await expire();
         return state();
       },
       watch(on) {
@@ -621,14 +629,15 @@ const claim: Plugin<ClaimConfig> = {
       },
     }));
 
-    // Unloaded: nobody is left waiting on a plan that is gone.
+    // Unloaded: nobody is left waiting on a plan that is gone, and the store closes once what it heard is kept.
     ctx.effect(() => () => {
       for (const wake of [...waiting]) wake();
+      void heard.finally(() => store.close());
     });
 
     // A quiet run's holds go even when nobody asks.
     ctx.effect(() => {
-      const t = setInterval(expire, 60_000);
+      const t = setInterval(() => void expire().catch((err) => ctx.runtime.report(ctx.fiber, err)), 60_000);
       return () => clearInterval(t);
     });
   },

@@ -276,13 +276,13 @@ test("a run in flight survives the agent plugin reloading: taken up with a miss"
   assert.deepEqual(kinds, ["begin", "miss", "say"]);
 });
 
-test("the journal keeps the record across a restart", async () => {
+test("the exchange keeps the record across a restart", async () => {
   const dir = await mkdtemp(join(tmpdir(), "exchange-"));
-  const journal = join(dir, "exchange.jsonl");
+  const store = { dir: join(dir, "postgres") };
   try {
     const one = setup();
     const t1 = tree({ id: "a", nodes: [say("x", ["prompt"], "X.")] });
-    t1[0]!.config = { journal };
+    t1[0]!.config = { store };
     await one.loader.apply(t1);
     await one.as().run.begin(start);
     await one.as().run.reach(moment(["prompt"]));
@@ -290,7 +290,7 @@ test("the journal keeps the record across a restart", async () => {
 
     const two = setup();
     const t2 = tree();
-    t2[0]!.config = { journal };
+    t2[0]!.config = { store };
     await two.loader.apply(t2);
     const { read } = two.as();
     assert.deepEqual((await read.events("r1")).items.map((e) => [e.seq, e.kind]), [[1, "begin"], [2, "say"]]);

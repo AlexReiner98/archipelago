@@ -433,3 +433,29 @@ test("a merge reaches a third map as a copy: that map's later edit to the droppe
   assert.equal(await a.fields("d"), null);
   for (const m of [a, b, c]) await m.stop();
 });
+
+test("the sync store is in the map's database: two servers opening one map keep one id, and pairs page in id order", async () => {
+  const { map: mapAt } = await import("../runtime/store.ts");
+  const { SyncStore } = await import("../plugins/sync/index.ts");
+  const at = mapAt();
+  const [one, two] = await Promise.all([SyncStore.open(await at("sync")), SyncStore.open(await at("sync"))]);
+  try {
+    assert.equal(one.id, two.id);
+    await one.pair("peer", [["b", "B"], ["a", "A"], ["c", "C"]]);
+    const page = await two.pairs("peer", undefined, 2);
+    assert.deepEqual(page, { items: [["a", "A"], ["b", "B"]], next: "b" });
+    assert.deepEqual((await two.pairs("peer", page.next, 2)).items, [["c", "C"]]);
+    await two.merge([["d", "k"], ["e", ""]]);
+    await one.merge([["d", ""]]);
+    assert.deepEqual((await one.merged(undefined, 10)).items, [["d", "k"], ["e", ""]]);
+    await one.mark({ id: "peer", name: "hosted", cursor: "c3", report: { in: 1 } });
+    assert.deepEqual(await two.peers(), [{ id: "peer", name: "hosted", cursor: "c3", report: { in: 1 } }]);
+  } finally {
+    await one.close();
+    await two.close();
+  }
+});
+
+test("the old SQLite key is refused with words, not run as a new map with a new id", async () => {
+  await assert.rejects(async () => sync.apply({} as never, { db: "sync.sqlite" } as never), /config\.db was the SQLite file/);
+});

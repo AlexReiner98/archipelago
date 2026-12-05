@@ -146,9 +146,15 @@ Commit times come from each map's own clock.
 | `sync.merged` `{ after?, limit? }` | Items merged away on this map, `[drop, keep]`, a page at a time. Writes nothing |
 | `sync.mark` `{ peer, name, cursor?, report?, pairs?, merged?, unmerged?, only? }` | Keeps how far a peer has had this map's log, the run's report, new pairs and merges, and merges undone (at most 500 a call; `only`: those alone). Writes nothing to the map |
 
-The map's id, the cursors, the pairs and the merges are in `sync.sqlite` beside the
-map (encrypted at rest from the `at-rest.ts` entry, [vault](../vault/README.md)), not in the graph: they are about syncing, not the map's content, and
-would sync themselves otherwise.
+The map's id, the cursors, the pairs and the merges are in the schema
+`sync` of the map's Postgres database (`config.store`: `{ dir }` or
+`{ url }`, [runtime/store.ts](../../runtime/store.ts); none, in memory), not
+in the graph: they are about syncing, not the map's content, and would sync
+themselves otherwise. The old `config.db` (a SQLite file) is refused with
+words; a map moves with `npm run vault -- migrate`. Each row that is about
+an item (a pair, a merge) has it in `item`, for row-level security; a peer's
+`item` is null. Two servers opening one map at once keep one id: the first
+written. Encryption at rest is the database's.
 
 ## On the page
 

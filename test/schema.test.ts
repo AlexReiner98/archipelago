@@ -363,3 +363,30 @@ test("past its limit the walk stops, and the set is refused as unchecked", async
   assert.deepEqual(await cycles(after, new Set(["depends_on"]), chain), []);
   assert.deepEqual(await cycles(after, new Set(), chain), []);
 });
+
+test("the quarantine is in the map's database: a held set comes back after a restart, and settles once when two servers act on it", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { Quarantine } = await import("../plugins/schema/quarantine.ts");
+  const dir = mkdtempSync(join(tmpdir(), "schema-"));
+  try {
+    const where = { dir: join(dir, "postgres") };
+    const first = await Quarantine.open(where);
+    const held = await first.hold({ header: { action: "t", reason: "test", actor: { id: "person:me", kind: "person" } }, facts: [["+", "x", "type", "bug"], ["+", "y", "type", "bug"]] } as never, []);
+    await first.close();
+    const one = await Quarantine.open(where);
+    assert.equal((await one.get(held.id))?.state, "held");
+    const rows = await one.sql.query<{ item: string; items: string[] }>(`SELECT item, items FROM ${one.sql.t("quarantine")}`);
+    assert.deepEqual(rows, [{ item: "x", items: ["x", "y"] }]);
+    const [a, b] = await Promise.all([one.dropped(held.id, "not wanted", "person:me"), one.released(held.id, "c9")]);
+    assert.equal(Number(a) + Number(b), 1);
+    await one.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the old SQLite key is refused with words, not run on an empty quarantine", async () => {
+  await assert.rejects(async () => schema.apply({} as never, { db: "schema.sqlite" } as never), /config\.db was the SQLite file/);
+});

@@ -8,8 +8,7 @@
  * Injects `graph.read` and `action.register`. Node only.
  */
 import { randomUUID } from "node:crypto";
-import { openStore, type Db } from "../../runtime/sqlite.ts";
-import { keyOf } from "../vault/at-rest.ts";
+import { map, migrate, type Sql, type Where } from "../../runtime/store.ts";
 import type { ActionContext, ActionRegister } from "../../spec/action.ts";
 import type { Id, Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
@@ -19,8 +18,8 @@ import type { Context, Plugin } from "../../runtime/core.ts";
 import { factsFor, idsOf, type Fields, type Write } from "./merge.ts";
 
 export interface SyncConfig {
-  /** Where this map's id and its peers' cursors are kept; absent, in memory. */
-  db?: string;
+  /** Where the map's database is (runtime/store.ts): `{ dir }` or `{ url }`. This map's id and its peers' cursors are kept in its schema `sync`. None: in memory. */
+  store?: Where;
   /** This map's name, said to its peers. Absent, a peer names it by where it reached it. */
   name?: string;
 }
@@ -40,76 +39,107 @@ export interface Peer {
 /** The actor a sync writes as on this map, for the sets that came from `peer`. */
 export const actorOf = (peer: string) => ({ id: `agent:sync/${peer}`, kind: "agent" as const });
 
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS peers (id TEXT PRIMARY KEY, name TEXT NOT NULL, cursor TEXT, synced TEXT, report TEXT);
-CREATE TABLE IF NOT EXISTS pairs (peer TEXT NOT NULL, mine TEXT NOT NULL, theirs TEXT NOT NULL, PRIMARY KEY (peer, mine));
-CREATE TABLE IF NOT EXISTS merged (id TEXT PRIMARY KEY, keep TEXT NOT NULL);
-`;
+/** The store's layout, a step at a time (runtime/store.ts `migrate`). Only ever added to. */
+export const MIGRATIONS = [
+  `CREATE TABLE {t:meta} (key text PRIMARY KEY, value text NOT NULL);
+   CREATE TABLE {t:peers} (id text PRIMARY KEY, item text, name text NOT NULL, cursor text, synced text, report json);
+   CREATE TABLE {t:pairs} (peer text NOT NULL, mine text NOT NULL, item text, theirs text NOT NULL, PRIMARY KEY (peer, mine));
+   CREATE TABLE {t:merged} (id text PRIMARY KEY, item text, keep text NOT NULL);`,
+];
 
-class Store {
-  readonly db: Db;
+/**
+ * This map's side of syncing, in the schema `sync` of the map's database
+ * (runtime/store.ts). `item` on each row is the map item it is about, for
+ * row-level security: a pair's own id, an item merged away; a peer is about
+ * no item (null).
+ */
+export class SyncStore {
+  readonly sql: Sql;
   readonly id: string;
-  constructor(file = ":memory:", key?: string) {
-    this.db = openStore(file, key ? { key } : {});
-    this.db.exec(SCHEMA);
-    const row = this.db.prepare("SELECT value FROM meta WHERE key = 'id'").get() as { value: string } | undefined;
-    this.id = row?.value ?? randomUUID();
-    if (!row) this.db.prepare("INSERT INTO meta (key, value) VALUES ('id', ?)").run(this.id);
+  private readonly T: { meta: string; peers: string; pairs: string; merged: string };
+
+  private constructor(sql: Sql, id: string) {
+    this.sql = sql;
+    this.id = id;
+    this.T = { meta: sql.t("meta"), peers: sql.t("peers"), pairs: sql.t("pairs"), merged: sql.t("merged") };
   }
-  peers(): Peer[] {
-    return (this.db.prepare("SELECT id, name, cursor, synced, report FROM peers ORDER BY synced DESC").all() as Record<string, string | null>[]).map((r) => ({
-      id: r.id!,
-      name: r.name!,
+
+  /** Opens the store in the map's database at `where` (none: a fresh map in memory), or in a store already open. */
+  static async open(where: Where | Sql = {}): Promise<SyncStore> {
+    const sql = "tx" in where ? where : await map(where)("sync");
+    await migrate(sql, MIGRATIONS);
+    const meta = sql.t("meta");
+    // Two servers opening one map at once: the first id written is the map's.
+    await sql.query(`INSERT INTO ${meta} (key, value) VALUES ('id', $1) ON CONFLICT (key) DO NOTHING`, [randomUUID()]);
+    const [row] = await sql.query<{ value: string }>(`SELECT value FROM ${meta} WHERE key = 'id'`);
+    return new SyncStore(sql, row!.value);
+  }
+
+  async peers(): Promise<Peer[]> {
+    const rows = await this.sql.query<{ id: string; name: string; cursor: string | null; synced: string | null; report: Json | null }>(
+      `SELECT id, name, cursor, synced, report FROM ${this.T.peers} ORDER BY synced DESC NULLS LAST, id LIMIT ${LIMIT_MAX}`,
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
       ...(r.cursor ? { cursor: r.cursor } : {}),
       ...(r.synced ? { synced: r.synced } : {}),
-      ...(r.report ? { report: JSON.parse(r.report) as Json } : {}),
+      ...(r.report !== null ? { report: r.report } : {}),
     }));
   }
-  mark(p: Peer): void {
-    this.db
-      .prepare("INSERT INTO peers (id, name, cursor, synced, report) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, cursor = excluded.cursor, synced = excluded.synced, report = excluded.report")
-      .run(p.id, p.name, p.cursor ?? null, p.synced ?? null, p.report === undefined ? null : JSON.stringify(p.report));
+
+  async mark(p: Peer): Promise<void> {
+    await this.sql.query(
+      `INSERT INTO ${this.T.peers} (id, name, cursor, synced, report) VALUES ($1, $2, $3, $4, $5::json)
+       ON CONFLICT (id) DO UPDATE SET name = excluded.name, cursor = excluded.cursor, synced = excluded.synced, report = excluded.report`,
+      [p.id, p.name, p.cursor ?? null, p.synced ?? null, p.report === undefined ? null : JSON.stringify(p.report)],
+    );
   }
+
   /** Ids paired with a peer's, a page at a time, by this map's id. */
-  pairs(peer: string, after: string | undefined, limit: number): { items: [string, string][]; next?: string } {
-    const rows = this.db.prepare("SELECT mine, theirs FROM pairs WHERE peer = ? AND mine > ? ORDER BY mine LIMIT ?").all(peer, after ?? "", limit + 1) as { mine: string; theirs: string }[];
+  async pairs(peer: string, after: string | undefined, limit: number): Promise<{ items: [string, string][]; next?: string }> {
+    const rows = await this.sql.query<{ mine: string; theirs: string }>(
+      `SELECT mine, theirs FROM ${this.T.pairs} WHERE peer = $1 AND mine COLLATE "C" > $2 ORDER BY mine COLLATE "C" LIMIT $3`,
+      [peer, after ?? "", limit + 1],
+    );
     const items = rows.slice(0, limit).map((r) => [r.mine, r.theirs] as [string, string]);
     return rows.length > limit ? { items, next: items.at(-1)![0] } : { items };
   }
-  pair(peer: string, pairs: [string, string][]): void {
-    const add = this.db.prepare("INSERT INTO pairs (peer, mine, theirs) VALUES (?, ?, ?) ON CONFLICT (peer, mine) DO UPDATE SET theirs = excluded.theirs");
-    this.db.exec("BEGIN");
-    try {
-      for (const [mine, theirs] of pairs) add.run(peer, mine, theirs);
-      this.db.exec("COMMIT");
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
+
+  async pair(peer: string, pairs: [string, string][]): Promise<void> {
+    await this.sql.tx(async (q) => {
+      for (const [mine, theirs] of pairs)
+        await q.query(
+          `INSERT INTO ${this.T.pairs} (peer, mine, item, theirs) VALUES ($1, $2, $2, $3) ON CONFLICT (peer, mine) DO UPDATE SET theirs = excluded.theirs`,
+          [peer, mine, theirs],
+        );
+    });
   }
+
   /** Items merged away on this map (items.merge), each with where it went: a page at a time, by id. */
-  merged(after: string | undefined, limit: number): { items: [string, string][]; next?: string } {
-    const rows = this.db.prepare("SELECT id, keep FROM merged WHERE id > ? ORDER BY id LIMIT ?").all(after ?? "", limit + 1) as { id: string; keep: string }[];
+  async merged(after: string | undefined, limit: number): Promise<{ items: [string, string][]; next?: string }> {
+    const rows = await this.sql.query<{ id: string; keep: string }>(
+      `SELECT id, keep FROM ${this.T.merged} WHERE id COLLATE "C" > $1 ORDER BY id COLLATE "C" LIMIT $2`,
+      [after ?? "", limit + 1],
+    );
     const items = rows.slice(0, limit).map((r) => [r.id, r.keep] as [string, string]);
     return rows.length > limit ? { items, next: items.at(-1)![0] } : { items };
   }
-  merge(merged: [string, string][], unmerged: string[] = []): void {
-    // A known keep is never overwritten by an unknown one.
-    const add = this.db.prepare("INSERT INTO merged (id, keep) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET keep = excluded.keep WHERE excluded.keep <> ''");
-    this.db.exec("BEGIN");
-    try {
-      for (const [id, keep] of merged) add.run(id, keep);
-      const back = this.db.prepare("DELETE FROM merged WHERE id = ?");
-      for (const id of unmerged) back.run(id);
-      this.db.exec("COMMIT");
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
+
+  async merge(merged: [string, string][], unmerged: string[] = []): Promise<void> {
+    await this.sql.tx(async (q) => {
+      // A known keep is never overwritten by an unknown one.
+      for (const [id, keep] of merged)
+        await q.query(
+          `INSERT INTO ${this.T.merged} (id, item, keep) VALUES ($1, $1, $2) ON CONFLICT (id) DO UPDATE SET keep = excluded.keep WHERE excluded.keep <> ''`,
+          [id, keep],
+        );
+      if (unmerged.length) await q.query(`DELETE FROM ${this.T.merged} WHERE id = ANY($1)`, [unmerged]);
+    });
   }
-  close(): void {
-    this.db.close();
+
+  close(): Promise<void> {
+    return this.sql.close();
   }
 }
 
@@ -126,13 +156,14 @@ const sync: Plugin<SyncConfig> = {
   category: "data",
   inject: ["graph.read", "action.register"],
   async apply(ctx: Context, config: SyncConfig = {}) {
-    if (config.db) {
+    // A SQLite file must fail, not run as a new map with a new id in memory.
+    if ("db" in config) throw new Error("sync: config.db was the SQLite file; the map's database is config.store now ({ dir } or { url }). Move a map with npm run vault -- migrate.");
+    if (config.store?.dir) {
       const { mkdir } = await import("node:fs/promises");
-      const { dirname } = await import("node:path");
-      await mkdir(dirname(config.db), { recursive: true });
+      await mkdir(config.store.dir, { recursive: true });
     }
-    const store = new Store(config.db, (await keyOf(ctx, "sync.sqlite", config.db))?.key);
-    ctx.effect(() => () => store.close());
+    const store = await SyncStore.open(config.store ?? {});
+    ctx.effect(() => () => void store.close());
     const graph = ctx.get<GraphRead>("graph.read");
     const register = ctx.get<ActionRegister>("action.register");
     const name = config.name;
@@ -143,7 +174,7 @@ const sync: Plugin<SyncConfig> = {
       doc: "This map's id and name, and each peer: how far it has had this map's change sets, when they last synced, and what that run did. Writes nothing.",
       input: { type: "object", properties: {} },
       async run() {
-        return { id: store.id, ...(name ? { name } : {}), peers: store.peers() } as unknown as Json;
+        return { id: store.id, ...(name ? { name } : {}), peers: await store.peers() } as unknown as Json;
       },
     });
 
@@ -169,14 +200,14 @@ const sync: Plugin<SyncConfig> = {
         if (!input.peer || input.peer === store.id) throw new Refused({ code: "sync.peer", message: "Name another map's sync id as the peer.", by });
         const pairs = (input.pairs ?? []).filter((p): p is [string, string] => Array.isArray(p) && p.length === 2 && typeof p[0] === "string" && typeof p[1] === "string");
         if (pairs.length > LIMIT_MAX) throw new Refused({ code: "sync.too_many", message: `At most ${LIMIT_MAX} pairs a call.`, by });
-        if (pairs.length) store.pair(input.peer, pairs);
+        if (pairs.length) await store.pair(input.peer, pairs);
         const merged = (input.merged ?? []).filter((p): p is [string, string] => Array.isArray(p) && p.length === 2 && typeof p[0] === "string" && !!p[0] && typeof p[1] === "string" && p[0] !== p[1]);
         if (merged.length > LIMIT_MAX) throw new Refused({ code: "sync.too_many", message: `At most ${LIMIT_MAX} merges a call.`, by });
         const unmerged = (input.unmerged ?? []).filter((x): x is string => typeof x === "string");
         if (unmerged.length > LIMIT_MAX) throw new Refused({ code: "sync.too_many", message: `At most ${LIMIT_MAX} ids a call.`, by });
-        if (merged.length || unmerged.length) store.merge(merged, unmerged);
+        if (merged.length || unmerged.length) await store.merge(merged, unmerged);
         if (input.only) return { ok: true, pairs: pairs.length };
-        store.mark({ id: input.peer, name: input.name, ...(input.cursor ? { cursor: input.cursor } : {}), synced: new Date().toISOString(), ...(input.report !== undefined ? { report: input.report } : {}) });
+        await store.mark({ id: input.peer, name: input.name, ...(input.cursor ? { cursor: input.cursor } : {}), synced: new Date().toISOString(), ...(input.report !== undefined ? { report: input.report } : {}) });
         return { ok: true, pairs: pairs.length };
       },
     });
@@ -187,7 +218,7 @@ const sync: Plugin<SyncConfig> = {
       doc: "Items made on this map and a peer each with its own id, paired as one: [this map's id, the peer's]. A page at a time. Writes nothing.",
       input: { type: "object", properties: { peer: { type: "string" }, after: { type: "string" }, limit: { type: "number" } }, required: ["peer"] },
       async run(input: { peer: string; after?: string; limit?: number }) {
-        return store.pairs(input.peer, input.after, Math.max(1, Math.min(input.limit ?? LIMIT_MAX, LIMIT_MAX))) as unknown as Json;
+        return (await store.pairs(input.peer, input.after, Math.max(1, Math.min(input.limit ?? LIMIT_MAX, LIMIT_MAX)))) as unknown as Json;
       },
     });
 
@@ -197,7 +228,7 @@ const sync: Plugin<SyncConfig> = {
       doc: "Each item an items.merge took away here, and the item it went into (\"\" where the merge didn't say): a peer's later change to it lands there. A page at a time. Writes nothing.",
       input: { type: "object", properties: { after: { type: "string" }, limit: { type: "number" } } },
       async run(input: { after?: string; limit?: number }) {
-        return store.merged(input.after, Math.max(1, Math.min(input.limit ?? LIMIT_MAX, LIMIT_MAX))) as unknown as Json;
+        return (await store.merged(input.after, Math.max(1, Math.min(input.limit ?? LIMIT_MAX, LIMIT_MAX)))) as unknown as Json;
       },
     });
 
