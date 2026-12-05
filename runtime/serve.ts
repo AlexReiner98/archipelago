@@ -37,6 +37,7 @@ const TYPES: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".gif": "image/gif",
   ".webp": "image/webp",
+  ".woff2": "font/woff2",
 };
 
 /** Imports and re-exports with a relative or rooted specifier, or this repository's package name (a plugin folder's, runtime/folders.ts). */

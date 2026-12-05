@@ -36,7 +36,32 @@ export type Seeds = {
   dark?: Tokens;
   /** Tokens set by day and by night: the look, rounding, type. */
   both?: Tokens;
+  /**
+   * Typefaces the theme carries, in its own folder: each family's faces,
+   * read from `at` (the folder's address, `new URL("./fonts/", import.meta.url)`).
+   * Name the family first in `both.font` to use it.
+   */
+  fonts?: { family: string; at: string | URL; faces: Face[] }[];
 };
+
+/** One file of a typeface: its weight, its style, and the characters it holds (`unicode-range`). */
+export interface Face {
+  file: string;
+  weight: number | string;
+  style?: "normal" | "italic";
+  range?: string;
+}
+
+/** A family's faces as `@font-face` rules, one per file, shown in the fallback font until loaded. */
+export function faces(family: string, at: string | URL, list: Face[]): string {
+  const base = String(at).replace(/\/?$/, "/");
+  return list
+    .map(
+      (f) =>
+        `@font-face { font-family:${JSON.stringify(family)}; font-style:${f.style ?? "normal"}; font-weight:${f.weight}; font-display:swap; src:url(${JSON.stringify(base + f.file)}) format("woff2");${f.range ? ` unicode-range:${f.range};` : ""} }`,
+    )
+    .join(String.fromCharCode(10));
+}
 
 /** The colour tokens a theme sets. */
 export const THEMED = ["bg", "panel", "line", "fg", "dim", "lit", "pick", "say", "pick-fg", "accent-2", "surface", "chosen", "chosen-fg"] as const;
@@ -126,7 +151,7 @@ export function theme(id: string, about: string, seeds: Seeds): Plugin {
       ctx.effect(() => {
         const el = document.createElement("style");
         el.dataset.plugin = id;
-        el.textContent = themeCss(seeds);
+        el.textContent = [...(seeds.fonts ?? []).map((f) => faces(f.family, f.at, f.faces)), themeCss(seeds)].join(String.fromCharCode(10));
         document.head.append(el);
         document.dispatchEvent(new Event(CHANGED));
         return () => {

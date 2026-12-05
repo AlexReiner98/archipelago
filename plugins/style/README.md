@@ -13,6 +13,12 @@ back to the system's own colours and font, with plain marks.
 - Fires `style:changed` on `document` when its sheet comes or goes; views
   that draw glyphs or a canvas re-read then.
 
+The type is IBM Plex Sans, the brand's typeface, shipped in
+`fonts/` under the SIL Open Font License ([OFL.txt](fonts/OFL.txt)):
+regular, medium and semibold, Latin and Latin Extended, and a regular
+italic, about 150 KB, each file fetched only when a character needs it.
+Until it loads, and with the style off, the system's sans is drawn.
+
 `view.ts` is the plugin `style-view`: every token as the page draws it now, day
 and night side by side, as a section of the style plugin's own page in the
 Plugins view (the slot `docs.page`). It is not a view in the list: a
@@ -62,3 +68,9 @@ its own colours keeps the same contrast; the test checks the ones that
 come with it. Add its entry to
 `app/page-tree.ts` with `disabled: true` and turn it on from its card.
 Two themes on at once: the later in the tree wins.
+
+A theme may carry its own typefaces, in its own folder: `fonts` names
+each family, where its files are (`new URL("./fonts/", import.meta.url)`)
+and its faces (`file`, `weight`, `style`, `range`); the theme writes the
+`@font-face` rules with its colours, and names the family first in
+`both.font` to use it. The same `faces()` writes the style's own Plex.

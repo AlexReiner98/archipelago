@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { COMMON, type TypeInfo } from "../spec/types.ts";
 import { glyph, read, shape, side, sheet, SHAPES, SIDES, TOKENS, v, VERDICTS, verdictGlyph } from "../spec/style.ts";
-import { css, DARK, DERIVED, LIGHT, LOOK, MARKS, SPACE, TYPE } from "../plugins/style/tokens.ts";
-import { contrast, palette, THEMED, theme, themeCss, type Seeds } from "../plugins/style/theme.ts";
+import { existsSync } from "node:fs";
+import { css, DARK, FACES, DERIVED, LIGHT, LOOK, MARKS, SPACE, TYPE } from "../plugins/style/tokens.ts";
+import { contrast, faces, palette, THEMED, theme, themeCss, type Seeds } from "../plugins/style/theme.ts";
 import { SEEDS as FROST } from "../plugins/theme-frost/index.ts";
 import { SEEDS as LAVENDER } from "../plugins/theme-lavender/index.ts";
 import { SEEDS as NIGHT } from "../plugins/theme-night/index.ts";
@@ -93,4 +94,26 @@ test("the four themes that come with it keep their words readable, by day and by
       if (solid(t.chosen) && solid(t["chosen-fg"])) assert.ok(contrast(t["chosen-fg"]!, t.chosen!) >= 4.5, `${at}: words on the chosen option`);
     }
   }
+});
+
+test("the brand's faces are shipped with the style, and its sheet names them first in the font", () => {
+  for (const f of FACES) assert.ok(existsSync(new URL(`../plugins/style/fonts/${f.file}`, import.meta.url)), f.file);
+  const sheet = css();
+  assert.equal(sheet.match(/@font-face/g)?.length, FACES.length);
+  assert.match(sheet, /src:url\("\/plugins\/style\/fonts\/ibm-plex-sans-latin-400-normal\.woff2"\)/);
+  assert.match(String(TYPE.font), /^"IBM Plex Sans", /);
+});
+
+test("faces: one rule per file, read from the folder given, its style and range kept", () => {
+  const out = faces("Moss Sans", new URL("https://example.org/plugins/theme-moss/fonts"), [
+    { file: "moss-400.woff2", weight: 400 },
+    { file: "moss-400-italic.woff2", weight: 400, style: "italic", range: "U+0000-00FF" },
+  ]);
+  const rules = out.split(String.fromCharCode(10));
+  const [one = "", two = ""] = rules;
+  assert.equal(rules.length, 2);
+  assert.match(one, /font-family:"Moss Sans"; font-style:normal; font-weight:400;/);
+  assert.match(one, /src:url\("https:\/\/example\.org\/plugins\/theme-moss\/fonts\/moss-400\.woff2"\)/);
+  assert.doesNotMatch(one, /unicode-range/);
+  assert.match(two, /font-style:italic; .* unicode-range:U\+0000-00FF; \}$/);
 });
