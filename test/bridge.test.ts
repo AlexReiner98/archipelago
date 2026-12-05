@@ -210,3 +210,79 @@ test("a plugin from elsewhere has the bridge serve a key of its own, until it un
     await loader.apply([]);
   }
 });
+
+test("a watch through the bridge is only a watch, and on a shared map runs as the person who asked, on their own stream", async () => {
+  const invoked: unknown[] = [];
+  const watchers: unknown[] = [];
+  const stub: Plugin = {
+    id: "stub",
+    apply(ctx: Context) {
+      for (const k of KEYS)
+        ctx.provide(k, (caller) =>
+          k === "action.invoke"
+            ? { invoke: async () => void invoked.push(caller.actor ?? null) }
+            : k === "exchange.watch"
+              ? { watch: (on: (who: unknown) => void) => (watchers.push(caller.actor ?? null), on(caller.actor ?? null), () => {}) }
+              : {},
+        );
+    },
+  };
+  let port = 0;
+  const rt = new Runtime();
+  const loader = new Loader(rt, { base: "mem:/", import: async (u) => ({ default: u.endsWith("stub.ts") ? stub : (server as Plugin) }) });
+  await loader.apply([
+    { id: "stub", plugin: "stub.ts" },
+    { id: "bridge", plugin: "bridge.ts", config: { port: 0, actor: { id: "person:owner", kind: "person" }, personHeader: "X-Archipelago-Person", onListen: (p: number) => (port = p) } },
+  ]);
+  const aborts: AbortController[] = [];
+  // Opens a stream as a person; answers its id and what comes down it.
+  const open = async (person: string) => {
+    const ac = new AbortController();
+    aborts.push(ac);
+    const r = await fetch(`http://127.0.0.1:${port}/events`, { headers: { "x-archipelago-person": person }, signal: ac.signal });
+    const reader = r.body!.getReader();
+    const heard: any[] = [];
+    let text = "";
+    const first = new Promise<string>((ok) => {
+      void (async () => {
+        for (;;) {
+          const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
+          if (done) return;
+          text += new TextDecoder().decode(value);
+          let i;
+          while ((i = text.indexOf("\n\n")) >= 0) {
+            const line = text.slice(0, i);
+            text = text.slice(i + 2);
+            if (!line.startsWith("data: ")) continue;
+            const m = JSON.parse(line.slice(6));
+            if (m.stream) ok(m.stream);
+            else heard.push(m);
+          }
+        }
+      })();
+    });
+    return { stream: await first, heard };
+  };
+  const watch = async (headers: Record<string, string>, msg: Record<string, unknown>) =>
+    (await (await fetch(`http://127.0.0.1:${port}/watch`, { method: "POST", headers, body: JSON.stringify(msg) })).json()) as { ok?: true; error?: string };
+  try {
+    const pat = await open("acc_pat");
+    const as = { "x-archipelago-person": "acc_pat" };
+    // Any method other than watch is refused, and nothing is called as the owner.
+    assert.match((await watch(as, { stream: pat.stream, id: 1, key: "action.invoke", method: "invoke", args: [{}] })).error ?? "", /watch only/);
+    assert.match((await watch(as, { stream: pat.stream, id: 1, key: "exchange.watch", method: "watch", args: { 0: 1 } })).error ?? "", /args: a list/);
+    assert.deepEqual(invoked, []);
+    // Without a person, or on someone else's stream: refused.
+    assert.match((await watch({}, { stream: pat.stream, id: 1, key: "exchange.watch", method: "watch", args: [] })).error ?? "", /no person/);
+    assert.match((await watch({ "x-archipelago-person": "acc_sam" }, { stream: pat.stream, id: 1, key: "exchange.watch", method: "watch", args: [] })).error ?? "", /no such stream/);
+    assert.deepEqual(watchers, []);
+    // A watch with the person's header runs as that person, and its calls come down their stream.
+    assert.deepEqual(await watch(as, { stream: pat.stream, id: 1, key: "exchange.watch", method: "watch", args: [] }), { ok: true });
+    assert.deepEqual(watchers, [{ id: "person:acc_pat", kind: "person" }]);
+    await until(() => pat.heard.length === 1);
+    assert.deepEqual(pat.heard[0], { watch: 1, args: [{ id: "person:acc_pat", kind: "person" }] });
+  } finally {
+    for (const ac of aborts) ac.abort();
+    await loader.apply([]);
+  }
+});

@@ -209,7 +209,24 @@ a hooked Claude Code session at the hook that begins it. A hook's own
 request without the header gets no `person`. Set it only where every request
 comes through that host, and the host replaces the header on what it passes
 on. The bridge does the same for the page's own calls
-([bridge](../bridge/README.md)). Tested in `test/claude-code.test.ts`.
+([bridge](../bridge/README.md)).
+
+A run is then bound to its person. Session ids are on the exchange, which
+every member reads, so the id alone proves nothing:
+
+- A hook for a session (or a subagent in it) that began with another person,
+  or with none, is refused 403, and nothing is recorded. The binding outlasts
+  the run, so an ended session's id can't be taken up by someone else.
+- An MCP request naming another person's `Mcp-Session-Id` gets MCP's
+  "Session not found", as if there were none: it can't call in that run or
+  end it.
+- A call of Claude Code's own MCP server finds its run by the tool use id a
+  hook heard, and only if that run is the caller's. Without one, a map not
+  shared falls back to the run last heard calling this server; a shared map
+  never guesses, since that run may be someone else's: the call runs with
+  no run, and the calls it makes are recorded in none.
+
+Tested in `test/claude-code.test.ts`.
 
 ### A tool that calls other tools
 

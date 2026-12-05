@@ -735,6 +735,103 @@ test("on a shared map, each run is the person the host in front names: ChatGPT's
   }
 });
 
+/** A shared map's runs, with a tool that answers whose run it was called in. */
+async function sharedMap(personHeader?: string) {
+  const probe: Plugin = { id: "probe", inject: ["exchange.read"], apply() {} };
+  const who: Plugin = {
+    id: "who",
+    inject: ["mcp.host"],
+    apply(ctx) {
+      ctx.get<{ add(d: ToolDef): unknown }>("mcp.host").add({ name: "whose", description: () => "Whose run this is.", inputSchema: { type: "object" }, call: async (_a, run) => ({ text: run?.run ?? "none" }) });
+    },
+  };
+  const rt = new Runtime();
+  let port = 0;
+  const modules: Record<string, Plugin> = { "graph.ts": graph, "action.ts": action, "agent.ts": agent, "exchange.ts": exchange, "cc.ts": claudeCode, "probe.ts": probe, "who.ts": who };
+  const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5)]! }) });
+  await loader.apply([
+    { id: "graph", plugin: "graph.ts" },
+    { id: "action", plugin: "action.ts" },
+    { id: "exchange", plugin: "exchange.ts" },
+    { id: "agent", plugin: "agent.ts" },
+    { id: "claude-code", plugin: "cc.ts", config: { port: 0, files: false, ...(personHeader ? { personHeader } : {}), onListen: (p: number) => (port = p) } },
+    { id: "who", plugin: "who.ts" },
+    { id: "probe", plugin: "probe.ts" },
+  ]);
+  const as = (person?: string): Record<string, string> => (person ? { "x-archipelago-person": person } : {});
+  const hook = (session: string, person: string | undefined, input: Record<string, unknown>) =>
+    fetch(`http://127.0.0.1:${port}/hook`, { method: "POST", headers: { "content-type": "application/json", ...as(person) }, body: JSON.stringify({ session_id: session, cwd: "/home/me/repo", ...input }) });
+  const mcp = (person: string | undefined, body: unknown, session?: string, method = "POST") =>
+    fetch(`http://127.0.0.1:${port}/mcp`, { method, headers: { "content-type": "application/json", ...as(person), ...(session ? { "mcp-session-id": session } : {}) }, ...(method === "POST" ? { body: JSON.stringify(body) } : {}) });
+  const whose = async (person: string | undefined, toolUseId?: string) =>
+    ((await (await mcp(person, { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "whose", arguments: {}, ...(toolUseId ? { _meta: { "claudecode/toolUseId": toolUseId } } : {}) } })).json()) as any).result.content[0].text as string;
+  const events = async (run: string) => (await loader.fiber("probe")!.ctx.get<ExchangeRead>("exchange.read").events(run)).items;
+  return { loader, hook, mcp, whose, events };
+}
+
+test("on a shared map, a hooked run is its person's: another member who knows its session id can't drive it, even once it ended", async () => {
+  const m = await sharedMap("X-Archipelago-Person");
+  try {
+    assert.equal((await m.hook("cc-pat", "acc_pat", { hook_event_name: "SessionStart", source: "startup" })).status, 200);
+    const before = (await m.events("cc-pat")).length;
+    // Sam read pat's session id on the exchange: a prompt, a subagent of it, its end; all refused, nothing recorded.
+    assert.equal((await m.hook("cc-pat", "acc_sam", { hook_event_name: "UserPromptSubmit", prompt: "as pat" })).status, 403);
+    assert.equal((await m.hook("cc-pat", "acc_sam", { hook_event_name: "SubagentStart", agent_id: "a1", agent_type: "x" })).status, 403);
+    assert.equal((await m.hook("cc-pat", undefined, { hook_event_name: "SessionEnd" })).status, 403);
+    assert.equal((await m.events("cc-pat")).length, before);
+    // Pat's own hooks go on; and once pat's session ends, its id is still pat's.
+    assert.equal((await m.hook("cc-pat", "acc_pat", { hook_event_name: "UserPromptSubmit", prompt: "mine" })).status, 200);
+    assert.equal((await m.hook("cc-pat", "acc_pat", { hook_event_name: "SessionEnd" })).status, 200);
+    assert.equal((await m.hook("cc-pat", "acc_sam", { hook_event_name: "SessionStart", source: "startup" })).status, 403);
+  } finally {
+    await m.loader.apply([]);
+  }
+});
+
+test("on a shared map, an MCP session is its person's: another member's request with its id is a session not found", async () => {
+  const m = await sharedMap("X-Archipelago-Person");
+  try {
+    const init = await m.mcp("acc_pat", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "ChatGPT" } } });
+    const s = init.headers.get("mcp-session-id")!;
+    const call = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "whose", arguments: {} } };
+    // Sam, or nobody, with pat's session id: not found, nothing called in pat's run, and it isn't ended.
+    assert.equal((await m.mcp("acc_sam", call, s)).status, 404);
+    assert.equal((await m.mcp(undefined, call, s)).status, 404);
+    assert.equal((await m.mcp("acc_sam", undefined, s, "DELETE")).status, 404);
+    assert.deepEqual(await m.events(`mcp-${s}`), []);
+    // Pat's own call is in pat's run.
+    const out = (await (await m.mcp("acc_pat", call, s)).json()) as any;
+    assert.ok((out.result.content[0].text as string).startsWith(`mcp-${s}\n`));
+    // Nor can sam take up pat's run id as a hooked session.
+    assert.equal((await m.hook(`mcp-${s}`, "acc_sam", { hook_event_name: "UserPromptSubmit", prompt: "as pat" })).status, 403);
+  } finally {
+    await m.loader.apply([]);
+  }
+});
+
+test("Claude Code's own MCP calls: only the caller's run by its tool use id, and on a shared map no guess at the last run heard", async () => {
+  const shared = await sharedMap("X-Archipelago-Person");
+  try {
+    await shared.hook("cc-pat", "acc_pat", { hook_event_name: "PreToolUse", tool_name: "mcp__archipelago__whose", tool_input: {}, tool_use_id: "u1" });
+    // Sam's call with pat's tool use id, or with none: no run, never pat's.
+    assert.equal(await shared.whose("acc_sam", "u1"), "none");
+    assert.equal(await shared.whose("acc_sam"), "none");
+    assert.equal(await shared.whose("acc_pat"), "none", "a shared map never guesses, even for the same person");
+    // Pat's call with it: pat's run, and the id is still there for it after sam's try.
+    assert.equal(await shared.whose("acc_pat", "u1"), "cc-pat");
+  } finally {
+    await shared.loader.apply([]);
+  }
+  // A map not shared still takes the run last heard calling, as before.
+  const own = await sharedMap();
+  try {
+    await own.hook("cc-1", undefined, { hook_event_name: "PreToolUse", tool_name: "mcp__archipelago__whose", tool_input: {}, tool_use_id: "u1" });
+    assert.equal(await own.whose(undefined), "cc-1");
+  } finally {
+    await own.loader.apply([]);
+  }
+});
+
 test("an MCP client without hooks gets a session, and the session is its own recorded run", async () => {
   const nodes: Plugin = {
     id: "nodes",

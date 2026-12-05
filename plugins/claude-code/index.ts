@@ -77,7 +77,9 @@ export interface ClaudeCodeConfig extends LocalAccess {
   /**
    * On a shared map: the header a host in front sets to the signed-in person's id, on every request it
    * passes on. Each run started through it (a hooked session, or an MCP session such as claude.ai's or
-   * ChatGPT's) gets the fact `person`. Whatever a client sends as that person is dropped.
+   * ChatGPT's) gets the fact `person`. Whatever a client sends as that person is dropped. A run is then
+   * bound to its person: a hook or MCP request naming another person's session is refused (403, or MCP's
+   * "Session not found"), and a call of Claude Code's own MCP server is never given a run it can't name.
    */
   personHeader?: string;
 }
@@ -262,6 +264,22 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
     /** Calls of this server's tools, by tool use id, to the run that was about to make them. */
     const hearing = new Map<string, string>();
     let lastHearing: string | undefined;
+    /**
+     * On a shared map (`personHeader`), the person each run id was first heard from ("" for none), kept
+     * after the run ends: a request from anyone else never reaches that run, so a member who reads another's
+     * session id (on the exchange) can neither drive nor read their run.
+     */
+    const owners = new Map<string, string>();
+    /** Whether `person` may act in run `run`: the first to reach it binds it. Always, on a map not shared. */
+    const owns = (run: string, person: string | undefined): boolean => {
+      if (!config.personHeader) return true;
+      const owner = owners.get(run);
+      if (owner === undefined) {
+        owners.set(run, person ?? "");
+        return true;
+      }
+      return owner === (person ?? "");
+    };
 
     const runOf = (session: string): RunState => {
       let state = runs.get(session);
@@ -439,6 +457,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
       const run = `mcp-${id}`;
       const runCtx = ctx.intercept({ [META.actor]: agent, [META.run]: run });
       const state: RunState = { agent: runCtx.get<AgentRun>("agent.run"), invoke: runCtx.get<ActionInvoke>("action.invoke"), begun: false, seen: new Set(), queue: Promise.resolve() };
+      owns(run, person);
       sessions.set(id, { run, actor: agent, client: agent.id, state, last: Date.now(), ...(person ? { person } : {}) });
       return id;
     };
@@ -472,12 +491,15 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
       return rpc(msg, { runFor: () => run, tools: () => [...tools.values()], call: (tool, args, r) => sessionCall(s, tool, args, r ?? run), instructions: HOOKLESS });
     };
 
-    const mcp = (msg: JsonRpc) =>
+    /** Claude Code's own MCP calls, found through its hooks: only a run of the person asking, and on a shared map never a guess. */
+    const mcp = (msg: JsonRpc, person: string | undefined) =>
       rpc(msg, {
         runFor(toolUseId) {
-          const seen = toolUseId ? hearing.get(toolUseId) : undefined;
-          const session = seen ?? lastHearing;
-          if (toolUseId) hearing.delete(toolUseId);
+          const heard = toolUseId ? hearing.get(toolUseId) : undefined;
+          // Another person's call is not found: its tool use id stays for the run's own.
+          const seen = heard !== undefined && owns(heard, person) ? heard : undefined;
+          const session = seen ?? (config.personHeader ? undefined : lastHearing);
+          if (seen && toolUseId) hearing.delete(toolUseId);
           if (!session) return undefined;
           const state = runOf(session);
           return { run: session, actor, agent: state.agent, invoke: state.invoke, ...(seen ? { hooked: true } : {}) };
@@ -522,6 +544,9 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
           delete input.archipelago_person;
           const person = personOf(req, config.personHeader);
           if (person) input.archipelago_person = person;
+          // A run, or a subagent's in a session, is driven only by the person it began with.
+          const key = runIdOf(input);
+          if (!owns(input.session_id, person) || !owns(key, person)) return send(res, 403, { error: "this run is another person's" });
           res.setHeader(TRANSCRIPT_HEADER, await pageAnswer(input, page).catch(() => "send 0"));
           // A path on the session's machine means nothing here: it isn't kept as the run's fact.
           if (!files) {
@@ -537,7 +562,10 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
         if (path === "/mcp") {
           const header = req.headers["mcp-session-id"];
           const id = typeof header === "string" ? header : undefined;
-          const session = id ? sessions.get(id) : undefined;
+          const person = personOf(req, config.personHeader);
+          const known = id ? sessions.get(id) : undefined;
+          // Another person's session is not found: whoever read its id can neither drive it nor end it.
+          const session = known && (!config.personHeader || known.person === person) ? known : undefined;
           // A session this server doesn't know (it restarted): the client starts a new one.
           if (id && !session) return send(res, 404, { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Session not found" } });
           if (req.method === "DELETE" && id) {
@@ -547,11 +575,11 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
           if (req.method !== "POST") return send(res, 405);
           if (session) session.last = Date.now();
           const parsed = JSON.parse(await body(req)) as JsonRpc | JsonRpc[];
-          const opened = session || Array.isArray(parsed) ? undefined : sessionOf(parsed, personOf(req, config.personHeader));
+          const opened = session || Array.isArray(parsed) ? undefined : sessionOf(parsed, person);
           if (opened) res.setHeader("mcp-session-id", opened);
           // A session's own answers, `initialize` included: it is told what is recorded.
           const mine = session ?? (opened ? sessions.get(opened) : undefined);
-          const answer = (m: JsonRpc) => (mine ? sessionMcp(m, mine) : mcp(m));
+          const answer = (m: JsonRpc) => (mine ? sessionMcp(m, mine) : mcp(m, person));
           if (Array.isArray(parsed)) {
             const out = (await Promise.all(parsed.map(answer))).filter(Boolean);
             return out.length ? send(res, 200, out) : send(res, 202);
