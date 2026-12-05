@@ -56,10 +56,10 @@ export function lineOf(a: About | undefined): { text: string; title: string; cur
     a.port ? `on port ${a.port}` : "",
     sw
       ? current
-        ? "\nThe current map: every session connected to “current” reports here"
+        ? "\nThe current map: connected sessions report here"
         : sw.current
-          ? `\nNot the current map: sessions connected to “current” report to ${sw.current} (npm run map -- use ${a.map} switches them here)`
-          : `\nNo map is current: sessions connected to “current” report nowhere (npm run map -- use ${a.map})`
+          ? `\nNot the current map. Connected sessions report to ${sw.current}. To move them here, run: npm run map -- use ${a.map}`
+          : `\nNo map is current, so connected sessions report nowhere. To fix it, run: npm run map -- use ${a.map}`
       : "",
     a.commit ? `\nCommit ${a.commit.replace(/\+$/, "")}${a.commit.endsWith("+") ? ", with changes not committed" : ""}` : "",
     a.checkout ? `\nCode from ${a.checkout}` : "",
@@ -79,7 +79,7 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString();
 export function hotOf(hot: About["hot"], name: string, page?: HotState): { watch: string; on: boolean; lines: { text: string; bad: boolean }[] } | undefined {
   const f = hot?.folders[name];
   if (!hot || !f) return undefined;
-  if (!hot.on) return { watch: "not watched, as hot reload is off: restart after an edit. Until then, a page you reload can run newer code than the server", on: false, lines: [] };
+  if (!hot.on) return { watch: "not watched: restart the server after an edit", on: false, lines: [] };
   const off = [["server", f.server.unwatched] as const, ["page", f.page.unwatched] as const].filter(([, why]) => why);
   const lines = ([["Server", f.server], ["This page", page]] as const).flatMap(([side, s]) => [
     ...(s?.reloaded ? [{ text: `${side}: reloaded ${s.reloaded.entries.join(", ")} at ${clock(s.reloaded.time)}`, bad: false }] : []),
@@ -112,7 +112,7 @@ const STYLE = sheet(`
 
 const servingView: Plugin<{ hot?: PageHot } | undefined> = {
   id: "serving",
-  about: "Shows which map, commit and checkout the page is talking to.",
+  about: "Shows which map and which version of the code the page is using.",
   category: "data",
   inject: ["action.invoke", "slot.fill"],
   apply(ctx: Context, config) {
@@ -177,7 +177,7 @@ const servingView: Plugin<{ hot?: PageHot } | undefined> = {
           </div>`,
         )}
         ${rows.some((r) => r.hot?.on) &&
-        html`<p class="sv-note">The server and each open page reload on their own, so they can differ: for a moment, or until a problem shown here is fixed. Adding or removing a folder, or changing its archipelago.json, needs a restart.</p>`}
+        html`<p class="sv-note">The server and each open page reload on their own, so they can differ for a moment. Restart after you add or remove a folder, or change its archipelago.json.</p>`}
       </section>`;
     };
 

@@ -72,7 +72,7 @@ const excludeOf = (folder: string) =>
 
 const connectWrite: Plugin<ConnectWriteConfig> = {
   id: "connect-write",
-  about: "Writes each connected folder's Claude Code settings, and takes them out when it is disconnected.",
+  about: "Sets up Claude Code in a folder you connect, and cleans up when you disconnect it.",
   category: "agents",
   effects: [
     {

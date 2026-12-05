@@ -44,7 +44,7 @@ export function stateWords(doc: PluginDoc): string | undefined {
 
 /** Why its last change failed, when what ran before was kept: "Kept what ran before, 5 min ago: …". */
 export const keptWords = (doc: PluginDoc, now: number = Date.now()): string | undefined =>
-  doc.kept && `Kept what ran before, ${ago(doc.kept.time, now)}: ${doc.kept.message}`;
+  doc.kept && `Its last change failed ${ago(doc.kept.time, now)}, so the one before still runs: ${doc.kept.message}`;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -90,7 +90,7 @@ export function failureOf(doc: PluginDoc, now: number = Date.now()): { error: st
   if (doc.stuck || (!doc.error && doc.state !== "failed")) return undefined;
   const w = doc.where ?? {};
   const look = [
-    w.file ? `${shortPath(w.file)}, where it threw` : w.module ? `${shortPath(w.module)}, its module` : "",
+    w.file ? `${shortPath(w.file)}, where it broke` : w.module ? `${shortPath(w.module)}, its module` : "",
     w.log ? (w.log.startsWith("the ") ? w.log : `the log, ${w.log}`) : "",
   ].filter(Boolean);
   return {
@@ -110,15 +110,15 @@ export function undoTag(e: EffectDef): string {
 
 /** Why nothing is listed, when nothing is: none declared is not none. Undefined when effects are listed and all were read. */
 export function effectsMissing(doc: PluginDoc): string | undefined {
-  if (doc.stuck) return "It is off until a restart, so it may have more effects than are shown here.";
-  if (doc.effectsUnread) return doc.effects?.length ? "Part of it failed to load, so there may be more." : "It failed to load, so its outside effects can't be read.";
-  return doc.effects?.length ? undefined : "No outside effects declared.";
+  if (doc.stuck) return "It is off until a restart, so it may do more than shown here.";
+  if (doc.effectsUnread) return doc.effects?.length ? "Part of it failed to load, so there may be more." : "It failed to load, so what it does outside the map is unknown.";
+  return doc.effects?.length ? undefined : "It says it does nothing outside the map.";
 }
 
 /** What a declaration is worth, said wherever one is shown. */
-export const LABEL = "Plugins declare their own effects and nothing checks them, so one can be left out.";
+export const LABEL = "Each plugin says this about itself. Nothing checks it.";
 /** What an irreversible mark on an action means. */
-export const IRREVERSIBLE = "It has an effect outside the map that can't be undone. Any changes it makes to the map can be.";
+export const IRREVERSIBLE = "What it does outside the map can't be undone.";
 
 /** A thing the view names, and where it opens: a view, the Map on a query, a run, or another plugin. */
 export interface Named {
@@ -194,9 +194,9 @@ export function countsOf(doc: PluginDoc, all: PluginDoc[] = []): Count[] {
     out.push({ key: "kinds", label, items: kinds });
   }
   if (a.links.length) out.push({ key: "links", label: n(a.links.length, "kind of link", "kinds of link"), items: a.links.map((t) => ({ title: t.name })) });
-  if (doc.actions.length) out.push({ key: "actions", label: n(doc.actions.length, "action"), items: doc.actions.map((x) => ({ title: x.irreversible ? `${x.title} (irreversible)` : x.title })) });
+  if (doc.actions.length) out.push({ key: "actions", label: n(doc.actions.length, "action"), items: doc.actions.map((x) => ({ title: x.irreversible ? `${x.title} (can't be undone)` : x.title })) });
   const nodes = doc.places.reduce((s, p) => s + p.nodes, 0);
-  if (nodes) out.push({ key: "says", label: `${n(nodes, "node")} for agents`, to: { title: "Context interface", view: "harness" } });
+  if (nodes) out.push({ key: "says", label: `${n(nodes, "message")} for agents`, to: { title: "Context interface", view: "harness" } });
   const act = doc.activity;
   if (act && act.said + act.refused + act.acted) {
     const parts = [act.said ? `said ${n(act.said, "time")}` : "", act.refused ? `refused ${act.refused}` : "", act.acted ? n(act.acted, "act") : ""].filter(Boolean);
@@ -216,10 +216,10 @@ export const CATEGORIES = [
   { key: "views", title: "Views", doc: "Ways to look at the map." },
   { key: "kinds", title: "Kinds of item", doc: "What the map can hold, and the links between items." },
   { key: "agents", title: "Agents", doc: "How agents reach the map, and what it says to them." },
-  { key: "data", title: "Data", doc: "How items are made, checked, traced, kept, brought in and synced." },
+  { key: "data", title: "Data", doc: "Making, checking, keeping and syncing items." },
   { key: "apps", title: "Apps", doc: "Work built on the map for one job." },
   { key: "look", title: "Look", doc: "Colours, type and themes." },
-  { key: "system", title: "System", doc: "What the page and the map stand on." },
+  { key: "system", title: "System", doc: "What the page and the map need to run." },
 ] as const;
 export type Category = (typeof CATEGORIES)[number]["key"];
 

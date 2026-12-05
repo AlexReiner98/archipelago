@@ -171,7 +171,7 @@ the sets between that touched it. Its arrow shows the item whole at both points
 so another view opens it at a change: Activity's "Changes since" on a change set
 opens it from just before that set.
 
-**By change set** shows the same stretch of the log as its change sets
+**By change** shows the same stretch of the log as its change sets
 (`history.since`, 100 a page), oldest first. Each has its action, reason,
 time and, where it was undone, by which set. Under it are its steps in
 order: made, set (from → to), gone, linked and unlinked, each item by its

@@ -1,14 +1,17 @@
 /**
  * The document plugin, page side: the view "Document", in the region
- * `center`. It reads a part of the map top to bottom as one page: each
- * section an item, with its note, and what is part of it nested beneath,
- * work as a checklist (outline.ts says what goes where).
+ * `center`. It reads a part of the map as a document, the Guide's way
+ * (reader.ts, which the Guide draws with too): contents on the left, one
+ * section at a time, its parts folded to their first lines, previous and
+ * next at the foot. Each section is an item with its note, what is part of
+ * it beneath, work as a checklist (outline.ts says what goes where).
  *
  * - The sections are the view's `document.sections` (ids, in order), else
- *   the roots of its query (`find.query`).
+ *   the roots of its query (`find.query`). The one open is
+ *   `document.open`, else the first.
  * - A title opens its item (`here.item`), the same page as anywhere else.
  * - It only shows, live: the map changes, the document follows.
- * - Printed, it is the document alone.
+ * - Printed, it is the whole document, every part open.
  */
 import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
@@ -19,6 +22,7 @@ import { KEYS } from "../../spec/here.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { sheet } from "../../spec/style.ts";
+import { Chapter, Fold, READER, Reader, type Part } from "./reader.ts";
 import type { FindIndex } from "../find/index.ts";
 import { mark } from "./marks.ts";
 import { inline, parse, type Block, type Span } from "../item/note.ts";
@@ -29,58 +33,45 @@ const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown 
 export const QUERY = "find.query";
 /** A view's sections, in order: item ids. */
 export const SECTIONS = "document.sections";
+/** The section open: an item id. */
+export const OPEN = "document.open";
 /** The most items a query's roots are read from. */
 const LIMIT = 1000;
 
 const STYLE = sheet(`
-.dc { height:100%; overflow:auto; container-type:inline-size; }
-.dc-page { max-width:48rem; margin:0 auto; padding:var(--space-5) var(--space-5) calc(var(--space-5) * 4); color:var(--fg); font-family:var(--font); font-size:17px; line-height:1.65; }
-.dc-toc { margin:0 0 8px; }
-.dc-toc-h { color:var(--dim); font-size:.8em; letter-spacing:.06em; text-transform:uppercase; margin:0 0 6px; }
-.dc-toc ol { list-style:none; margin:0; padding:0; }
-.dc-toc li { margin:0; }
-.dc-toc a { display:block; padding:3px 0; color:var(--fg); cursor:pointer; }
-.dc-toc a:hover { color:var(--pick); }
-.dc-sec { margin:0 0 10px; }
-.dc-h { cursor:pointer; margin:1.1em 0 .3em; line-height:1.3; }
-.dc-h:hover { color:var(--pick); }
-h2.dc-h { font-size:1.45em; padding-top:.6em; border-top:1px solid var(--line); }
-h3.dc-h { font-size:1.15em; }
-h4.dc-h, h5.dc-h { font-size:1em; }
-.dc-note { margin:0 0 .4em; }
-.dc-note p { margin:.35em 0; }
-.dc-note ul, .dc-note ol { margin:.3em 0; padding-left:1.4em; }
-.dc-note table { border-collapse:collapse; margin:.5em 0; }
-.dc-note th, .dc-note td { border:1px solid var(--line); padding:3px 8px; text-align:left; vertical-align:top; }
-.dc-note blockquote { margin:.4em 0; padding-left:10px; border-left:3px solid var(--line); color:var(--dim); }
-.dc-note .sub { font-weight:600; margin:.6em 0 .2em; }
-.dc-pic { display:block; margin:.8em 0 1em; position:relative; left:50%; transform:translateX(-50%); width:min(1600px, 100cqw - 48px); text-align:center; }
+.dc { height:100%; }
+.dc-note p { margin:var(--space-2) 0; }
+.dc-note table { border-collapse:collapse; margin:var(--space-3) 0; font-size:var(--text-m); }
+.dc-note th, .dc-note td { border-bottom:1px solid var(--line); padding:var(--space-2) var(--space-4) var(--space-2) 0; text-align:left; vertical-align:top; }
+.dc-pic { display:block; margin:.8em 0 1em; text-align:center; }
 .dc-pic a { display:inline-block; max-width:100%; cursor:zoom-in; }
-.dc-pic img { display:block; box-sizing:border-box; max-width:100%; height:auto; border:1px solid var(--line); border-radius:var(--radius, 4px); }
-.dc-cap { display:block; margin:.35em auto 0; max-width:46rem; color:var(--dim); font-size:.85em; }
-.dc-work { list-style:none; padding-left:0; margin:.2em 0 .5em; }
-.dc-work li { margin:.15em 0; }
+.dc-pic img { display:block; box-sizing:border-box; max-width:100%; height:auto; border:1px solid var(--line); border-radius:var(--radius); }
+.dc-cap { display:block; margin:.35em auto 0; color:var(--dim); font-size:var(--text-m); }
+.dc-h { cursor:pointer; margin:var(--space-4) 0 var(--space-1); font-size:var(--text-l); }
+.dc-h:hover { color:var(--pick); }
+.dc-work { list-style:none; padding-left:0 !important; margin:var(--space-2) 0 var(--space-3); }
+.dc-work li { margin:var(--space-1) 0; }
 .dc-work .mk { display:inline-block; width:1.3em; }
 .dc-work .t { cursor:pointer; }
 .dc-work .t:hover { color:var(--pick); }
 .dc-work .done { color:var(--dim); text-decoration:line-through; }
-.dc-work .dc-note { margin-left:1.3em; color:var(--dim); }
 .dc-work .dc-work { margin-left:1.3em; }
 .dc-empty { color:var(--dim); padding:40px 0; text-align:center; }
+.dc-print { display:none; }
 @media print {
   body * { visibility:hidden; }
-  .dc-page, .dc-page * { visibility:visible; }
-  .dc-page { position:absolute; left:0; top:0; max-width:none; color:#000; }
-  .dc-toc { display:none; }
-  .dc-h { break-after:avoid; }
-  .dc-pic { break-inside:avoid; left:0; transform:none; width:auto; }
-  .dc-cap { color:#444; }
+  .dc-print, .dc-print * { visibility:visible; }
+  .dc-print { display:block; position:absolute; left:0; top:0; color:#000; }
+  .dc-print .rd-doc { max-width:none; break-after:page; }
+  .dc-print .rd-next, .dc-print .rd-sec > h3 span { display:none; }
+  .dc-h, .rd-sec > h3 { break-after:avoid; }
+  .dc-pic { break-inside:avoid; }
 }
 `);
 
 const document_: Plugin = {
   id: "document",
-  about: "The Document view: a part of the map read top to bottom as one page, its parts nested and its work as a checklist.",
+  about: "Read part of the map as one page, with its work as a checklist.",
   category: "views",
   inject: ["find.index", "here.declare", "here.read", "here.set", "slot.fill"],
   apply(ctx: Context) {
@@ -88,6 +79,7 @@ const document_: Plugin = {
     const here = ctx.get<HereRead>("here.read");
     const set = ctx.get<HereSet>("here.set");
     ctx.get<HereDeclare>("here.declare").declare({ key: SECTIONS, scope: "page", doc: "The sections the Document view reads, in order: item ids." });
+    ctx.get<HereDeclare>("here.declare").declare({ key: OPEN, scope: "page", doc: "The section the Document view has open: an item id." });
 
     const useHere = <T extends Json>(key: string): T | undefined => {
       const [v, setV] = useState<T | undefined>(here.get<T>(key));
@@ -125,14 +117,19 @@ const document_: Plugin = {
       : b.k === "quote" ? html`<blockquote><${Spans} text=${b.text} /></blockquote>`
       : b.k === "code" ? html`<pre>${b.text}</pre>`
       : html`<table><thead><tr>${b.head.map((c) => html`<th><${Spans} text=${c} /></th>`)}</tr></thead><tbody>${b.rows.map((r) => html`<tr>${r.map((c) => html`<td><${Spans} text=${c} /></td>`)}</tr>`)}</tbody></table>`;
-    /** A note whole: in a document nothing folds. */
+    /** A note: its lead, and each of its own headings as a subheading. */
     const Note = ({ text }: { text: string }) => {
       if (!text.trim()) return null;
       const n = parse(text);
       return html`<div class="dc-note">
         ${n.lead.map((b) => html`<${BlockView} b=${b} />`)}
-        ${n.sections.map((s) => html`<div class="sub">${s.title}</div>${s.blocks.map((b) => html`<${BlockView} b=${b} />`)}`)}
+        ${n.sections.map((s) => html`<div class="rd-sub">${s.title}</div>${s.blocks.map((b) => html`<${BlockView} b=${b} />`)}`)}
       </div>`;
+    };
+    /** A note's first paragraph or so: what a folded part shows. */
+    const Lead = ({ text }: { text: string }) => {
+      const b = parse(text).lead[0];
+      return b ? html`<div class="dc-note"><${BlockView} b=${b} /></div>` : null;
     };
     const noteOf = (n: Node) => (typeof n.row.fields.note === "string" ? n.row.fields.note : "");
 
@@ -149,39 +146,77 @@ const document_: Plugin = {
       })}
     </ul>`;
 
-    /** A section: its title as a heading, its note, then its parts, work gathered as a checklist where it falls. */
-    const Section = ({ n }: { n: Node }): unknown => {
-      const level = Math.min(5, n.depth + 2);
+    /** Parts under a heading: work gathered as a checklist where it falls, the rest as headings with their notes. */
+    const runsOf = (nodes: Node[]) => {
       const runs: Node[][] = [];
-      for (const c of n.children) {
+      for (const c of nodes) {
         const last = runs[runs.length - 1];
         if (isWork(c) && last && isWork(last[0]!)) last.push(c);
         else runs.push([c]);
       }
-      return html`<div class="dc-sec" id=${`dc-${n.row.id}`}>
-        ${h(`h${level}`, { class: "dc-h", title: "Open this item", onClick: () => open(n.row.id) }, String(n.row.fields.title ?? n.row.id))}
-        <${Note} text=${noteOf(n)} />
-        ${runs.map((run) => (isWork(run[0]!) ? html`<${Work} nodes=${run} />` : html`<${Section} n=${run[0]} />`))}
-      </div>`;
+      return runs;
     };
+    const Parts = ({ nodes }: { nodes: Node[] }): unknown =>
+      runsOf(nodes).map((run) => (isWork(run[0]!) ? html`<${Work} nodes=${run} />` : html`<${Section} n=${run[0]} />`));
+    /** A part inside a part: its title as a heading, its note, its own parts. */
+    const Section = ({ n }: { n: Node }): unknown => html`<div id=${`dc-${n.row.id}`}>
+      ${h(`h${Math.min(5, n.depth + 2)}`, { class: "dc-h", title: "Open this item", onClick: () => open(n.row.id) }, String(n.row.fields.title ?? n.row.id))}
+      <${Note} text=${noteOf(n)} />
+      <${Parts} nodes=${n.children} />
+    </div>`;
+    /** A part of the open section: folded to its first lines, as the Guide's sections are. */
+    const Part_ = ({ n, opened }: { n: Node; opened: boolean }) => {
+      const note = noteOf(n);
+      const short = !n.children.length && note.length <= 280;
+      return html`<${Fold} id=${`dc-${n.row.id}`} head=${String(n.row.fields.title ?? n.row.id)} short=${short} opened=${opened} preview=${html`<${Lead} text=${note} />`}>
+        <p><a title="Open this item" onClick=${() => open(n.row.id)}>Open its page</a></p>
+        <${Note} text=${note} />
+        <${Parts} nodes=${n.children} />
+      </${Fold}>`;
+    };
+    /** One section of the document: its note, then its parts, work as a checklist. */
+    const Body = ({ n, all }: { n: Node; all: boolean }) =>
+      isWork(n)
+        ? html`<${Note} text=${noteOf(n)} /><${Work} nodes=${n.children} />`
+        : html`<${Note} text=${noteOf(n)} />
+          ${runsOf(n.children).map((run) => (isWork(run[0]!) ? html`<${Work} nodes=${run} />` : html`<${Part_} key=${run[0]!.row.id} n=${run[0]} opened=${all} />`))}`;
 
     const View = () => {
       const idx = useIndex();
       const q = useHere<string>(QUERY) ?? "";
       const named = useHere<Id[]>(SECTIONS);
+      const at = useHere<Id>(OPEN);
+      const [printing, setPrinting] = useState(false);
+      useEffect(() => {
+        const on = () => setPrinting(true);
+        const off = () => setPrinting(false);
+        addEventListener("beforeprint", on);
+        addEventListener("afterprint", off);
+        return () => (removeEventListener("beforeprint", on), removeEventListener("afterprint", off));
+      }, []);
       const src = { item: (id: Id) => idx.item(id), linksOf: (id: Id) => idx.linksOf(id), hidden: (r: { type: string; fields: Record<string, Json> }) => idx.closed(r as never) && base(r.type) !== "work" };
       const found = Array.isArray(named) && named.length ? [] : idx.run(q, LIMIT).items.map((r) => r.id);
       const nodes = outline(sections(Array.isArray(named) ? named : undefined, found, src), src);
-      const jump = (id: Id) => document.getElementById(`dc-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-      return html`<div class="dc"><div class="dc-page">
-        ${nodes.length > 2 && html`<nav class="dc-toc"><div class="dc-toc-h">Contents</div><ol>${nodes.map((n) => html`<li key=${n.row.id}><a onClick=${() => jump(n.row.id)}>${String(n.row.fields.title ?? n.row.id)}</a></li>`)}</ol></nav>`}
-        ${nodes.length ? nodes.map((n) => (isWork(n) ? html`<${Work} nodes=${[n]} />` : html`<${Section} key=${n.row.id} n=${n} />`)) : html`<div class="dc-empty">${idx.ready() ? "Nothing to read here." : "Reading the map…"}</div>`}
-      </div></div>`;
+      const shown = nodes.find((n) => n.row.id === at) ?? nodes[0];
+      useEffect(() => void document.querySelector(".dc .rd-main")?.scrollTo(0, 0), [shown?.row.id]);
+      if (!shown) return html`<div class="dc-empty">${idx.ready() ? "Nothing to read here." : "Reading the map…"}</div>`;
+      const name = (n: Node) => String(n.row.fields.title ?? n.row.id);
+      const parts: Part[] = [{ title: "Contents", entries: nodes.map((n) => ({ key: n.row.id, label: name(n) })) }];
+      const go = (id: string) => set.set(OPEN, id);
+      const meta = (n: Node) => html`<a title="Open this item" onClick=${() => open(n.row.id)}>Open its page</a>${n.children.length > 0 && html`<span>${n.children.length === 1 ? "1 part" : `${n.children.length} parts`}</span>`}`;
+      return html`<div class="dc">
+        <${Reader} parts=${parts} open=${shown.row.id} onOpen=${go}>
+          <${Chapter} title=${name(shown)} meta=${meta(shown)} parts=${parts} open=${shown.row.id} onOpen=${go}>
+            <${Body} key=${shown.row.id} n=${shown} all=${false} />
+          </${Chapter}>
+        </${Reader}>
+        ${printing && html`<div class="dc-print">${nodes.map((n) => html`<div class="rd-doc" key=${n.row.id}><h2>${name(n)}</h2><${Body} n=${n} all=${true} /></div>`)}</div>`}
+      </div>`;
     };
 
     ctx.effect(() => {
       const style = document.createElement("style");
-      style.textContent = STYLE;
+      style.textContent = READER + STYLE;
       document.head.append(style);
       return () => style.remove();
     });

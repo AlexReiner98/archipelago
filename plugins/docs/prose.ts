@@ -29,7 +29,7 @@ export function Text({ text, Link }: { text: string; Link: LinkView }): unknown 
 /** Some blocks. A heading gets its anchor as an id, prefixed so it can't meet the page's own. */
 export function Blocks({ blocks, Link }: { blocks: Block[]; Link: LinkView }): unknown {
   return html`${blocks.map((b, k) => {
-    if (b.t === "h") return h(`h${Math.min(6, b.level + 2)}`, { key: k, id: `gd-${b.id}`, class: "gd-sub" }, html`<${Text} text=${b.text} Link=${Link} />`);
+    if (b.t === "h") return h(`h${Math.min(6, b.level + 2)}`, { key: k, id: `gd-${b.id}`, class: "rd-sub" }, html`<${Text} text=${b.text} Link=${Link} />`);
     if (b.t === "p") return html`<p key=${k}><${Text} text=${b.text} Link=${Link} /></p>`;
     if (b.t === "code") return html`<pre key=${k}><code>${b.text}</code></pre>`;
     if (b.t === "quote") return html`<blockquote key=${k}><${Blocks} blocks=${b.blocks} Link=${Link} /></blockquote>`;
@@ -37,7 +37,7 @@ export function Blocks({ blocks, Link }: { blocks: Block[]; Link: LinkView }): u
       const items = b.items.map((it, j) => html`<li key=${j}><${Blocks} blocks=${it} Link=${Link} /></li>`);
       return b.ordered ? html`<ol key=${k}>${items}</ol>` : html`<ul key=${k}>${items}</ul>`;
     }
-    return html`<div key=${k} class="gd-table"><table>
+    return html`<div key=${k} class="rd-table"><table>
       <thead><tr>${b.head.map((c, j) => html`<th key=${j}><${Text} text=${c} Link=${Link} /></th>`)}</tr></thead>
       <tbody>${b.rows.map((r, j) => html`<tr key=${j}>${r.map((c, i) => html`<td key=${i}><${Text} text=${c} Link=${Link} /></td>`)}</tr>`)}</tbody>
     </table></div>`;

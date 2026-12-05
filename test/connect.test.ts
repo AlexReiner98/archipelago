@@ -63,7 +63,7 @@ test("before connecting, the page says what the hooks send, where, and that undo
   assert.match(local, /on this computer/);
   assert.match(local, /read the transcript itself/);
   const far = sends("https://map.example/hook");
-  assert.match(far, /at map\.example\./);
+  assert.match(far, /at map\.example:/);
   assert.doesNotMatch(far, /this computer|read the transcript itself/);
   for (const s of [local, far]) assert.match(s, /prompts.*replies.*tool calls and their results.*branch.*token counts.*Undo can't take back/);
 });

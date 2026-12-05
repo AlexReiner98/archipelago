@@ -74,8 +74,8 @@ export function sends(hookUrl: string): string {
   const u = new URL(hookUrl);
   const local = ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname);
   return (
-    `Each connected session sends its events to this map, ${local ? "on this computer" : `at ${u.host}`}. They include your prompts, Claude's replies, ` +
-    "its tool calls and their results, the folder, its Git repository and branch, and sizes and token counts from its transcript. " +
+    `Each connected session sends what happens in it to this map, ${local ? "on this computer" : `at ${u.host}`}: your prompts, Claude's replies, ` +
+    "its tool calls and their results, the folder, its Git branch, and token counts. " +
     `${local ? "The map can also read the transcript itself. " : ""}Undo can't take back what was sent.`
   );
 }

@@ -79,7 +79,7 @@ export function tokensAt(get: (name: string) => string): Record<string, string> 
 
 const host: Plugin<BoxHostConfig> = {
   id: "box",
-  about: "Shows a plugin's own views in a sealed frame, acting as the plugin.",
+  about: "Shows a plugin's own views in a frame of their own.",
   category: "system",
   inject: ["slot.fill"],
   apply(ctx: Context, config: BoxHostConfig) {

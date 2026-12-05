@@ -59,7 +59,7 @@ const same = (a: Json | undefined, b: Json | undefined) => JSON.stringify(a) ===
 
 const origin: Plugin = {
   id: "origin",
-  about: "Finds where an item came from: the change that made it, and the run and call it was told in.",
+  about: "Finds where an item came from: who made it, and when.",
   category: "data",
   inject: ["action.register", "exchange.read", "graph.read"],
   apply(ctx: Context) {

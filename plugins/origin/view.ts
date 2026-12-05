@@ -44,7 +44,7 @@ const STYLE = sheet(`
 
 const view: Plugin = {
   id: "origin",
-  about: "On the item page: who made an item, and the run and call it was told in.",
+  about: "Shows on an item's page who made it, and in which run.",
   category: "data",
   inject: ["find.index", "here.read", "here.set", "slot.fill", "action.invoke"],
   apply(ctx: Context) {

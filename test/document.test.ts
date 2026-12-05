@@ -85,3 +85,15 @@ test("marks come from the base and the status's side, never the type's name", ()
   assert.equal(markToken(bases, { ...w, name: "profile", base: "profile" }, "todo"), "glyph-hexagon-fresh");
   assert.equal(drawn("glyph-hexagon-fresh"), '"⬡"');
 });
+
+test("the reader's way on stays within a chapter's part", async () => {
+  const { around } = await import("../plugins/document/reader.ts");
+  const parts = [
+    { title: "The path", entries: [{ key: "a", label: "A" }, { key: "b", label: "B" }] },
+    { title: "Plugins", entries: [{ key: "c", label: "C" }] },
+  ];
+  assert.deepEqual(around(parts, "a"), { prev: undefined, next: { key: "b", label: "B" } });
+  assert.deepEqual(around(parts, "b"), { prev: { key: "a", label: "A" }, next: undefined });
+  assert.deepEqual(around(parts, "c"), { prev: undefined, next: undefined });
+  assert.deepEqual(around(parts, "x"), {});
+});

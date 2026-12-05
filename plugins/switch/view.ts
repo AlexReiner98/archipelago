@@ -65,7 +65,7 @@ const SHEET = sheet(`
 
 const sw: Plugin = {
   id: "switch",
-  about: "Turns a plugin on or off, on the page and the server, as a change that can be undone.",
+  about: "Turns a plugin on or off, in a change you can undo.",
   category: "system",
   inject: ["action.invoke", "slot.fill"],
   apply(ctx: Context) {
@@ -113,11 +113,11 @@ const sw: Plugin = {
       const on = entries.some((e) => !e.off);
       if (plugin.stuck) {
         return html`<span class="sw" tabindex="0"><span class="sw-lock">restart</span>
-          <span class="sw-tip">${plugin.stuck}. Its switch can't turn it on before then.</span></span>`;
+          <span class="sw-tip">Restart the server to turn it on again. ${plugin.stuck}.</span></span>`;
       }
       if (on && needed(all).has(plugin.id)) {
         return html`<span class="sw" tabindex="0"><span class="sw-lock">needed</span>
-          <span class="sw-tip">The Plugins view or its undo stands on it, so it stays on here.</span></span>`;
+          <span class="sw-tip">This page needs it, so it stays on.</span></span>`;
       }
       const stopping = on ? stops(plugin.id, all) : [];
       const held = holds(plugin);
@@ -136,19 +136,19 @@ const sw: Plugin = {
         if (!out.ok) setErr(out.refused.message);
       };
       return html`<span class="sw">
-        ${err && html`<span class="sw-err" title=${err}>refused</span>`}
-        ${!on && leftN > 0 && html`<span class="sw-left">${items(leftN, leftMore)} without a type</span>`}
+        ${err && html`<span class="sw-err" title=${err}>not changed</span>`}
+        ${!on && leftN > 0 && html`<span class="sw-left">${items(leftN, leftMore)} hidden</span>`}
         <button class="sw-t" role="switch" aria-checked=${on ? "true" : "false"} aria-label=${`${plugin.id} ${on ? "on" : "off"}`} disabled=${busy} onClick=${flip}></button>
         <span class="sw-tip">${
           on
-            ? html`${stopping.length ? html`Turning it off also stops <b>${stopping.join(", ")}</b>.` : "Nothing else stands on it."}${
+            ? html`${stopping.length ? html`Turning it off also stops <b>${stopping.join(", ")}</b>.` : "Nothing else needs it."}${
                 held.items
-                  ? html` Its kinds (${held.kinds.join(", ")}) hold <b>${items(held.items, held.more)}</b>: they stay on the map unchanged, but no view shows them until it is back on.`
+                  ? html` Its <b>${items(held.items, held.more)}</b> stay on the map, hidden until you turn it back on.`
                   : ""
               }`
             : leftN
-              ? html`Off. <b>${items(leftN, leftMore)}</b> still have its kinds (${left.map((u) => `${u.type} ${u.items}${u.more ? "+" : ""}`).join(", ")}), unchanged, but no view shows them. Turn it on to see them again.`
-              : "Off. Turn it on."
+              ? html`<b>${items(leftN, leftMore)}</b> are hidden while it is off. Turn it on to see them.`
+              : "Turn it on to use it."
         }</span>
       </span>`;
     };
@@ -173,7 +173,7 @@ const sw: Plugin = {
         setRows((had) => [...(after ? (had ?? []) : []), ...page.items]);
         setNext(page.next);
       };
-      const was = u.plugin ? `last defined by ${u.plugin}, which is not loaded${u.seen ? ` (seen ${u.seen.slice(0, 10)})` : ""}` : "";
+      const was = u.plugin ? `from ${u.plugin}, which is gone${u.seen ? ` (last seen ${u.seen.slice(0, 10)})` : ""}` : "";
       return html`<div class="sw-row" data-type=${u.type}>
         <button onClick=${() => (rows ? setRows(undefined) : void read())} aria-expanded=${rows ? "true" : "false"}><span class="fd">${MARKS.fold()}</span>${u.type}</button>
         <span> ${items(u.items, !!u.more)}</span><span class="sw-was">${was}</span>
@@ -192,10 +192,10 @@ const sw: Plugin = {
       const kinds = (us: Untyped[]) => `${us.length} kind${us.length === 1 ? "" : "s"}`;
       return html`<section class="dk-list sw-gone">
         ${gone.length > 0 &&
-        html`<h3>Without a plugin<span>${sum(gone)} of ${kinds(gone)} whose plugin is not loaded. They stay on the map unchanged, but no view drawn from the types shows them, and no switch here brings them back. A plugin that defines the kind again shows them; schema.untyped lists them.</span></h3>
+        html`<h3>Items whose plugin is gone<span>${sum(gone)} of ${kinds(gone)}. They are still on the map, but hidden. Open a kind to see its items.</span></h3>
           <div class="sw-rows">${gone.map((u) => html`<${Gone} key=${u.type} u=${u} />`)}</div>`}
         ${never.length > 0 &&
-        html`<h3 class="sw-never">Never defined here<span>${sum(never)} of ${kinds(never)} no plugin was seen defining as a type. A loaded plugin may keep them as its own records without a type (the words plugin's node, the loaded plugin's loaded), or they are older than the schema's memory of who defined what; their items say which.</span></h3>
+        html`<h3 class="sw-never">Items of an unknown kind<span>${sum(never)} of ${kinds(never)} that no plugin here describes. Open a kind to see its items.</span></h3>
           <div class="sw-rows">${never.map((u) => html`<${Gone} key=${u.type} u=${u} />`)}</div>`}
       </section>`;
     };

@@ -36,7 +36,7 @@ import type { SlotFill } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { sheet } from "../../spec/style.ts";
 import { addUi, Button, Notice, Status, TOP } from "../../sdk/ui.ts";
-import { EVENTS, sends, TOKEN, withToken, type Setup } from "./setup.ts";
+import { sends, TOKEN, withToken, type Setup } from "./setup.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
@@ -89,7 +89,7 @@ const hidden = (text: string, token: string | undefined) => text.replaceAll(TOKE
 
 const connectView: Plugin = {
   id: "connect",
-  about: "The first moments of a new map: connect Claude Code, then see the first run land.",
+  about: "Helps you connect Claude Code to a new map and see its first work.",
   category: "agents",
   effects: [
     { does: "Asks the host for an access token, and shows it once.", starts: "When you press Make a token, on a map whose host makes tokens for the page.", undo: "no" },
@@ -176,7 +176,7 @@ const connectView: Plugin = {
       if (state?.writes) {
         return html`<div class="cn-local"><div class="cn-here-row">
           ${state.connected
-            ? html`<span class="cn-on" title=${`Its new Claude Code sessions report here, from a terminal or the desktop app: the map's hooks and MCP server are in ${setup.folder}'s settings, kept out of git.`}><${Status} tone="done">Connected</${Status}> Start a new Claude Code session in ${name}</span>
+            ? html`<span class="cn-on" title=${`New Claude Code sessions in ${setup.folder} report here, from a terminal or the desktop app. Its settings stay out of git.`}><${Status} tone="done">Connected</${Status}> Start a new Claude Code session in ${name}</span>
                 <${Button} link onClick=${() => act(AWAY, "clicked disconnect on the page")}>Disconnect</${Button}>`
             : html`<${Button} primary onClick=${() => act(HERE, "clicked connect on the page")}>Connect Claude Code in ${name}</${Button}>`}
         </div>${err && html`<${Notice} bad>${err}</${Notice}>`}${!state.connected && html`<div class="cn-sends">${sends(setup.hookUrl)}</div>`}</div>`;
@@ -184,7 +184,7 @@ const connectView: Plugin = {
       // The server writes no files (npm run dev): the one session that writes nothing.
       return setup.session
         ? html`<div class="cn-local">
-            <div class="cn-here" title=${`Run in ${setup.folder}: a Claude Code session that reports here, your own settings untouched.`}>${setup.session}</div>
+            <div class="cn-here" title=${`Run this in ${setup.folder}. It starts a Claude Code session that reports here, and leaves your own settings alone.`}>${setup.session}</div>
             <div class="cn-sends">${sends(setup.hookUrl)}</div>
           </div>`
         : null;
@@ -221,23 +221,23 @@ const connectView: Plugin = {
       const hooks = setup ? withToken(setup.install ?? setup.hooks, token) : "";
       return html`<div class="cn">
         <div class="cn-head">
-          <span class="t" title="Each Claude Code session then reports here: the hooks record every run, and the MCP server lets the agent read and change the map.">Connect Claude Code</span>
+          <span class="t" title="Then each Claude Code session reports here, and can read and change the map.">Connect Claude Code</span>
           ${needs && html`<${Button} primary onClick=${make}>Make a token</${Button}>`}
         </div>
         ${setup && html`
-          <div class="cn-row" title=${`Run in a terminal:\n${hidden(setup.mcp, token)}`}>
-            <span class="k">MCP</span><span class=${`v${needs ? " off" : ""}`}>${hidden(setup.mcp, token)}</span><${Copy} text=${mcp} off=${needs} />
+          <div class="cn-row" title=${`Run this in a terminal. It lets Claude Code read and change the map:\n${hidden(setup.mcp, token)}`}>
+            <span class="k">Map tools</span><span class=${`v${needs ? " off" : ""}`}>${hidden(setup.mcp, token)}</span><${Copy} text=${mcp} off=${needs} />
           </div>
           ${setup.install
-            ? html`<div class="cn-row" title=${`Run in a terminal: it saves the hook script to ~/.archipelago/hook.ts and adds ${EVENTS.length} hooks to ~/.claude/settings.json, keeping the rest. Every event goes to\n${setup.hookUrl}`}>
-                <span class="k">Hooks</span><span class=${`v${needs ? " off" : ""}`}>node -e … · ${EVENTS.length} hooks into ~/.claude/settings.json</span><${Copy} text=${hooks} off=${needs} />
+            ? html`<div class="cn-row" title=${`Run this in a terminal. It adds to ~/.claude/settings.json, and keeps what is there, so each session reports to\n${setup.hookUrl}`}>
+                <span class="k">Reporting</span><span class=${`v${needs ? " off" : ""}`}>node -e … · adds to ~/.claude/settings.json</span><${Copy} text=${hooks} off=${needs} />
               </div>`
-            : html`<div class="cn-row" title=${`Merge into ~/.claude/settings.json: every event goes to\n${setup.hookUrl}`}>
-                <span class="k">Hooks</span><span class=${`v${needs ? " off" : ""}`}>~/.claude/settings.json · ${EVENTS.length} hooks</span><${Copy} text=${hooks} off=${needs} />
+            : html`<div class="cn-row" title=${`Add this to ~/.claude/settings.json, so each session reports to\n${setup.hookUrl}`}>
+                <span class="k">Reporting</span><span class=${`v${needs ? " off" : ""}`}>for ~/.claude/settings.json</span><${Copy} text=${hooks} off=${needs} />
               </div>`}`}
         ${setup && html`<div class="cn-sends">${sends(setup.hookUrl)}</div>`}
         ${err && html`<${Notice} bad>${err}</${Notice}>`}
-        <div class="cn-wait" title="Start Claude Code in any repository: its run shows here as it begins."><span class="k cn-mark"></span><span>Waiting for the first run</span></div>
+        <div class="cn-wait" title="Start Claude Code in any folder. Its first run shows here as it begins."><span class="k cn-mark"></span><span>Waiting for the first run</span></div>
       </div>`;
     };
 

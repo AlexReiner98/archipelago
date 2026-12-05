@@ -14,17 +14,17 @@ export const scoped = (doc: PluginDoc) => doc.inject.some((k) => k.key === SCOPE
 
 /** How a plugin reads the map, from the keys it injects, in plain words. */
 export function accessOf(doc: PluginDoc): string[] {
-  if (doc.effectsUnread && !doc.inject.length) return ["It failed to load, so how it reads the map can't be read."];
+  if (doc.effectsUnread && !doc.inject.length) return ["It failed to load, so how it reads the map is unknown."];
   const wide = WIDE.filter((w) => doc.inject.some((k) => k.key === w));
   const out: string[] = [];
-  if (wide.length) out.push(`It can read every type through ${wide.join(", ")}. Those reads aren't limited or recorded.`);
+  if (wide.length) out.push(`It can read every kind of item, through ${wide.join(", ")}. Those reads aren't limited or noted.`);
   if (scoped(doc)) {
-    out.push("Its graph.scoped reads are limited to the types granted to it, and recorded.");
-    if (wide.length) out.push("That doesn't limit what it reads the other way.");
+    out.push("Some of its reads are limited to the kinds of item it was given, and noted.");
+    if (wide.length) out.push("That doesn't limit its other reads.");
   }
   if (!wide.length) {
-    if (!out.length) out.push("It doesn't ask for a direct way to read the map.");
-    out.push("It may still see other types through actions, the exchange or other plugins' capabilities.");
+    if (!out.length) out.push("It doesn't read the map directly.");
+    out.push("It may still see items through actions or other plugins.");
   }
   if (doc.effectsUnread) out.push("Part of it failed to load, so there may be more.");
   return out;

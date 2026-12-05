@@ -141,7 +141,7 @@ export const TRAIL_ID = "trail:";
 
 const trail: Plugin = {
   id: "trail",
-  about: "One run opened into a graph for the Landscape to draw: its turns, tool calls and what the map said, linked to the items they touched (page key trail.graph). Writes nothing.",
+  about: "Opens one agent's run on the Landscape, with the items it touched.",
   category: "views",
   inject: ["exchange.read", "exchange.watch", "graph.read", "here.read", "here.set", "here.declare"],
   apply(ctx: Context) {

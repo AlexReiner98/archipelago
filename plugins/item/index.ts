@@ -57,7 +57,7 @@ const QUERY = "find.query";
 
 const item: Plugin = {
   id: "item",
-  about: "The page for one item: its note, its fields, what it is tied to, and its history with undo.",
+  about: "The page for one item: its note, its fields, its links and its history.",
   category: "views",
   inject: ["find.index", "here.read", "here.set", "slot.fill", "slot.read", "slot.declare", "action.invoke"],
   apply(ctx: Context) {

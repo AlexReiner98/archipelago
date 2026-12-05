@@ -37,9 +37,14 @@ view follows any [theme](../plugins/style/README.md#themes), which may change it
 8. **Fewer lines and boxes.** A list sits in one panel, with one hairline
    between rows, not a border around each thing. No new colours, sizes or
    spacings: only the tokens.
-9. **Plain words, said once.** Sentence case, no jargon, no word the
-   status already says. Empty, loading and error states each say what to
-   do next.
+9. **Plain words, said once, for someone new.** Short sentences, one idea
+   each, in everyday words and sentence case. Say what it means for the
+   person, not how the system works. No internal terms (journal, change
+   set, fiber, slot, entry, runtime, edition, sealed, at rest, scrypt,
+   DPAPI, MCP, hooks) unless the person must act on them, and then say
+   what to do. Details go on hover or behind a click, never in the line.
+   No word the status already says. Empty, loading and error states each
+   say what to do next. `test/plain-words.test.ts` checks the terms.
 10. **After an action, say what happened, where the person is looking**:
     in the `Foot`, with **Undo**, and move the person on: the next item
     opens in view, with the focus in it. Anything done can also be taken
@@ -80,14 +85,12 @@ the code.
    - For each done item, can you see what was chosen?
    - Is there exactly one primary button?
    - Is any word, figure or status said twice?
+   - Would someone new understand every line in one read?
    - Is there a border, box, colour or size that isn't a token, or that
      doesn't separate two things?
    - Do the empty state and an error say what to do next?
    - Other scheme, wide, narrow: centred, nothing overflowing, the foot
      flush on the bottom with nothing under it?
-   For a deeper look, the Impeccable skill's critique (Nielsen's ten
-   heuristics, scored) is a good second opinion; install it outside this
-   repository.
 4. Fix every no and take the screenshot again. Stop after three rounds,
    and show the person the screenshot with what is still open: a model's
    critique of its own screen gets worse after a round or two, so a
@@ -101,19 +104,16 @@ the code.
   the GOV.UK task list, where only incomplete items get a coloured tag and
   completed ones are plain text, after research found people missed the
   incomplete ones among many tags
-  (the GOV.UK Design System's task list component,
-  [design-system.service.gov.uk](https://design-system.service.gov.uk/components/)).
-- **Fewer borders, de-emphasise the secondary**: Refactoring UI (Wathan and
-  Schoger), and Anthropic's frontend-design skill ("borders only when they
-  carry information").
+  ([GOV.UK Design System](https://design-system.service.gov.uk/components/)).
+- **Fewer borders**: Refactoring UI (Wathan and Schoger), and Anthropic's
+  frontend-design skill ("borders only when they carry information").
 - **A fixed set of parts and rules beats free critique**: DesignRepair
-  (ICSE 2025) found about 89% of issues in AI-built pages, 87% of its
-  reports real, by checking them against a design system; UICrit (UIST
-  2024) improved model critique by 55% with concrete examples.
-- **Check the rendered screen, not the code, and cap the rounds**:
-  Anthropic's Claude Code best practices (screenshot, compare, two or three
-  rounds); Duan et al. (CHI 2024) and later work, where a model's feedback
-  on its own screen gets less accurate over rounds.
+  (ICSE 2025) checked AI-built pages against a design system; UICrit
+  (UIST 2024) improved model critique with concrete examples.
+- **Plain words**: the GOV.UK style guide (short sentences, common words).
+- **Check the rendered screen, and cap the rounds**: Anthropic's Claude
+  Code best practices; Duan et al. (CHI 2024), where a model's feedback on
+  its own screen gets less accurate over rounds.
 - **Make the rule hard to skip**: Vercel's "Teaching agents product design"
   (2026), where agents left an available skill unused 56% of the time, so
   what can be checked by a test is.

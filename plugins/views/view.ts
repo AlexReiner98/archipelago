@@ -3,20 +3,20 @@
  * the views (pick.ts) from the fills in center and the `view` items in the
  * page's copy of the map, shows one (apply.ts), and draws:
  *
- * - in `top`: the page's name and one picker, the view shown, which opens
- *   the list. No tabs: the bar stays the same however many views there are;
- * - in `over`: the list, sections by part_of, typed to filter; Enter picks
- *   the first, Esc closes.
+ * - in `top`: the page's name and one picker, the view shown. No tabs: the
+ *   bar stays the same however many views there are.
  *
- * Ctrl+K is the command line's (the command plugin): the views are offered
- * there through `find.offer`, so one key goes to a view or an item.
+ * The picker and Ctrl+K open one list: the command line's (the command
+ * plugin, `command.open`). The views are offered there through `find.offer`:
+ * every view while nothing is typed, the one shown marked, and with words,
+ * the views and items that hold them. The picker needs the command plugin.
  *
  * The URL's hash names the view shown, so a link opens it. Home opens when
  * the hash names none. When something else sets `here.view` (an agent, a
  * link in a panel), the view of that kind shows.
  */
 import { h } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import htm from "htm";
 import type { Id } from "../../spec/common.ts";
 import type { HereDeclare, HereRead, HereSet } from "../../spec/here.ts";
@@ -48,23 +48,11 @@ const STYLE = sheet(`
 .vw-pick[aria-expanded="true"] .c svg { transform:rotate(-90deg); }
 .vw-pick:hover .c { color:var(--fg); }
 .vw-pick kbd { font:var(--text-xs)/1 var(--mono); color:var(--dim); border:1px solid var(--line); border-radius:var(--radius); padding:1px 3px; margin-left:var(--space-2); }
-.vw-veil { animation:vw-in .2s ease-out both; position:fixed; inset:0; display:flex; justify-content:center; align-items:flex-start; padding-top:12vh; background:color-mix(in srgb, var(--bg) 40%, transparent); }
-.vw-list { width:min(420px, calc(100vw - 32px)); max-height:60vh; display:flex; flex-direction:column; background:var(--panel); border:1px solid var(--line); border-radius:calc(var(--radius) + 4px); overflow:hidden; box-shadow:0 8px 28px color-mix(in srgb, var(--bg) 60%, transparent); }
-.vw-list input { font:inherit; background:var(--control); color:var(--fg); border:0; border-bottom:1px solid var(--line); padding:var(--space-3) var(--space-4); outline:none; }
-.vw-rows { overflow:auto; padding:var(--space-2) 0; }
-.vw-sec { padding:var(--space-3) var(--space-4) var(--space-1); color:var(--dim); font-size:var(--text-s); }
-.vw-row { display:flex; gap:var(--space-3); align-items:baseline; padding:var(--space-2) var(--space-4); cursor:pointer; }
-.vw-row:hover, .vw-row.at { background:color-mix(in srgb, var(--pick) 14%, transparent); }
-.vw-row .t { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.vw-row .k { color:var(--dim); font-size:var(--text-s); }
-.vw-row.on .t { color:var(--pick); }
-@keyframes vw-in { from { opacity:0; } }
-.vw-none { padding:var(--space-3) var(--space-4); color:var(--dim); }
 `);
 
 const views_: Plugin<Config> = {
   id: "views",
-  about: "Views: pick one, and the whole page changes to it. Home opens first.",
+  about: "Pick a view, and the whole page changes to it.",
   category: "views",
   inject: ["slot.fill", "slot.read", "slot.arrange", "here.declare", "here.read", "here.set", "find.index", "find.offer"],
   apply(ctx: Context, config: Config = {}) {
@@ -83,14 +71,9 @@ const views_: Plugin<Config> = {
     };
     const list = (): View[] => views(read.fills("center"), index.ready() ? index.run(`type:${TYPE}`, 200).items : [], parent, config);
 
-    // Listeners: a list that changes, and the list's open state.
+    // Listeners: a list that changes.
     const heard = new Set<() => void>();
     const tell = () => heard.forEach((on) => on());
-    let open = false;
-    const setOpen = (v: boolean) => {
-      open = v;
-      tell();
-    };
 
     /** Whether the view the page opened with has been settled: until then, here.view from the frame is not a pick. */
     let settled = false;
@@ -108,8 +91,6 @@ const views_: Plugin<Config> = {
     const pick = (v: View, chosen = true, keepHash = false) => {
       auto = !chosen;
       if (!keepHash) (away = undefined), clearTimeout(awayTimer);
-      // A view picked, from anywhere (the list, the command line, a link, an agent), closes the list.
-      open = false;
       show.show(v);
       // Only a choice goes in the URL: home shown on its own leaves it bare, so a reload opens home again.
       if (chosen && location.hash.slice(1) !== v.id) history.replaceState(null, "", `#${v.id}`);
@@ -195,95 +176,45 @@ const views_: Plugin<Config> = {
 
     const Name = () => html`<span class=${`${TOP.start} vw-name`}><b>Archipelago</b></span>`;
 
-    /** The one control in the bar: the view shown, opening the list. */
+    /** The one control in the bar: the view shown, opening the command line on every view. */
     const Picker = () => {
       useList();
+      const [open, setOpen] = useState(!!here.get(COMMAND_OPEN));
+      useEffect(() => here.watch(COMMAND_OPEN, (c) => setOpen(!!c.value)) as () => void, []);
       const now = show.shown();
-      return html`<button class=${`${TOP.start} vw-pick`} aria-expanded=${open} onClick=${() => setOpen(!open)} title="Every view, by section">
+      return html`<button class=${`${TOP.start} vw-pick`} aria-expanded=${open} onClick=${() => set.set(COMMAND_OPEN, open ? undefined : true)}
+        title="Go to a view or an item (Ctrl+K)">
         <span>${now?.title ?? "Views"}</span><span class="c">${MARKS.fold()}</span>
       </button>`;
     };
 
-    const List = () => {
-      const all = useList();
-      const [q, setQ] = useState("");
-      const [at, setAt] = useState(0);
-      const input = useRef<HTMLInputElement>(null);
-      useEffect(() => {
-        if (open) {
-          setQ("");
-          setAt(0);
-          setTimeout(() => input.current?.focus());
-        }
-      }, [open]);
-      if (!open) return null;
-      const found = search(all, q);
-      const now = show.shown();
-      const choose = (v: View | undefined) => {
-        // Closed inside the switch, so the list fades out with the view it was over.
-        if (v) faded(() => (pick(v), setOpen(false)), config);
-        else setOpen(false);
-      };
-      const key = (e: KeyboardEvent) => {
-        if (e.key === "Escape") setOpen(false);
-        else if (e.key === "Enter") choose(found[at]);
-        else if (e.key === "ArrowDown") (e.preventDefault(), setAt(Math.min(at + 1, found.length - 1)));
-        else if (e.key === "ArrowUp") (e.preventDefault(), setAt(Math.max(at - 1, 0)));
-      };
-      let n = 0;
-      return html`<div class="vw-veil" onClick=${(e: Event) => e.target === e.currentTarget && setOpen(false)}>
-        <div class="vw-list" role="dialog" aria-label="Views">
-          <input ref=${input} value=${q} placeholder="find a view" onInput=${(e: Event) => (setQ((e.target as HTMLInputElement).value), setAt(0))} onKeyDown=${key} />
-          <div class="vw-rows">
-            ${found.length === 0 && html`<div class="vw-none">No view holds those words.</div>`}
-            ${sections(found).map(
-              (s) => html`<div key=${s.title || "-"}>
-                ${s.title && html`<div class="vw-sec">${s.title}</div>`}
-                ${s.views.map((v) => {
-                  const i = n++;
-                  return html`<div key=${v.id} class=${`vw-row${i === at ? " at" : ""}${v.id === now?.id ? " on" : ""}`} onMouseEnter=${() => setAt(i)} onClick=${() => choose(v)}>
-                    <span class="t">${v.title}</span><span class="k">${v.home ? "home" : v.pinned ? "pinned" : ""}</span>
-                  </div>`;
-                })}
-              </div>`,
-            )}
-          </div>
-        </div>
-      </div>`;
-    };
-
-    // Ctrl+K is the command line's: the views are offered there, beside the items.
+    // The views in the command line: every one, by section, while nothing is typed; else those the words find.
     ctx.get<FindOffer>("find.offer").offer({
       of: "view",
-      list: (words, limit) =>
-        (words.length ? search(list(), words.join(" ")) : list()).slice(0, limit).map((v) => ({
+      list: (words, limit) => {
+        const now = show.shown();
+        const found = words.length ? search(list(), words.join(" ")).slice(0, limit) : sections(list()).flatMap((s) => s.views);
+        return found.map((v) => ({
           key: `view:${v.id}`,
           title: v.title,
-          hint: v.home ? "home" : v.section?.title,
+          hint: v.id === now?.id ? "shown" : v.home ? "home" : v.pinned ? "pinned" : v.section?.title,
           run: () => switchTo(v),
-        })),
+        }));
+      },
     });
-    // Escape closes the list wherever the focus is; so does the command line opening over it.
-    const escape = (e: KeyboardEvent) => {
-      if (open && e.key === "Escape") (e.preventDefault(), setOpen(false));
-    };
-    ctx.effect(() => here.watch(COMMAND_OPEN, (c) => c.value && open && setOpen(false)) as () => void);
     ctx.effect(() => {
       const style = document.createElement("style");
       style.textContent = STYLE + FADE_STYLE;
       document.head.append(style);
       addEventListener("hashchange", fromHash);
-      addEventListener("keydown", escape);
       return () => {
         style.remove();
         removeEventListener("hashchange", fromHash);
-        removeEventListener("keydown", escape);
       };
     });
     const fill = ctx.get<SlotFill>("slot.fill");
     fill.fill({ slot: "top", name: "name", view: Name });
     fill.fill({ slot: "top", name: "picker", view: Picker });
-    fill.fill({ slot: "over", name: "list", view: List });
     follow();
   },
 };

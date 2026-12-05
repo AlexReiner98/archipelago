@@ -31,18 +31,18 @@ switch ─▶ switch.set ─▶ page item (as page.set writes it) ─▶ page fo
 - **What it leaves** shows too. An on card's tip says how many items its
   kinds hold (the counts on its card): turned off, they stay on the graph
   unchanged, but no view shows them until it is back on. An off card says
-  how many it left without a type, beside its switch, from
+  how many items it hides ("12 items hidden"), beside its switch, from
   `schema.untyped` ([plugins/schema](../schema/README.md)): one read for
   every card, again whenever a card is turned on or off. Without the schema
   plugin nothing is shown.
-- **Without a plugin** is a list after the cards, for the untyped kinds no
+- **Items whose plugin is gone** is a list after the cards, for the untyped kinds no
   card answers for whose plugin, the one that last defined them, is not
   loaded at all (deleted outright, as `branch` was). No switch brings those
   back, so each kind is a row of its own, with its count and the plugin that
   last defined it; opened, it lists its items, 20 at a time
   (`schema.untyped` with `type`, bounded by `LIMIT_MAX`). The same read of
   `schema.untyped` serves the cards and this list.
-- **Never defined here** follows it, the same kind of rows, for untyped kinds
+- **Items of an unknown kind** follows it, the same kind of rows, for untyped kinds
   no plugin was ever seen defining. They are not plugin-less: a loaded plugin
   may keep its own records as items without a type (the words plugin's
   `node`, the loaded plugin's `loaded`), or the items are older than the

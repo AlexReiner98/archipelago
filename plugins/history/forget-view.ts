@@ -73,7 +73,7 @@ const STYLE = sheet(`
 
 const forgetView: Plugin = {
   id: "forget",
-  about: "Forgets an item from its page: what goes, what stays, which reasons go with it, confirmed by its title. Never undone.",
+  about: "Forget an item for good, from its page.",
   category: "system",
   inject: ["find.index", "here.read", "slot.fill", "action.invoke"],
   apply(ctx: Context) {
@@ -102,7 +102,7 @@ const forgetView: Plugin = {
       const open = async () => {
         setSaid(undefined);
         const r = await invoke.invoke<Json>({ action: "history.forgetting", input: { item: row.id }, authority: as, reason: "to see what a forget would take" });
-        if (!r.ok) return setSaid(r.refused.code === "action.unknown" ? "This map keeps no keys to forget with." : r.refused.message);
+        if (!r.ok) return setSaid(r.refused.code === "action.unknown" ? "This map can't forget items, because it isn't encrypted." : r.refused.message);
         setPlan(r.output as unknown as Plan);
       };
       if (!plan) return html`<${Button} onClick=${open}>Forget for good…</${Button}>${said && html`<span class="fg-dim">${said}</span>`}`;
@@ -124,25 +124,24 @@ const forgetView: Plugin = {
         const r = await invoke.invoke({ action: FORGET, input: { item: row.id, sets: [...picked] }, authority: as, reason: why.trim() || "asked to be forgotten" });
         if (!r.ok) return setSaid(r.refused.message);
         close();
-        setSaid(`Forgotten: ${lines.goes.length ? lines.goes.join("; ") : "its mark"}${picked.size ? `, and the reasons of ${picked.size} change(s)` : ""}.`);
+        setSaid(`Forgotten: ${lines.goes.length ? lines.goes.join("; ") : "its mark"}${picked.size ? `, and ${picked.size} reason(s)` : ""}.`);
       };
       return html`<div class="fg">
         <div class="fg-row"><strong>Forget “${title}”</strong><span style="margin-left:auto"><${Button} link onClick=${close}>Close</${Button}></span></div>
         <div class="fg-two">
-          <div class="fg-side goes"><div class="fg-dim">Goes, for good</div><ul class="fg-say">${lines.goes.map((l) => html`<li>${l}</li>`)}${!lines.goes.length && html`<li class="fg-dim">nothing sealed: only its mark</li>`}</ul></div>
+          <div class="fg-side goes"><div class="fg-dim">Erased for good</div><ul class="fg-say">${lines.goes.map((l) => html`<li>${l}</li>`)}${!lines.goes.length && html`<li class="fg-dim">nothing to erase: it is only marked as forgotten</li>`}</ul></div>
           <div class="fg-side stays"><div class="fg-dim">Stays</div><ul class="fg-say"><li>its id, ${row.id}</li>${lines.stays.map((l) => html`<li>${l}</li>`)}</ul></div>
         </div>
         <div>
-          <div class="fg-dim">Reasons that name it (${plan.mentions.read} change(s) read). Each ticked goes too; the rest keep why they were made.</div>
+          <div class="fg-dim">${plan.mentions.items.length ? `Changes whose reason names it (${plan.mentions.read} checked). Tick one to erase its reason too.` : `No change's reason names it (${plan.mentions.read} checked).`}</div>
           ${plan.mentions.items.map((m) => html`<label class="fg-pick" title=${`${m.id} · ${m.action} · ${m.actor} · ${m.committed}`}>
             <input type="checkbox" checked=${picked.has(m.id)} onChange=${() => toggle(m.id)} />
             <span>${m.reason ?? ""}${m.basis ? html` <span class="fg-dim">(${m.basis})</span>` : ""} <span class="fg-dim">${m.id}</span></span>
           </label>`)}
-          ${!plan.mentions.items.length && html`<div class="fg-dim">None among these.</div>`}
-          ${plan.mentions.next && html`<${Button} link onClick=${more}>Read further back</${Button}>`}
+          ${plan.mentions.next && html`<${Button} link onClick=${more}>Look further back</${Button}>`}
         </div>
-        <div class="fg-warn">This can't be undone. Copies outside the map are out of its reach: an export, a file an agent was given, a skill or memory file the map wrote, what a peer read before, a backup.</div>
-        <input type="text" placeholder="Why (kept, so don't name it)" value=${why} onInput=${(e: Event) => setWhy((e.target as HTMLInputElement).value)} />
+        <div class="fg-warn">This can't be undone. Copies outside the map stay: an export, a backup, a file given to an agent, or what another map synced.</div>
+        <input type="text" placeholder="Why? This is kept, so don't name the item" value=${why} onInput=${(e: Event) => setWhy((e.target as HTMLInputElement).value)} />
         <input type="text" placeholder=${`Type its title to confirm: ${title}`} value=${typed} onInput=${(e: Event) => setTyped((e.target as HTMLInputElement).value)} />
         <div class="fg-row">
           <${Button} primary disabled=${!confirmed(typed, title)} onClick=${go}>Forget it</${Button}>

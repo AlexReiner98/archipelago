@@ -106,7 +106,7 @@ const SHEET = sheet(`
 
 const view: Plugin = {
   id: "docs",
-  about: "Shows every running plugin: what it is for and what it adds.",
+  about: "Shows every plugin: what it is for and what it adds.",
   category: "views",
   inject: [KEY, "slot.declare", "slot.fill", "slot.read", "here.declare", "here.read", "here.set", "loader.tree"],
   apply(ctx: Context) {
@@ -311,7 +311,7 @@ const view: Plugin = {
       return html`<${UiPage}>
         <div class="dk">
           <h2>Plugins</h2>
-          <p class="dk-intro">${docs.length ? "The plugins you can turn on or off, by what they are for, each read from itself as it runs. Open a row for what it adds and what it does outside the map." : "Reading the plugins…"}</p>
+          <p class="dk-intro">${docs.length ? "Turn plugins on or off. Open one to see what it adds." : "Reading the plugins…"}</p>
           ${docs.length > 0 && html`<div class="dk-bar">
             <${Filter} label="Show" items=${filters} value=${show} onPick=${setShow} />
             <input aria-label="Find a plugin" placeholder="Find a plugin, or what it does" value=${q} onInput=${(e: any) => setQ(e.currentTarget.value)} />

@@ -1,8 +1,9 @@
 /**
- * The command line, page side: Ctrl+K (⌘K) opens the find line in the
- * region `over`, from any view. Type a name and Enter jumps to the item;
- * a term goes into the line, and Enter with no item sets the query.
- * Escape, a click outside or Ctrl+K again closes it.
+ * The command line, page side: Ctrl+K (⌘K), or the views picker, opens the
+ * find line in the region `over`, from any view: the one list of views and
+ * items. Type a name and Enter goes to it; a term goes into the line, and
+ * Enter with no item sets the query. Escape, a click outside or Ctrl+K again
+ * closes it.
  *
  * - Declares `command.open` (page scope): whether it is open. The keys set
  *   it; so may anything else, an agent included.
@@ -32,7 +33,7 @@ const STYLE = sheet(`
 
 const command: Plugin = {
   id: "command",
-  about: "Ctrl+K: the find line over the page, to go to a view or an item by name.",
+  about: "Press Ctrl+K, or click the view's name, to go to a view or an item.",
   category: "views",
   inject: ["find.line", "here.declare", "here.read", "here.set", "slot.fill"],
   apply(ctx: Context) {

@@ -115,7 +115,7 @@ export function Panel({ sections, S, set, reset, stats, reseed, fit, found }: {
   return html`
     <div class="fl-panel">
       <div class="fl-acts">
-        <button class="ui-btn link" onClick=${reseed} title="Start every particle from its seed again and settle">Settle again</button>
+        <button class="ui-btn link" onClick=${reseed} title="Lay the picture out again from the start">Settle again</button>
         <button class="ui-btn link" onClick=${fit} title="Fit the picture to the view (also: double-click the sea)">Fit</button>
         <button class="ui-btn link" onClick=${reset} title="Every dial back to where it started">Reset dials</button>
       </div>

@@ -67,7 +67,7 @@ interface Shown {
 
 const view: Plugin = {
   id: SELF,
-  about: "Shows how each plugin reads the map, and the record of scoped reads.",
+  about: "Shows which kinds of item each plugin may read, and what it read.",
   inject: ["graph.reads", STATE, "bridge.link", "here.set", "slot.fill"],
   apply(ctx: Context) {
     addUi(ctx);
@@ -141,20 +141,20 @@ const view: Plugin = {
 
     /** How much of the record there is: kept in memory, so it starts again with the server or this plugin. */
     const Kept = ({ state }: { state: State }) =>
-      html`<p class="gs-dim">The newest ${state.keep.toLocaleString()} reads are kept in memory, so the record starts again when the server restarts or graph-scope reloads, as it does when a grant changes. It began ${new Date(state.since).toLocaleString()}. It never holds an item's id or contents.</p>`;
+      html`<p class="gs-dim" title=${`Started ${new Date(state.since).toLocaleString()}`}>The newest ${state.keep.toLocaleString()} reads are kept until the server restarts, or what a plugin may read changes. Item ids and contents are never kept.</p>`;
 
     /** The record for one page: its newest reads, with more on a click. `quiet`: nothing at all when none is kept and nothing is granted. */
     const Reads = ({ filters, who, quiet, grants }: { filters: ReadFilter[]; who?: boolean; quiet?: boolean; grants: (state: State) => unknown }) => {
       const [limit, setLimit] = useState(FIRST);
       const shown = useReads(filters, limit);
       if (shown === undefined) return null;
-      if (shown === null) return html`<p class="gs-no">The record of scoped reads can't be read now.</p>`;
+      if (shown === null) return html`<p class="gs-no">This list can't be read right now.</p>`;
       const granted = grants(shown.state);
       // A plugin that doesn't ask for scoped reads has no record to speak of: its other reads are never in it.
       if (quiet && !granted && !shown.reads.length) return null;
       return html`
         ${granted}
-        ${shown.reads.length ? html`<${Rows} reads=${shown.reads} who=${who} runs=${true} />` : html`<p class="gs-dim">No scoped reads recorded.</p>`}
+        ${shown.reads.length ? html`<${Rows} reads=${shown.reads} who=${who} runs=${true} />` : html`<p class="gs-dim">No reads yet.</p>`}
         ${shown.more && (limit < LIMIT_MAX ? html`<p><${Button} link onClick=${() => setLimit(Math.min(limit * 5, LIMIT_MAX))}>Show more</${Button}></p>` : html`<p class="gs-dim">There are older reads than these ${LIMIT_MAX}.</p>`)}
         <${Kept} state=${shown.state} />
       `;
@@ -166,13 +166,13 @@ const view: Plugin = {
       const self = plugin.id === SELF;
       const own = (state: State) => {
         const given = state.grants.filter((g) => ids.includes(g.plugin));
-        if (!given.length) return scoped(plugin) ? html`<p>No types are granted to it, so each of its scoped reads is refused.</p>` : null;
-        return given.map((g) => html`<p key=${g.plugin}>Granted to ${g.plugin}: ${g.types.length ? g.types.join(", ") : "no types"}</p>`);
+        if (!given.length) return scoped(plugin) ? html`<p>It may read no kind of item, so each of these reads is turned away.</p>` : null;
+        return given.map((g) => html`<p key=${g.plugin}>${g.plugin} may read: ${g.types.length ? g.types.join(", ") : "nothing"}</p>`);
       };
       const every = (state: State) =>
         state.grants.length
-          ? html`<p>Grants:</p><ul>${state.grants.map((g) => html`<li key=${g.plugin}>${g.plugin}: ${g.types.length ? g.types.join(", ") : "no types"}</li>`)}</ul>`
-          : html`<p>No types are granted to any plugin, so every scoped read is refused.</p>`;
+          ? html`<p>What each plugin may read:</p><ul>${state.grants.map((g) => html`<li key=${g.plugin}>${g.plugin}: ${g.types.length ? g.types.join(", ") : "nothing"}</li>`)}</ul>`
+          : html`<p>No plugin may read any kind of item this way yet, so each such read is turned away.</p>`;
       return html`<section class="dk-sec gs">
         <h4>How it reads the map</h4>
         ${accessOf(plugin).map((s) => html`<p key=${s}>${s}</p>`)}
@@ -186,11 +186,11 @@ const view: Plugin = {
       const [open, setOpen] = useState(false);
       const shown = useReads([{ run }], LIMIT_MAX);
       if (shown === undefined) return null;
-      if (shown === null) return html`<span class="gs-run gs-no">scoped reads can't be read</span>`;
+      if (shown === null) return html`<span class="gs-run gs-no">reads can't be shown</span>`;
       const words = summary(shown.reads, shown.more);
       if (!words) return null;
       return html`<div class="gs-run">
-        <button class=${shown.reads.some((r) => !r.ok) ? "gs-no" : ""} aria-expanded=${open} title="Reads made through graph.scoped for this run. Other reads aren't recorded." onClick=${() => setOpen(!open)}><span class="fd">${MARKS.fold()}</span>${words}</button>
+        <button class=${shown.reads.some((r) => !r.ok) ? "gs-no" : ""} aria-expanded=${open} title="What plugins with limited access read for this run" onClick=${() => setOpen(!open)}><span class="fd">${MARKS.fold()}</span>${words}</button>
         ${open && html`<div class="gs"><${Rows} reads=${shown.reads.slice(0, FIRST)} who=${true} />${shown.reads.length > FIRST && html`<p class="gs-dim">The newest ${FIRST} are shown.</p>`}</div>`}
       </div>`;
     };

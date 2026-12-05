@@ -112,7 +112,7 @@ interface Registered {
 
 const agent: Plugin = {
   id: "agent",
-  about: "Hears what the map says to an agent at each moment of its work, and what the agent does.",
+  about: "Notes what the map tells an agent as it works, and what the agent does.",
   category: "system",
   inject: ["exchange.append"],
   apply(ctx: Context) {

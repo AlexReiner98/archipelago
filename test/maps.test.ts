@@ -476,13 +476,13 @@ test("the header says whether its map is the current one", () => {
   const a = { map: "live", commit: "abc1234", checkout: "/home/me/code/archipelago", port: 5300 };
   assert.deepEqual(lineOf({ ...a, switch: { current: "live" } }), {
     text: "live · current",
-    title: "Map live on port 5300\nThe current map: every session connected to “current” reports here\nCommit abc1234\nCode from /home/me/code/archipelago",
+    title: "Map live on port 5300\nThe current map: connected sessions report here\nCommit abc1234\nCode from /home/me/code/archipelago",
     current: true,
   });
   const other = lineOf({ ...a, map: "try", switch: { current: "live" } })!;
   assert.equal(other.text, "try · not current");
   assert.equal(other.current, false);
-  assert.match(other.title, /Not the current map: sessions connected to “current” report to live \(npm run map -- use try/);
+  assert.match(other.title, /Not the current map\. Connected sessions report to live\. To move them here, run: npm run map -- use try/);
   assert.match(lineOf({ ...a, switch: {} })!.title, /No map is current/);
   assert.equal(lineOf(a)!.current, undefined, "a server that doesn't say the switch: nothing about it");
 });
@@ -544,7 +544,7 @@ test("the Plugins view says whether each folder is watched, what reloaded on eac
   // Off: it claims nothing, whatever is kept.
   const off = hotOf(about({ unwatched: "hot reload is off" }, { unwatched: "hot reload is off" }, false), "shop")!;
   assert.deepEqual([off.on, off.lines], [false, []]);
-  assert.match(off.watch, /^not watched, as hot reload is off/);
+  assert.match(off.watch, /^not watched: restart the server after an edit/);
   // Each side's own: one may be watched when the other isn't.
   assert.deepEqual([hotOf(about({ unwatched: "EMFILE" }), "shop")!.watch, hotOf(about({}, { unwatched: "EMFILE" }), "shop")!.watch], [
     "not watched on the server side: EMFILE; restart to watch it",

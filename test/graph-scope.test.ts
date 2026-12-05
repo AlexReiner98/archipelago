@@ -356,16 +356,16 @@ test("the page is given the record and the grants, and never graph.scoped", asyn
 test("the views' words: how a plugin reads the map, whose reads a card shows, and a run's reads in one line", () => {
   const doc = (over: Partial<PluginDoc>, ...keys: string[]): PluginDoc => ({ id: "p", side: "server", state: "active", position: [0], inject: keys.map((key) => ({ key })), provides: [], actions: [], places: [], ...over });
   const said = (d: PluginDoc) => accessOf(d).join(" ");
-  assert.match(said(doc({}, "graph.read", "graph.watch")), /every type through graph\.read, graph\.watch\. Those reads aren't limited or recorded/);
-  assert.match(said(doc({}, "graph.stage")), /every type through graph\.stage/);
+  assert.match(said(doc({}, "graph.read", "graph.watch")), /every kind of item, through graph\.read, graph\.watch\. Those reads aren't limited or noted/);
+  assert.match(said(doc({}, "graph.stage")), /every kind of item, through graph\.stage/);
   const only = said(doc({}, "graph.scoped"));
-  assert.match(only, /limited to the types granted/);
-  assert.match(only, /may still see other types/);
-  assert.doesNotMatch(only, /every type/);
+  assert.match(only, /limited to the kinds of item it was given/);
+  assert.match(only, /may still see items/);
+  assert.doesNotMatch(only, /every kind/);
   // Both: the scoped reads' limit isn't the plugin's.
-  assert.match(said(doc({}, "graph.scoped", "graph.read")), /every type through graph\.read.*doesn't limit what it reads the other way/);
-  assert.match(said(doc({}, "slot.fill")), /doesn't ask for a direct way.*may still see/);
-  assert.match(said(doc({ effectsUnread: true, state: "failed" })), /can't be read/);
+  assert.match(said(doc({}, "graph.scoped", "graph.read")), /every kind of item, through graph\.read.*doesn't limit its other reads/);
+  assert.match(said(doc({}, "slot.fill")), /doesn't read the map directly.*may still see/);
+  assert.match(said(doc({ effectsUnread: true, state: "failed" })), /is unknown/);
   assert.match(said(doc({ effectsUnread: true }, "graph.scoped")), /there may be more/);
 
   // A record names a plugin. A card is named for its folder, which may be none of its plugins.

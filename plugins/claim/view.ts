@@ -112,7 +112,7 @@ const span = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : ms < 
 
 const plugin: Plugin = {
   id: "claim",
-  about: "The shared plan agents agreed on, kept on the map: each agent's intents on a time line, what each built on, and what is held now.",
+  about: "Shows which agent is changing which files, and who waited for whom.",
   category: "agents",
   inject: ["claim.read", "here.read", "here.set", "here.declare", "slot.fill", "slot.read"],
   apply(ctx: Context) {
@@ -248,7 +248,7 @@ const plugin: Plugin = {
         const on = i.after.map((a) => byId.get(a)).filter((a): a is IntentView => !!a);
         const holders = on.length ? on : [];
         if (i.asked)
-          ev.push({ t: i.asked, key: `a${i.id}`, body: html`${who(i.run, i.agent)} asked for ${files(i.files)}, held by ${holders.length ? holders.map((h, k) => html`${k ? ", " : ""}${who(h.run, h.agent)}`) : "another agent"}: it waits rather than leave its task half done` });
+          ev.push({ t: i.asked, key: `a${i.id}`, body: html`${who(i.run, i.agent)} asked for ${files(i.files)}, held by ${holders.length ? holders.map((h, k) => html`${k ? ", " : ""}${who(h.run, h.agent)}`) : "another agent"}, and waits for them` });
         ev.push({
           t: i.since,
           key: `s${i.id}`,
@@ -277,7 +277,7 @@ const plugin: Plugin = {
       if (!files.length) return null;
       const chip = (x: Hold) =>
         x.unheard
-          ? html`<span class="sp-chip sp-unheard" style=${{ color: hue(x.run) }} title=${`claimed${x.intent ? `: ${x.intent}` : ""}. The map has not heard from this run since it restarted: the hold ends on its own, and any agent may end it now (claim.release)`}>◍ ${x.title} · not heard since restart</span>`
+          ? html`<span class="sp-chip sp-unheard" style=${{ color: hue(x.run) }} title=${`claimed${x.intent ? `: ${x.intent}` : ""}. This agent hasn't been heard from since the server restarted. Its hold ends on its own, or any agent can end it now.`}>◍ ${x.title} · not heard since restart</span>`
           : html`<span class="sp-chip" style=${{ color: hue(x.run) }} title=${x.how === "claimed" ? `claimed${x.intent ? `: ${x.intent}` : ""}` : "held on its first write"}>${x.how === "claimed" ? "●" : "○"} ${x.title}</span>`;
       return html`<div class="sp-h">Held now</div>
         <table class="sp-held"><tbody>${files.map(
@@ -306,7 +306,7 @@ const plugin: Plugin = {
       if (!state) return html`<${Page}><div class="sp">${lead}<p class="sp-empty">Reading the plan…</p></div></${Page}>`;
       const plans = state.plans ?? [];
       if (!plans.length)
-        return html`<${Page}><div class="sp">${lead}<p class="sp-empty">No shared plan yet. When two or more agents work on one repository (one folder, or worktrees of it), each is told to claim what it will write, with what it means to do (<code>claim.take</code>). Each claim is an intent on the map, part of the repository's plan, and shows here as a bar in its agent's lane: who works on what, who waited for whom, and what each built on.</p></div></${Page}>`;
+        return html`<${Page}><div class="sp">${lead}<p class="sp-empty">No shared plan yet. When two or more agents work in one repository, each says which files it will change, and why. Each shows here as a bar in its agent's lane.</p></div></${Page}>`;
       const whole = plans.find((p) => p.id === pick) ?? plans[0]!;
       // The plan in rounds: the latest shows unless one is picked.
       const all = rounds(whole.intents, now);
@@ -335,7 +335,7 @@ const plugin: Plugin = {
           : null}
         <div class="sp-panel">
           <h3>${plan.title}</h3>
-          <p class="sp-lead">${word(agents, "agent")}, ${word(intents.length, "intent")}, ${word(built, "built on another", "built on another")}${latest ? html`, ${word(held, "file")} held` : null}${waiting ? html`, ${word(waiting, "waiting", "waiting")}` : null}, ${word(turned.length, "write")} turned away.</p>
+          <p class="sp-lead">${word(agents, "agent")}, ${word(intents.length, "task")}, ${word(built, "built on another", "built on another")}${latest ? html`, ${word(held, "file")} held` : null}${waiting ? html`, ${word(waiting, "waiting", "waiting")}` : null}, ${word(turned.length, "write")} turned away.</p>
           <${Board} plan=${plan} state=${state} now=${now} latest=${at === all.length - 1} from=${shown.start} />
         </div>
         <div class="sp-panel">

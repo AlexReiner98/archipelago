@@ -9,7 +9,7 @@ import { VIEW } from "./pick.ts";
 
 const views: Plugin = {
   id: "views",
-  about: "Views: each one item holding a whole arrangement of the page.",
+  about: "Views: each one a saved layout of the whole page.",
   category: "views",
   inject: ["types.define"],
   apply(ctx: Context) {

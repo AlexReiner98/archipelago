@@ -1,20 +1,23 @@
 /**
  * The vault, page side: whether this map is encrypted at rest and where its
- * keys are, from `vault-status.keys` (status.ts). A short line in the header
- * ("encrypted"), and in the Plugins view a section "Keys": the root key's
- * place, the data key's version, each store with the plugin it is kept by,
- * and whether a recovery copy was written (and how to write one). A map
- * kept in clear (written before edition 15) says so, with the command that
- * moves it (`about.migrate`).
+ * keys are, from `vault-status.keys` (status.ts). A fact at the end of the
+ * top bar: "Encrypted", ticked; "No recovery copy", tinted, until one is
+ * written, since without it a lost machine loses the map; "In clear" for a
+ * map written before edition 15. A click opens the vault's own page in the
+ * Plugins view, where a section "Keys" (a fill of `docs.page`) says the root
+ * key's place, the data key's version, each store with the plugin it is kept
+ * by, whether a recovery copy was written and how to write one, and for a
+ * map in clear the command that moves it (`about.migrate`).
  *
  * Asks once, and again when the page comes back into view. Nothing while
- * the server has no vault. Injects action.invoke and slot.fill. Writes
- * nothing.
+ * the server has no vault. Injects action.invoke, slot.fill and here.set
+ * (`docs.plugin`, the Plugins view's open page). Writes nothing.
  */
 import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import htm from "htm";
 import type { ActionInvoke } from "../../spec/action.ts";
+import type { HereSet } from "../../spec/here.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import type { VaultAbout } from "../../spec/vault.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
@@ -25,40 +28,42 @@ const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown 
 
 export type Status = VaultAbout & { rootPlace: string };
 
-/** The header's words and title, or nothing to show. Pure. */
-export function lineOf(s: Status | undefined): { text: string; title: string; atRest: boolean } | undefined {
+/**
+ * The top bar's fact: its words, its tone and its title, or nothing to show.
+ * What needs the person (a map in clear, no recovery copy) is tinted, so it
+ * stays in words when the bar is narrow. Pure.
+ */
+export function lineOf(s: Status | undefined): { text: string; title: string; atRest: boolean; tone: "done" | "todo" | "bad" | "off" } | undefined {
   if (!s) return undefined;
   if (s.migrate) {
-    return { text: "in clear", title: `This map was written before encryption at rest: its stores are in clear. Move it, with the server stopped:
+    return { text: "Not encrypted", tone: "bad", title: `This map's files are not encrypted. To encrypt them, stop the server and run:
 ${s.migrate}`, atRest: false };
   }
-  if (!s.atRest) return { text: "in memory", title: "This map is kept in memory: nothing is written, so nothing is encrypted at rest.", atRest: false };
-  return {
-    text: "encrypted",
-    title: `Every store of this map is encrypted at rest, and the journal's content sealed per item.\nRoot key: ${s.rootPlace}\nData key: version ${s.version}${s.recovery ? `, recovery copy written ${s.recovery.slice(0, 10)}` : ", no recovery copy yet"}`,
-    atRest: true,
-  };
+  if (!s.atRest) return { text: "In memory", tone: "off", title: "This map is kept in memory only. Nothing is saved.", atRest: false };
+  const keys = `This map's files are encrypted.
+Its key is kept in ${s.rootPlace}.`;
+  if (!s.recovery) return { text: "No recovery copy", tone: "todo", title: `${keys}
+There is no recovery copy of the key yet. Without one, the map opens only where its key is. Click to see how to make one.`, atRest: true };
+  return { text: "Encrypted", tone: "done", title: `${keys}
+Recovery copy made ${s.recovery.slice(0, 10)}.`, atRest: true };
 }
 
-/** The Plugins view's section: its rows. Pure. */
+/** The section on the vault's page in the Plugins view: its rows. Pure. */
 export function rowsOf(s: Status): { label: string; text: string; warn?: boolean }[] {
   // A map in clear has no keys yet: only what it is and the command that moves it.
   if (s.migrate) {
-    return [
-      { label: "In clear", text: `written before encryption at rest: every store in clear. Move it once, with the server stopped: ${s.migrate}`, warn: true },
-      { label: "At rest", text: "not yet: once moved, every store is encrypted and the journal's content sealed per item on the next start" },
-    ];
+    return [{ label: "Not encrypted", text: `To encrypt this map's files, stop the server and run: ${s.migrate}`, warn: true }];
   }
   return [
-    { label: "At rest", text: s.atRest ? "every store encrypted (SQLCipher 4 pages, sealed records), content sealed per item in the journal" : "in memory: nothing written" },
-    { label: "Root key", text: s.rootPlace },
-    { label: "Data key", text: `version ${s.version}, in the keys folder beside the root key, never in the map's folder or a backup of it` },
+    { label: "Files", text: s.atRest ? "Encrypted" : "Kept in memory only. Nothing is saved." },
+    { label: "Key", text: `Kept in ${s.rootPlace}. Never in the map's folder or its backups.` },
     {
       label: "Recovery",
-      text: s.recovery ? `a copy written ${s.recovery}` : "no copy yet: without one, this map opens only where its key is. npm run vault -- recovery --data <the map's folder> --out <a file you keep elsewhere>",
+      text: s.recovery
+        ? `Copy made ${s.recovery}`
+        : "No copy yet. Without one, the map opens only where its key is. To make one, run: npm run vault -- recovery --data <the map's folder> --out <a file you keep elsewhere>",
       ...(s.recovery || !s.atRest ? {} : { warn: true }),
     },
-    { label: "Stores", text: s.stores.map((x) => `${x.store} (${x.plugin})`).join(", ") || "none yet" },
     { label: "Vault id", text: s.map },
   ];
 }
@@ -68,13 +73,14 @@ const STYLE = sheet(`
 .vt-keys .vt-label { font-weight:var(--bold); min-width:8em; }
 .vt-keys .vt-text { overflow-wrap:anywhere; }
 .vt-keys .vt-warn { color:var(--failed); }
+.vt-top { color:inherit; text-decoration:none; }
 `);
 
 const vaultView: Plugin = {
   id: "vault",
-  about: "Shows whether the map is encrypted at rest, and where its keys are.",
+  about: "Shows whether the map is locked, and where its keys are.",
   category: "data",
-  inject: ["action.invoke", "slot.fill"],
+  inject: ["action.invoke", "slot.fill", "here.set"],
   apply(ctx: Context) {
     addUi(ctx);
     const invoke = ctx.get<ActionInvoke>("action.invoke");
@@ -109,15 +115,25 @@ const vaultView: Plugin = {
       return s;
     };
 
+    const set = ctx.get<HereSet>("here.set");
+    /** Opens the vault's page in the Plugins view; without the docs plugin, the tab alone. */
+    const openKeys = () => {
+      try {
+        set.set("docs.plugin", "vault");
+      } catch {
+        // The Plugins view isn't loaded: nothing to open on.
+      }
+    };
     const Line = () => {
       const l = lineOf(useStatus());
-      return l ? html`<${TopItem} tone=${l.atRest ? "done" : l.text === "in clear" ? "bad" : "off"} title=${l.title}>${l.text[0]!.toUpperCase() + l.text.slice(1)}</${TopItem}>` : null;
+      return l ? html`<a class="vt-top" href="#docs" onClick=${openKeys}><${TopItem} tone=${l.tone} title=${l.title}>${l.text}</${TopItem}></a>` : null;
     };
-    const Keys = () => {
+    /** On the vault's own page in the Plugins view: where its keys are. */
+    const Keys = ({ plugin }: { plugin: { id: string; ids?: string[] } }) => {
       const s = useStatus();
-      if (!s) return null;
-      return html`<section class="dk-list vt-keys" data-vault=${s.map}>
-        <h3>Keys<span>${s.migrate ? "this map is kept in clear" : s.atRest ? "this map is encrypted at rest" : "this map is in memory"}</span></h3>
+      if (!s || !(plugin.id === "vault" || plugin.ids?.includes("vault"))) return null;
+      return html`<section class="dk-sec vt-keys" data-vault=${s.map}>
+        <h4>Keys</h4>
         ${rowsOf(s).map(
           (r) => html`<div class="vt-row" key=${r.label}><span class="vt-label">${r.label}</span><span class=${r.warn ? "vt-text vt-warn" : "vt-text"}>${r.text}</span></div>`,
         )}
@@ -131,7 +147,7 @@ const vaultView: Plugin = {
       return () => style.remove();
     });
     ctx.get<SlotFill>("slot.fill").fill({ slot: "top", name: "vault", view: Line });
-    ctx.get<SlotFill>("slot.fill").fill({ slot: "docs.list", name: "vault-keys", view: Keys });
+    ctx.get<SlotFill>("slot.fill").fill({ slot: "docs.page", name: "vault-keys", view: Keys as any });
   },
 };
 

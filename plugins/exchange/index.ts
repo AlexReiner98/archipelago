@@ -285,7 +285,7 @@ export class FileLog implements Record {
 
 const exchange: Plugin<ExchangeConfig> = {
   id: "exchange",
-  about: "Records everything said to agents and everything they do, in order.",
+  about: "Keeps everything said to agents and everything they do, in order.",
   category: "system",
   async apply(ctx: Context, config: ExchangeConfig = {}) {
     let record: Record;

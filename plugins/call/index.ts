@@ -99,7 +99,7 @@ export function decisionOf(fields: Record<string, Json> | undefined, version: st
 
 const call: Plugin = {
   id: "call",
-  about: "One request to a model, made by a plugin, recorded as a run of its own under the run that made it.",
+  about: "Asks a model a question for a plugin, and notes the answer.",
   category: "agents",
   inject: ["agent.run", "exchange.read", "graph.read", "graph.watch", "action.register"],
   apply(ctx: Context) {

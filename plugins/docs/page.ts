@@ -36,7 +36,7 @@ export function sections(Link: LinkView): [string, (p: Props) => unknown][] {
       <p class="dk-warn">${f.error}</p>
       ${f.when && html`<p class="dk-dim" title=${plugin.failedAt}>${f.when}.</p>`}
       <table class="dk-table">
-        ${w.file && html`<tr><td>Where it threw</td><td><code>${w.file}</code></td></tr>`}
+        ${w.file && html`<tr><td>Where it broke</td><td><code>${w.file}</code></td></tr>`}
         ${w.module && html`<tr><td>Its module</td><td><code>${w.module}</code></td></tr>`}
         ${w.log && html`<tr><td>The log</td><td>${w.log.startsWith("the ") ? w.log : html`<code>${w.log}</code>`}</td></tr>`}
       </table>
@@ -56,7 +56,7 @@ export function sections(Link: LinkView): [string, (p: Props) => unknown][] {
           ${e.note && html`<div class="dk-dim">${e.undo === "partly" ? "What undo leaves: " : ""}${e.note}</div>`}
         </div>`,
       )}
-      ${marked.length > 0 && html`<p class="dk-warn" title=${IRREVERSIBLE}>Irreversible: ${marked.map((a, k) => html`${k ? ", " : ""}<code>${a}</code>`)}</p>`}
+      ${marked.length > 0 && html`<p class="dk-warn" title=${IRREVERSIBLE}>Can't be undone: ${marked.map((a, k) => html`${k ? ", " : ""}<code>${a}</code>`)}</p>`}
       ${missing && html`<p>${missing}</p>`}
       <p class="dk-dim">${LABEL}</p>
     <//>`;
@@ -99,22 +99,23 @@ export function sections(Link: LinkView): [string, (p: Props) => unknown][] {
 
   const Actions = ({ plugin }: Props) =>
     plugin.actions.length > 0 &&
-    html`<${Sec} title="What agents and plugins can do with it">
+    html`<details class="dk-sec">
+      <summary><h4>What agents and plugins can do with it (${plugin.actions.length})</h4></summary>
       ${plugin.actions.map((x) => {
         const fields = fieldsOf(x.input);
         return html`<div key=${x.name} class="dk-act">
-          <div><b>${x.title}</b> ${x.irreversible && html`<span class="dk-undo no" title=${IRREVERSIBLE}>irreversible</span>`}</div>
+          <div><b>${x.title}</b> ${x.irreversible && html`<span class="dk-undo no" title=${IRREVERSIBLE}>can't be undone</span>`}</div>
           ${x.doc && html`<div class="dk-dim">${x.doc}</div>`}
           <div class="dk-dim">
             ${fields.length ? `Takes ${fields.map((f) => `${f.name} (${f.type}${f.required ? "" : ", optional"})`).join(", ")}.` : "Takes nothing."}
           </div>
         </div>`;
       })}
-    <//>`;
+    </details>`;
 
   const Nodes = ({ plugin }: Props) =>
     plugin.places.length > 0 &&
-    html`<${Sec} title="Where its nodes speak to agents">
+    html`<${Sec} title="Where its messages reach agents">
       <table class="dk-table">
         ${plugin.places.map((p) => html`<tr key=${p.place}><td><code>${p.place}</code></td><td class="num">${p.nodes}</td></tr>`)}
       </table>
@@ -132,7 +133,7 @@ export function sections(Link: LinkView): [string, (p: Props) => unknown][] {
     const by = usedBy(plugin, all).map((id) => ({ title: id, plugin: id }));
     if (!on.length && !by.length) return null;
     return html`<${Sec} title="Plugins it works with">
-      ${on.length > 0 && html`<p><b>Stands on</b> ${links(on)}</p>`}
+      ${on.length > 0 && html`<p><b>Needs</b> ${links(on)}</p>`}
       ${by.length > 0 && html`<p><b>Used by</b> ${links(by)}</p>`}
     <//>`;
   };
