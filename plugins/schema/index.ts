@@ -48,6 +48,7 @@ export interface Untyped {
 const schema: Plugin<SchemaConfig> = {
   id: "schema",
   about: "Checks every change against the kinds of item, and holds back what doesn't fit.",
+  category: "data",
   inject: ["graph.stage", "graph.read", "types.read", "types.acyclic", "action.register"],
   async apply(ctx: Context, config: SchemaConfig = {}) {
     if (config.db) {

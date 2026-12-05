@@ -41,6 +41,7 @@ import { descends, type Verdict } from "./descends.ts";
 import { withFoundSessions, withSessions, type Live } from "./sessions.ts";
 import { withTrail, type TrailIn } from "./trail.ts";
 import type { Arranged } from "./treeover.ts";
+import { addUi, Button } from "../../sdk/ui.ts";
 
 export { BEHAVIOURS, step } from "./step.ts";
 
@@ -130,8 +131,10 @@ const recall = (key: string): Json | undefined => {
 const fieldPlugin: Plugin = {
   id: "field",
   about: "The Landscape view: the whole map as particles, settled by gather, repel, springs, flow and collide.",
+  category: "views",
   inject: ["find.index", "here.read", "here.set", "here.declare", "slot.fill", "slot.declare", "slot.read"],
   apply(ctx: Context) {
+    addUi(ctx);
     const index = ctx.get<FindIndex>("find.index");
     const here = ctx.get<HereRead>("here.read");
     const set = ctx.get<HereSet>("here.set");
@@ -421,7 +424,7 @@ const fieldPlugin: Plugin = {
             <br /><span class="dk-dim">${b.doc}</span>
           </p>`;
         })}
-        <p><button onClick=${() => setAt((n) => n + 1)}>Check again</button></p>
+        <p><${Button} onClick=${() => setAt((n) => n + 1)}>Check again</${Button}></p>
       </section>`;
     };
 

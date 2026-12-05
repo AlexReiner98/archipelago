@@ -30,6 +30,7 @@ import type { Context, Plugin } from "../../runtime/core.ts";
 const hello: Plugin = {
   id: "hello",
   about: "Says hello: an example.",
+  category: "views",
   inject: ["slot.fill"],
   apply(ctx: Context) {
     ctx.get("slot.fill").fill({ slot: "left", name: "hello", title: "Hello", view: () => "Hello" });
@@ -40,7 +41,9 @@ export default hello;
 ```
 
 `about` is one plain sentence for a person; the Plugins view shows it, and a
-test holds every plugin to having one.
+test holds every plugin to having one. `category` is where the Plugins view
+lists it: `views`, `kinds`, `agents`, `data`, `apps`, `look` or `system`
+([the docs plugin](../plugins/docs/README.md#the-plugins-view)).
 
 ## Load it
 

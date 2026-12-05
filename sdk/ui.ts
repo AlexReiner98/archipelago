@@ -1,7 +1,8 @@
 /**
  * The parts a view is built from, so each view doesn't invent its own: the page, tabs,
  * a filter, a status tag, a list row that opens, a labelled field, a choice,
- * a button, a notice, a progress line and a foot bar. They draw only with
+ * a button, a notice, a progress line or ring, a foot bar, and the top
+ * bar's zones and facts. They draw only with
  * the style's tokens (spec/style.md) and follow guide/ui.md: state is said
  * in words with a drawn mark, what still needs the person stands out, and
  * finished work steps back.
@@ -34,11 +35,12 @@ export const UI_CSS = `
 .ui-tab:hover { color:var(--fg); }
 .ui-tab[aria-selected="true"] { color:var(--fg); border-bottom-color:var(--pick); }
 
-.ui-filter { display:inline-flex; gap:var(--space-1); padding:var(--space-1); border-radius:calc(var(--radius) + 2px); background:color-mix(in srgb, var(--line) 45%, transparent); margin:0 0 var(--space-4); }
-.ui-filter button { font:inherit; font-size:var(--text-m); background:none; border:0; border-radius:calc(var(--radius) - 1px); color:var(--dim); padding:var(--space-2) var(--space-4); cursor:pointer; }
+.ui-filter { display:inline-flex; gap:var(--space-1); padding:var(--space-1); border-radius:calc(var(--radius-control) + 2px); background:color-mix(in srgb, var(--line) 45%, transparent); margin:0 0 var(--space-4); }
+.ui-filter button { font:inherit; font-size:var(--text-m); background:none; border:0; border-radius:calc(var(--radius-control) - 1px); color:var(--dim); padding:var(--space-2) var(--space-4); cursor:pointer; }
 .ui-filter button:hover { color:var(--fg); }
-.ui-filter button[aria-checked="true"] { background:var(--panel); color:var(--fg); box-shadow:0 1px 2px color-mix(in srgb, var(--fg) 18%, transparent); }
+.ui-filter button[aria-checked="true"] { background:var(--chosen); color:var(--chosen-fg); box-shadow:0 1px 2px color-mix(in srgb, var(--fg) 18%, transparent), var(--shadow); }
 .ui-count { margin-left:var(--space-2); color:var(--dim); font-variant-numeric:tabular-nums; }
+.ui-filter button[aria-checked="true"] .ui-count { color:inherit; opacity:.75; }
 
 .ui-status { display:inline-flex; align-items:center; gap:var(--space-2); font-size:var(--text-m); white-space:nowrap; line-height:1; }
 .ui-status svg { width:12px; height:12px; flex:none; }
@@ -52,7 +54,7 @@ export const UI_CSS = `
 .ui-status.done svg { color:var(--held); }
 .ui-status.off { color:var(--dim); padding:var(--space-2) 0; }
 
-.ui-list { border:1px solid var(--line); border-radius:calc(var(--radius) + 4px); background:var(--panel); overflow:hidden; }
+.ui-list { border:1px solid var(--line); border-radius:calc(var(--radius) + 4px); background:var(--panel); overflow:hidden; box-shadow:var(--shadow); backdrop-filter:var(--glass); -webkit-backdrop-filter:var(--glass); }
 .ui-row { border-bottom:1px solid var(--line); }
 .ui-row:last-child { border-bottom:0; }
 .ui-row.open { background:color-mix(in srgb, var(--pick) 6%, var(--panel)); }
@@ -73,8 +75,11 @@ export const UI_CSS = `
 .ui-row-fold svg { width:12px; height:12px; transition:transform .15s ease-out; }
 .ui-row.open .ui-row-fold svg { transform:rotate(90deg); }
 .ui-row-body { padding:0 var(--space-5) var(--space-5) calc(7.5rem + var(--space-5) + var(--space-5)); }
+.ui-row.wide > .ui-row-head { grid-template-columns:7.5rem minmax(0, 1fr) auto 1rem; }
+.ui-row.wide .ui-row-answer { display:none; }
+.ui-row.wide .ui-row-detail { white-space:normal; }
 @container (max-width: 44rem) {
-  .ui-row-head { grid-template-columns:auto minmax(0, 1fr) auto 1rem; gap:var(--space-4); }
+  .ui-row-head, .ui-row.wide > .ui-row-head { grid-template-columns:auto minmax(0, 1fr) auto 1rem; gap:var(--space-4); }
   .ui-row-answer { display:none; }
   .ui-row-body { padding:0 var(--space-5) var(--space-5); }
 }
@@ -82,19 +87,19 @@ export const UI_CSS = `
 .ui-field { display:grid; grid-template-columns:10rem minmax(0, 28rem); gap:var(--space-2) var(--space-5); align-items:center; margin:var(--space-4) 0; }
 .ui-field > label, .ui-field > .ui-label { color:var(--dim); }
 .ui-hint { grid-column:2; color:var(--dim); font-size:var(--text-m); }
-.ui-field input:not([type=checkbox]), .ui-field select { font:inherit; background:var(--bg); color:var(--control-fg); border:1px solid var(--control-line); border-radius:var(--radius); padding:var(--space-3) var(--space-3); width:100%; box-sizing:border-box; }
+.ui-field input:not([type=checkbox]), .ui-field select { font:inherit; background:var(--bg); color:var(--control-fg); border:1px solid var(--control-line); border-radius:var(--radius-control); padding:var(--space-3) var(--space-3); width:100%; box-sizing:border-box; }
 .ui-field input::placeholder { color:var(--dim); opacity:1; }
 .ui-field input[type=checkbox] { accent-color:var(--fg); }
 
-.ui-choice { display:inline-flex; border:1px solid var(--control-line); border-radius:var(--radius); overflow:hidden; }
+.ui-choice { display:inline-flex; border:1px solid var(--control-line); border-radius:var(--radius-control); overflow:hidden; }
 .ui-choice button { font:inherit; background:var(--bg); color:var(--fg); border:0; border-left:1px solid var(--control-line); padding:var(--space-3) var(--space-4); cursor:pointer; }
 .ui-choice button:first-child { border-left:0; }
 .ui-choice button:hover { background:color-mix(in srgb, var(--line) 40%, var(--bg)); }
 .ui-choice button[aria-checked="true"] { background:var(--fg); color:var(--bg); }
 
-.ui-btn { font:inherit; background:var(--bg); color:var(--fg); border:1px solid var(--control-line); border-radius:var(--radius); padding:var(--space-3) var(--space-4); cursor:pointer; }
+.ui-btn { font:inherit; background:var(--bg); color:var(--fg); border:1px solid var(--control-line); border-radius:var(--radius-control); padding:var(--space-3) var(--space-4); cursor:pointer; }
 .ui-btn:hover:not(:disabled) { border-color:var(--fg); }
-.ui-btn.primary { background:var(--pick); color:var(--bg); border-color:var(--pick); font-weight:var(--bold); padding:var(--space-3) var(--space-5); }
+.ui-btn.primary { background:var(--pick); color:var(--pick-fg); border-color:var(--pick); font-weight:var(--bold); padding:var(--space-3) var(--space-5); box-shadow:var(--shadow); }
 .ui-btn.primary:hover:not(:disabled) { border-color:var(--pick); background:color-mix(in srgb, var(--pick) 88%, var(--fg)); }
 .ui-btn.link { background:none; border:0; padding:0; color:var(--pick); text-decoration:underline; text-underline-offset:2px; }
 .ui-btn:disabled { opacity:.45; cursor:default; }
@@ -115,11 +120,33 @@ export const UI_CSS = `
 .ui-bar > i { display:block; height:100%; }
 .ui-bar > i.done { background:var(--pick); }
 .ui-bar > i.check { background:color-mix(in srgb, var(--pick) 55%, transparent); }
+.ui-gauge { display:flex; gap:var(--space-4); align-items:center; margin:0 0 var(--space-5); color:var(--dim); }
+.ui-gauge b { color:var(--fg); font-weight:var(--bold); }
+.ui-ring { position:relative; flex:none; width:56px; height:56px; }
+.ui-ring svg { width:100%; height:100%; transform:rotate(-90deg); }
+.ui-ring circle { fill:none; stroke-width:4; stroke-linecap:round; }
+.ui-ring .track { stroke:var(--line); }
+.ui-ring .done { stroke:var(--pick); }
+.ui-ring .check { stroke:var(--accent-2); }
+.ui-ring > span { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--fg); font-size:var(--text-m); font-weight:var(--bold); }
 
 .ui-foot { position:sticky; bottom:0; z-index:1; display:flex; gap:var(--space-5); align-items:center; padding:var(--space-4) 0; margin-top:var(--space-5); background:var(--bg); border-top:1px solid var(--line); }
+@supports (backdrop-filter:blur(1px)) { .ui-foot { background:color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter:var(--glass); } }
 .ui-page .ui-foot { margin-inline:calc((100% - 100cqw) / 2); padding-inline:calc((100cqw - 100%) / 2); }
 .ui-foot > span { color:var(--dim); flex:1; }
 .ui-foot > span.said { color:var(--fg); }
+
+.ui-top-item { display:inline-flex; align-items:center; gap:var(--space-2); font-size:var(--text-m); color:var(--dim); white-space:nowrap; padding:var(--space-2) var(--space-3); border-radius:var(--radius-control); cursor:default; }
+.ui-top-item svg { width:12px; height:12px; flex:none; }
+.ui-top-item:hover { color:var(--fg); background:color-mix(in srgb, var(--line) 45%, transparent); }
+.ui-top-item.done svg { color:var(--held); }
+.ui-top-item.check svg { color:var(--pick); }
+.ui-top-item.todo { color:color-mix(in srgb, var(--pick) 62%, var(--fg)); background:color-mix(in srgb, var(--pick) 16%, transparent); font-weight:var(--bold); }
+.ui-top-item.bad { color:var(--failed); background:color-mix(in srgb, var(--failed) 12%, transparent); font-weight:var(--bold); }
+a.ui-top-item { color:var(--pick); text-decoration:none; cursor:pointer; }
+@container ui-top (max-width: 52rem) {
+  .ui-top-item:not(.todo):not(.bad) .ui-top-words { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+}
 `;
 
 let users = 0;
@@ -194,17 +221,19 @@ export function Status({ tone, children }: { tone: Tone; children: ComponentChil
  * One thing in a list: its status first, then what it is, what was chosen
  * for it, and its figure on the right. The whole row opens it; what it holds
  * shows inside its frame while open. With no answer the column is left
- * empty: the status already says so. `flash` marks a row that just changed;
- * `onKeyDown` hears keys anywhere in the row while it is open.
+ * empty: the status already says so. In a list whose items have no answer,
+ * `wide` gives its column to the title, and the detail wraps. `flash` marks
+ * a row that just changed; `onKeyDown` hears keys anywhere in the row while
+ * it is open. A click in `aside` (a switch) doesn't open the row.
  */
-export function Row({ status, title, detail, answer, aside, open, flash, onToggle, onKeyDown, children }: { status: ComponentChildren; title: ComponentChildren; detail?: ComponentChildren; answer?: ComponentChildren; aside?: ComponentChildren; open?: boolean; flash?: boolean; onToggle?: () => void; onKeyDown?: (e: KeyboardEvent) => void; children?: ComponentChildren }) {
+export function Row({ status, title, detail, answer, aside, wide, open, flash, onToggle, onKeyDown, children }: { status: ComponentChildren; title: ComponentChildren; detail?: ComponentChildren; answer?: ComponentChildren; aside?: ComponentChildren; wide?: boolean; open?: boolean; flash?: boolean; onToggle?: () => void; onKeyDown?: (e: KeyboardEvent) => void; children?: ComponentChildren }) {
   const key = (e: KeyboardEvent) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onToggle?.());
-  return html`<div class=${`ui-row${open ? " open" : ""}${flash ? " flash" : ""}`} onKeyDown=${open ? onKeyDown : undefined}>
+  return html`<div class=${`ui-row${wide ? " wide" : ""}${open ? " open" : ""}${flash ? " flash" : ""}`} onKeyDown=${open ? onKeyDown : undefined}>
     <div class="ui-row-head" role="button" tabindex="0" aria-expanded=${!!open} onClick=${onToggle} onKeyDown=${key}>
       <span>${status}</span>
       <span><div class="ui-row-title">${title}</div>${detail ? html`<div class="ui-row-detail">${detail}</div>` : null}</span>
       <span class="ui-row-answer">${answer}</span>
-      <span class="ui-row-aside">${aside}</span>
+      <span class="ui-row-aside" onClick=${(e: Event) => e.target !== e.currentTarget && e.stopPropagation()}>${aside}</span>
       <span class="ui-row-fold">${MARKS.fold()}</span>
     </div>
     ${open ? html`<div class="ui-row-body">${children}</div>` : null}
@@ -239,6 +268,36 @@ export function Notice({ bad, onClose, children }: { bad?: boolean; onClose?: ()
 export function Progress({ done, check = 0, total, children }: { done: number; check?: number; total: number; children: ComponentChildren }) {
   const pct = (n: number) => (total ? (n / total) * 100 : 0);
   return html`<div class="ui-progress"><span class="ui-bar" role="progressbar" aria-valuenow=${Math.round(pct(done))} aria-valuemin="0" aria-valuemax="100"><i class="done" style=${`width:${pct(done)}%`}></i><i class="check" style=${`width:${pct(check)}%`}></i></span><span>${children}</span></div>`;
+}
+
+/**
+ * How far along, as a ring: finished in the accent, filled in to look over
+ * in the second accent after it, the share finished in its middle.
+ */
+export function Gauge({ done, check = 0, total, children }: { done: number; check?: number; total: number; children: ComponentChildren }) {
+  const C = 2 * Math.PI * 15;
+  const part = (n: number) => (total ? (n / total) * C : 0);
+  const arc = (cls: string, n: number, from: number) => (n > 0 ? html`<circle class=${cls} cx="18" cy="18" r="15" stroke-dasharray=${`${part(n)} ${C}`} stroke-dashoffset=${-part(from)} />` : null);
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  return html`<div class="ui-gauge"><span class="ui-ring" role="progressbar" aria-valuenow=${pct} aria-valuemin="0" aria-valuemax="100"><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="track" cx="18" cy="18" r="15" />${arc("check", check, done)}${arc("done", done, 0)}</svg><span>${pct}%</span></span><span>${children}</span></div>`;
+}
+
+/**
+ * The top bar's zones, for a fill of the slot `top`: put one on the fill's
+ * root. `start` is what the page is (its name, the view shown), `mid` what
+ * the view offers there (find), `end` facts about the map. A fill with
+ * none sits at the end. The frame lays them out; nothing jumps when a view
+ * has no `mid`.
+ */
+export const TOP = { start: "ui-top-start", mid: "ui-top-mid", end: "ui-top-end" } as const;
+
+/**
+ * A fact in the top bar's end: a drawn mark and a few words, the rest on
+ * hover. When the bar is narrow only the mark shows, unless it needs the
+ * person (`todo`, `bad`); its words stay for a screen reader.
+ */
+export function TopItem({ tone, title, children }: { tone: Tone; title?: string; children: ComponentChildren }) {
+  return html`<span class=${`${TOP.end} ui-top-item ${tone}`} title=${title} tabindex=${title ? 0 : undefined}>${MARKS[tone]()}<span class="ui-top-words">${children}</span></span>`;
 }
 
 /** The bar at the foot of a list: what happened or will happen, and the one button that does it. */

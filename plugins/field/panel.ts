@@ -8,6 +8,7 @@
 import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import htm from "htm";
+import { MARKS } from "../../sdk/ui.ts";
 import type { Behaviour, Dial } from "./behaviour.ts";
 import type { Settings } from "./graph.ts";
 import type { Stats } from "./engine.ts";
@@ -23,14 +24,13 @@ export const PANEL_STYLE = `
 .fl-run { padding:6px 10px; border-bottom:1px solid var(--line); color:var(--dim); font-variant-numeric:tabular-nums; display:grid; grid-template-columns:auto 1fr; column-gap:10px; row-gap:1px; }
 .fl-run b { color:var(--fg); font-weight:600; }
 .fl-run .st-settling { color:var(--pick); } .fl-run .st-settled { color:var(--held); } .fl-run .st-stopped { color:var(--failed, var(--pick)); }
-.fl-acts { display:flex; gap:6px; padding:6px 10px; border-bottom:1px solid var(--line); }
-.fl-acts button { font:inherit; background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:3px; padding:1px 8px; cursor:pointer; }
-.fl-acts button:hover { border-color:var(--dim); }
+.fl-acts { display:flex; flex-wrap:wrap; gap:var(--space-4); padding:var(--space-3) var(--space-4); border-bottom:1px solid var(--line); }
 .fl-sec { border-bottom:1px solid var(--line); }
 .fl-sec > summary { padding:5px 10px; cursor:pointer; display:flex; gap:6px; align-items:center; list-style:none; }
 .fl-sec > summary::-webkit-details-marker { display:none; }
-.fl-sec > summary::before { content:"▸"; color:var(--dim); width:8px; font-size:10px; }
-.fl-sec[open] > summary::before { content:"▾"; }
+.fl-sec > summary .fd { display:flex; flex:none; color:var(--dim); }
+.fl-sec > summary .fd svg { width:10px; height:10px; transition:transform .15s ease-out; }
+.fl-sec[open] > summary .fd svg { transform:rotate(90deg); }
 .fl-sec > summary:hover .nm { color:var(--pick); }
 .fl-sec > summary .nm { font-weight:600; flex:1; }
 .fl-sec > summary .mv { color:var(--pick); font-size:11px; }
@@ -115,9 +115,9 @@ export function Panel({ sections, S, set, reset, stats, reseed, fit, found }: {
   return html`
     <div class="fl-panel">
       <div class="fl-acts">
-        <button onClick=${reseed} title="Start every particle from its seed again and settle">Settle again</button>
-        <button onClick=${fit} title="Fit the picture to the view (also: double-click the sea)">Fit</button>
-        <button onClick=${reset} title="Every dial back to where it started">Reset dials</button>
+        <button class="ui-btn link" onClick=${reseed} title="Start every particle from its seed again and settle">Settle again</button>
+        <button class="ui-btn link" onClick=${fit} title="Fit the picture to the view (also: double-click the sea)">Fit</button>
+        <button class="ui-btn link" onClick=${reset} title="Every dial back to where it started">Reset dials</button>
       </div>
       ${sections.map((sec) => {
         const b = sec.behaviour;
@@ -128,6 +128,7 @@ export function Panel({ sections, S, set, reset, stats, reseed, fit, found }: {
         return html`
           <details key=${sec.key} class=${`fl-sec${on ? "" : " off"}`}>
             <summary title=${sec.doc}>
+              <span class="fd">${MARKS.fold()}</span>
               ${b && html`<input type="checkbox" checked=${on} aria-label=${`${b.name} on`} title=${`Turn ${b.name} ${on ? "off" : "on"}`} onClick=${(e: Event) => e.stopPropagation()} onChange=${(e: Event) => set(onKey, (e.target as HTMLInputElement).checked ? 1 : 0)} />`}
               <span class="nm">${sec.title}</span>
               ${moved > 0 && html`<span class="mv" title="Dials changed from where they started">${moved} changed</span>`}
@@ -143,7 +144,7 @@ export function Panel({ sections, S, set, reset, stats, reseed, fit, found }: {
         `;
       })}
       <details class="fl-sec">
-        <summary title="How the run is going: its state, what is drawn, steps, warmth, and how far it still moves"><span class="nm">state</span></summary>
+        <summary title="How the run is going: its state, what is drawn, steps, warmth, and how far it still moves"><span class="fd">${MARKS.fold()}</span><span class="nm">state</span></summary>
         <${RunLine} stats=${stats} found=${found} />
       </details>
     </div>

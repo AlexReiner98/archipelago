@@ -13,6 +13,25 @@ import { shortPath, type PluginDoc } from "./read.ts";
 /** Whether a plugin has a problem: it waits for another, or failed. */
 export const troubled = (doc: PluginDoc) => doc.state === "waiting" || doc.state === "failed" || !!doc.error;
 
+/**
+ * Where a plugin stands, in one word, for its row's status: what needs the
+ * person (a restart, a failure, a wait) first and tinted, then on or off.
+ */
+export function statusOf(doc: PluginDoc): { tone: "todo" | "bad" | "done" | "off"; words: string } {
+  if (doc.stuck) return { tone: "todo", words: "Restart" };
+  if (doc.error || doc.state === "failed") return { tone: "bad", words: "Failed" };
+  if (doc.state === "waiting") return { tone: "todo", words: "Waiting" };
+  // As its switch reads it: a card of several entries is on while any is.
+  const off = doc.entries?.length ? doc.entries.every((e) => e.off) : doc.state === "off";
+  if (off) return { tone: "off", words: "Off" };
+  return { tone: "done", words: "On" };
+}
+
+/** Which plugins the view's filter shows. */
+export type Show = "all" | "on" | "off" | "trouble";
+export const shows = (doc: PluginDoc, show: Show): boolean =>
+  show === "all" || (show === "trouble" ? ["todo", "bad"].includes(statusOf(doc).tone) : statusOf(doc).words.toLowerCase() === show);
+
 /** What a plugin's state means to a person, when it isn't simply running. */
 export function stateWords(doc: PluginDoc): string | undefined {
   if (doc.stuck) return doc.stuck;
@@ -188,18 +207,80 @@ export function countsOf(doc: PluginDoc, all: PluginDoc[] = []): Count[] {
   return out;
 }
 
-/** The view's lists: what needs attention, then features, then the foundation. Each by name; empty ones left out. */
+/**
+ * Where a plugin is listed, by what it is for: each plugin declares one
+ * (`category` on the plugin). In the view's order; a plugin that declares
+ * none, or one not here, is listed under "Other".
+ */
+export const CATEGORIES = [
+  { key: "views", title: "Views", doc: "Ways to look at the map." },
+  { key: "kinds", title: "Kinds of item", doc: "What the map can hold, and the links between items." },
+  { key: "agents", title: "Agents", doc: "How agents reach the map, and what it says to them." },
+  { key: "data", title: "Data", doc: "How items are made, checked, traced, kept, brought in and synced." },
+  { key: "apps", title: "Apps", doc: "Work built on the map for one job." },
+  { key: "look", title: "Look", doc: "Colours, type and themes." },
+  { key: "system", title: "System", doc: "What the page and the map stand on." },
+] as const;
+export type Category = (typeof CATEGORIES)[number]["key"];
+
+/** Whether a person can turn it off here: it has a switch (entries in the config tree) and the Plugins view doesn't stand on it. */
+export const optional = (doc: PluginDoc, locked: Set<string>) => !!doc.entries?.length && !locked.has(doc.id);
+
+/**
+ * What the view lists: the plugins a person can turn on or off, and any
+ * other that needs them (failed, waiting, off until a restart). What the
+ * view and its switch stand on is left out while it runs: there is
+ * nothing to do with it there.
+ */
+export function listed(docs: PluginDoc[]): PluginDoc[] {
+  const locked = needed(docs);
+  return docs.filter((d) => troubled(d) || !!d.stuck || optional(d, locked));
+}
+
+/** The view's lists: what needs attention, then one per category in order. Each by name; empty ones left out. */
 export function listsOf(docs: PluginDoc[]): { key: string; title: string; doc: string; docs: PluginDoc[] }[] {
   const byName = (a: PluginDoc, b: PluginDoc) => a.id.localeCompare(b.id);
-  const fine = docs.filter((d) => !troubled(d));
+  const fine = docs.filter((d) => !troubled(d) && !d.stuck);
+  const known = new Set<string>(CATEGORIES.map((c) => c.key));
   return [
-    { key: "trouble", title: "Needs attention", doc: "Waiting for another plugin, failed, or off until a restart.", docs: docs.filter(troubled) },
-    { key: "features", title: "Features", doc: "What the system does.", docs: fine.filter((d) => !foundation(d)) },
-    { key: "foundation", title: "Foundation", doc: "The spec's interfaces, which every feature stands on.", docs: fine.filter(foundation) },
+    { key: "trouble", title: "Needs attention", doc: "Waiting for another plugin, failed, or off until a restart.", docs: docs.filter((d) => troubled(d) || !!d.stuck) },
+    ...CATEGORIES.map((c) => ({ key: c.key, title: c.title, doc: c.doc, docs: fine.filter((d) => d.category === c.key) })),
+    { key: "other", title: "Other", doc: "Plugins that don't say where they belong.", docs: fine.filter((d) => !d.category || !known.has(d.category)) },
   ]
     .map((l) => ({ ...l, docs: [...l.docs].sort(byName) }))
     .filter((l) => l.docs.length);
 }
+
+/**
+ * What the Plugins view and its switch stand on, besides themselves: the
+ * view (docs), the switch, the page following its item (page), undo
+ * (history), and the frame that draws the regions views show in (frame).
+ * Turning one of these, or anything they stand on, off here would stop the
+ * switch that turns it back on.
+ */
+export const ROOTS = ["docs", "switch", "page", "history", "frame"];
+
+/** The cards `doc` stands on, by name: those it uses, and those whose slots it fills. */
+export function standsOn(doc: PluginDoc, all: PluginDoc[]): string[] {
+  const owner = new Map(all.flatMap((d) => (d.slots?.declares ?? []).map((s) => [s.name, d.id] as const)));
+  const slots = (doc.slots?.fills ?? []).map((f) => owner.get(f.slot)).filter((x): x is string => !!x);
+  return [...new Set([...(doc.uses ?? []), ...slots])].filter((x) => x !== doc.id);
+}
+
+/** The cards the switch can't turn off: the roots, and all they stand on. */
+export function needed(all: PluginDoc[], roots = ROOTS): Set<string> {
+  const by = new Map(all.map((d) => [d.id, d]));
+  const out = new Set<string>();
+  const walk = (id: string) => {
+    if (out.has(id) || !by.has(id)) return;
+    out.add(id);
+    for (const x of standsOn(by.get(id)!, all)) walk(x);
+  };
+  roots.forEach(walk);
+  return out;
+}
+
+
 
 /** Whether a plugin's card matches what is typed in the filter: its name, what it is for, or what it adds. */
 export function matches(doc: PluginDoc, q: string): boolean {
@@ -244,6 +325,7 @@ export function byFolder(docs: PluginDoc[]): PluginDoc[] {
       id,
       ids,
       about: (ds.find((d) => d.id === id) ?? ds.find((d) => d.about))?.about,
+      category: (ds.find((d) => d.id === id && d.category) ?? ds.find((d) => d.category))?.category,
       effects: effects.length ? effects : undefined,
       effectsUnread: ds.some((d) => d.effectsUnread) || undefined,
       state: w.state,

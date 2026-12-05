@@ -21,6 +21,10 @@ export function pageTree(): Entry[] {
     // Themes: colours from a few seeds, over the style's, off until turned on from their cards (plugins/style, "Themes").
     { id: "theme-ember", plugin: "plugins/theme-ember/index.ts", disabled: true },
     { id: "theme-sea", plugin: "plugins/theme-sea/index.ts", disabled: true },
+    { id: "theme-frost", plugin: "plugins/theme-frost/index.ts", disabled: true },
+    { id: "theme-prism", plugin: "plugins/theme-prism/index.ts", disabled: true },
+    { id: "theme-lavender", plugin: "plugins/theme-lavender/index.ts", disabled: true },
+    { id: "theme-night", plugin: "plugins/theme-night/index.ts", disabled: true },
     { id: "renderer", plugin: "plugins/renderer/index.ts", config: { mount: "#app" } },
     { id: "frame", plugin: "plugins/frame/index.ts", config: { folded: ["harness/run"], wait: true } },
     { id: "views", plugin: "plugins/views/view.ts", config: { home: "field" } },

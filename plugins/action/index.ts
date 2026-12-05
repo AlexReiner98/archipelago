@@ -41,6 +41,7 @@ export interface ActionConfig {
 const action: Plugin<ActionConfig> = {
   id: "action",
   about: "Runs every change to the map, whoever asks for it, as one change that can be undone.",
+  category: "system",
   inject: ["graph.commit", "graph.read"],
   apply(ctx: Context, config: ActionConfig = {}) {
     const keep = config.keep ?? 1000;

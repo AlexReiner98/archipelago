@@ -45,6 +45,7 @@ const by = { plugin: "history" };
 const history: Plugin<HistoryConfig> = {
   id: "history",
   about: "Keeps every change to the map, and undoes any of them.",
+  category: "system",
   inject: ["graph.stage", "graph.read", "graph.all", "action.register"],
   async apply(ctx: Context, config: HistoryConfig = {}) {
     if (config.db) {

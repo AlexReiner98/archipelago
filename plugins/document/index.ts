@@ -81,6 +81,7 @@ h4.dc-h, h5.dc-h { font-size:1em; }
 const document_: Plugin = {
   id: "document",
   about: "The Document view: a part of the map read top to bottom as one page, its parts nested and its work as a checklist.",
+  category: "views",
   inject: ["find.index", "here.declare", "here.read", "here.set", "slot.fill"],
   apply(ctx: Context) {
     const index = ctx.get<FindIndex>("find.index");

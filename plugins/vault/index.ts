@@ -192,6 +192,7 @@ export class Keys {
 const vault: Plugin<VaultConfig> = {
   id: "vault",
   about: "Keeps the map's keys: every store encrypted at rest, and each item's content sealed with a key of its own.",
+  category: "data",
   async apply(ctx: Context, config: VaultConfig = {}) {
     let map: string;
     let dataKey: Buffer;

@@ -200,6 +200,7 @@ const unread = async () => undefined;
 const claudeCode: Plugin<ClaudeCodeConfig> = {
   id: "claude-code",
   about: "Connects Claude Code: its sessions report here and hear what the map says.",
+  category: "agents",
   inject: ["agent.run", "agent.tree", "action.invoke", "action.list", "exchange.read"],
   async apply(ctx: Context, config: ClaudeCodeConfig = {}) {
     const actor: Actor = config.agent ?? { id: "claude-code", kind: "agent" };

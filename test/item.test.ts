@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inline, own, parse, refs } from "../plugins/item/note.ts";
-import { ago, brief, lines, marks, neighbours, others, shown } from "../plugins/item/read.ts";
+import { ago, brief, lines, marks, neighbours, others, shown, kindWords, standing } from "../plugins/item/read.ts";
 
 test("a note: the lead before the first heading, each heading a section to fold", () => {
   const n = parse(
@@ -167,4 +167,13 @@ test("own: a path or the origin itself; no other scheme or host", () => {
   // With no origin given, only a path counts.
   assert.equal(own("/files/a.png"), true);
   assert.equal(own("https://example.org/a.png"), false);
+});
+
+test("where an item stands, in words, and its kind in plain words", () => {
+  assert.deepEqual(standing("done", "paid"), { tone: "done", words: "Paid" });
+  assert.deepEqual(standing("gone", "dropped"), { tone: "off", words: "Dropped" });
+  assert.deepEqual(standing("moving", "in_review"), { tone: "check", words: "In review" });
+  assert.deepEqual(standing("fresh", undefined), { tone: "check", words: "Fresh" });
+  assert.equal(kindWords("books_statement"), "statement");
+  assert.equal(kindWords("task"), "task");
 });

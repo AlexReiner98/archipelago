@@ -80,6 +80,7 @@ export function tokensAt(get: (name: string) => string): Record<string, string> 
 const host: Plugin<BoxHostConfig> = {
   id: "box",
   about: "Shows a plugin's own views in a sealed frame, acting as the plugin.",
+  category: "system",
   inject: ["slot.fill"],
   apply(ctx: Context, config: BoxHostConfig) {
     const call = config.bridge ? bridgeCall(config.bridge) : async () => {

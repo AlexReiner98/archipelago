@@ -26,6 +26,7 @@ export const RECORD: BaseDef = {
 const record: Plugin = {
   id: "record",
   about: "Records: what was found, said or decided.",
+  category: "kinds",
   inject: ["types.define", "types.mark"],
   apply(ctx: Context) {
     ctx.get<TypesDefine>("types.define").base(RECORD);

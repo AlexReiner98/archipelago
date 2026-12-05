@@ -37,6 +37,7 @@ const STYLE = sheet(`
 const view: Plugin = {
   id: "action",
   about: "Shows the record of refused changes, on each plugin's page.",
+  category: "system",
   inject: ["action.refusals", "bridge.link", "slot.fill"],
   apply(ctx: Context) {
     const record = ctx.get<ActionRefusals>("action.refusals");

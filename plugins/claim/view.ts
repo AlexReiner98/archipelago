@@ -113,6 +113,7 @@ const span = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : ms < 
 const plugin: Plugin = {
   id: "claim",
   about: "The shared plan agents agreed on, kept on the map: each agent's intents on a time line, what each built on, and what is held now.",
+  category: "agents",
   inject: ["claim.read", "here.read", "here.set", "here.declare", "slot.fill", "slot.read"],
   apply(ctx: Context) {
     const read = ctx.get<ClaimRead>("claim.read");

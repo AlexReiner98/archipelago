@@ -10,7 +10,13 @@ regions and nothing in them. Any plugin that fills `root` can take its place.
 ```
 
 - **A region with no fills takes no room.**
-- **Top and bottom:** fills in a row, in config order.
+- **Top:** three zones, each fill in the one its root names with the
+  parts' `TOP` ([sdk/ui.ts](../../sdk/ui.ts)): `start` (the name and the
+  view shown) on the left, `mid` (what the view offers, such as find) after
+  it, and `end` (facts about the map) on the right; a fill that names none
+  sits at the end. A view without a `mid` moves nothing. Under 52rem the
+  facts show only their marks. It takes the theme's `glass`.
+- **Bottom:** fills in a row, in config order.
 - **Left and right:** fills stacked, sharing the height, each under its
   `title` when there are two or more. Widths are the
   tokens `frame-left` and `frame-right`, at most 28% and 32% of the window.

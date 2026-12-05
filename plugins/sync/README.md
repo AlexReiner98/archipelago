@@ -152,8 +152,9 @@ would sync themselves otherwise.
 
 ## On the page
 
-[view.ts](view.ts): a line in the header, `⇄ hosted · 4 min ago · 2
-conflicts`, for the map last synced with; opened, every peer with its last
+[view.ts](view.ts): a fact at the end of the top bar, "Synced with hosted ·
+4 min ago", ticked, or with its conflicts counted and marked bad, for the map
+last synced with; opened, every peer with its last
 run's sets in and out and each field both maps changed, with the value
 kept. Nothing on a map that never synced.
 

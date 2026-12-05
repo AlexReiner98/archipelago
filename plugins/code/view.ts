@@ -24,6 +24,7 @@ import type { ExchangeWatch } from "../../spec/exchange.ts";
 import { KEYS, type HereDeclare, type HereRead, type HereSet } from "../../spec/here.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
+import { addUi, Button, Notice, Page, Row, Status, type Tone } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { READ, type Brief, type CodeState, type Script } from "./log.ts";
 import { barOf, callOf, size, stateOf, took, usedOf } from "./words.ts";
@@ -36,35 +37,27 @@ export const KEY = "code.scripts";
 const TOGETHER = 250;
 
 const STYLE = sheet(`
-.cs { height:100%; display:flex; flex-direction:column; min-height:0; font-variant-numeric:tabular-nums; }
-.cs-head { display:flex; flex-wrap:wrap; gap:var(--space-1) var(--space-4); align-items:baseline; padding:var(--space-2) var(--space-4); border-bottom:1px solid var(--line); }
-.cs-head b { font-weight:var(--bold); }
+.cs h2 { font-size:calc(var(--text-l) + 6px); letter-spacing:-0.015em; font-weight:var(--bold); margin:var(--space-3) 0 var(--space-2); }
+.cs-lead { color:var(--dim); margin:0 0 var(--space-5); max-width:65ch; line-height:var(--leading); }
+.cs-lead b { color:var(--fg); font-weight:var(--bold); }
 .cs-dim { color:var(--dim); }
 .cs-done { color:var(--held); } .cs-error, .cs-limit { color:var(--failed); } .cs-running { color:var(--fire); } .cs-stopped { color:var(--dim); }
-.cs-body { flex:1; min-height:0; display:flex; flex-wrap:wrap; overflow:auto; align-content:flex-start; }
-.cs-list { flex:1 1 220px; max-width:100%; margin:0; padding:var(--space-2) 0; list-style:none; }
-.cs-list button { display:block; width:100%; text-align:left; background:none; border:0; padding:var(--space-1) var(--space-4); font:inherit; color:inherit; cursor:pointer; }
-.cs-list button:hover { color:var(--pick); }
-.cs-list button[aria-pressed="true"] { background:var(--lit); }
-.cs-list span { display:block; font-size:var(--text-s); }
-.cs-one { flex:999 1 420px; min-width:0; max-width:100%; box-sizing:border-box; padding:var(--space-3) var(--space-4) var(--space-5); border-left:1px solid var(--line); }
-.cs-one h4 { margin:var(--space-4) 0 var(--space-1); font-weight:var(--bold); font-size:var(--text-s); color:var(--dim); }
+.cs-one { min-width:0; }
+.cs-one h4 { margin:var(--space-5) 0 var(--space-2); font-weight:var(--bold); font-size:var(--text-m); color:var(--dim); }
 .cs-one h4:first-child { margin-top:0; }
-.cs-one pre { margin:0; padding:var(--space-2) var(--space-3); max-height:320px; overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); font-family:var(--mono); font-size:var(--text-s); white-space:pre-wrap; overflow-wrap:anywhere; }
+.cs-one pre { margin:0; padding:var(--space-3) var(--space-4); max-height:320px; overflow:auto; background:var(--bg); border:1px solid var(--line); border-radius:var(--radius); font-family:var(--mono); font-size:var(--text-s); white-space:pre-wrap; overflow-wrap:anywhere; }
 .cs-one pre.cs-error { color:var(--failed); }
-.cs-call { display:grid; grid-template-columns:minmax(60px, 90px) minmax(60px, 1fr) minmax(90px, 130px); gap:var(--space-3); align-items:center; padding:2px 0; font-size:var(--text-s); }
+.cs-call { display:grid; grid-template-columns:minmax(60px, 90px) minmax(60px, 1fr) minmax(90px, 130px); gap:var(--space-3); align-items:center; padding:var(--space-1) 0; font-size:var(--text-m); }
 .cs-call > :first-child { font-family:var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cs-args { grid-column:2 / -1; color:var(--dim); font-family:var(--mono); font-size:var(--text-xs); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cs-args.cs-error { color:var(--failed); white-space:normal; overflow-wrap:anywhere; }
-.cs-track { position:relative; height:10px; background:var(--panel); border-radius:var(--radius); }
+.cs-track { position:relative; height:10px; background:var(--line); border-radius:var(--radius); }
 .cs-bar { position:absolute; top:0; bottom:0; max-width:100%; border-radius:var(--radius); background:var(--held); }
 .cs-bar.failed { background:var(--failed); } .cs-bar.running { background:var(--fire); } .cs-bar.waiting { background:var(--quiet); }
 .cs-used { display:flex; flex-wrap:wrap; gap:var(--space-2) var(--space-5); font-size:var(--text-s); }
 .cs-used .cs-track { height:4px; margin-top:2px; }
 .cs-used .cs-bar { background:var(--pick); }
-.cs-note { padding:var(--space-3) var(--space-4); max-width:64ch; line-height:var(--leading); }
-.cs-link { background:none; border:0; padding:0; font:inherit; color:var(--pick); cursor:pointer; }
-.cs-link:hover { text-decoration:underline; }
+.cs-note { color:var(--dim); margin:var(--space-5) 0; max-width:65ch; line-height:var(--leading); }
 `);
 
 /** The state on the page: what the server says, that the tool is off (nothing answers), or that the server can't be read. */
@@ -75,6 +68,7 @@ const OFF: Shown = { state: "off", why: "The code tool is off on the server. Tur
 const view: Plugin = {
   id: "code",
   about: "Shows each script an agent ran with the code tool: its source, calls, limits, and result or error.",
+  category: "agents",
   inject: ["action.invoke", "action.list", "exchange.watch", "here.declare", "here.read", "here.set", "slot.fill"],
   apply(ctx: Context) {
     const invoke = ctx.get<ActionInvoke>("action.invoke");
@@ -157,7 +151,7 @@ const view: Plugin = {
       const [script, setScript] = useState<Script | undefined>(undefined);
       useEffect(() => here.watch(KEY, (c) => setShown(c.value as unknown as Shown | undefined)) as () => void, []);
       const list: Brief[] = (shown as CodeState | undefined)?.scripts ?? [];
-      const id = list.some((s) => s.id === picked) ? picked : list[0]?.id;
+      const id = picked === "" ? undefined : list.some((s) => s.id === picked) ? picked : list[0]?.id;
       useEffect(() => {
         let gone = false;
         // One read at a time, however slow the server is.
@@ -177,38 +171,36 @@ const view: Plugin = {
         };
       }, [id]);
 
-      if (!shown) return html`<div class="cs"><p class="cs-note cs-dim">Looking…</p></div>`;
+      const title = html`<h2>Scripts</h2>`;
+      if (!shown) return html`<${Page}><div class="cs">${title}<p class="cs-lead">Looking…</p></div></${Page}>`;
       const state = shown as CodeState;
       const on = shown.state === "on";
       const word = { on: "on", unavailable: "not available", hosted: "not on hosted maps", off: "off", unread: "can't be read" }[shown.state];
-      return html`<div class="cs">
-        <div class="cs-head">
-          <span><b>Code tool</b> <span class=${on ? "cs-done" : "cs-limit"}>${word}</span></span>
-          ${on && html`<span title=${`It may call: ${state.allow.join(", ") || "nothing"}`}>can call <b>${state.tools.join(", ") || "nothing now"}</b></span>`}
-          ${on && state.limits && html`<span class="cs-dim">${took(state.limits.time)} · ${state.limits.calls} calls · ${size(state.limits.output)} returned</span>`}
-          ${on && html`<span class="cs-dim">${state.executor}</span>`}
-          ${on && state.refused.last && html`<span class="cs-limit" title=${new Date(state.refused.last.time).toLocaleString()}>${state.refused.count} refused. Latest: ${state.refused.last.why}</span>`}
-        </div>
-        ${!on && html`<p class="cs-note">${shown.why}</p>`}
-        ${on && !list.length && html`<p class="cs-note cs-dim">No scripts yet. Each one shows here as it runs.</p>`}
+      const TONE: Record<string, Tone> = { done: "done", error: "bad", limit: "bad", running: "check", stopped: "off" };
+      return html`<${Page}><div class="cs">
+        ${title}
+        <p class="cs-lead">What an agent ran with the code tool: each script's result, its calls, its source and its limits. The tool is <b>${word}</b>${on ? html`, and can call <b title=${`It may call: ${state.allow.join(", ") || "nothing"}`}>${state.tools.join(", ") || "nothing now"}</b>${state.limits ? ` (${took(state.limits.time)}, ${state.limits.calls} calls, ${size(state.limits.output)} returned, on ${state.executor})` : ""}` : ""}.</p>
+        ${on && state.refused.last && html`<${Notice} bad>${state.refused.count} refused. Latest: ${state.refused.last.why}</${Notice}>`}
+        ${!on && html`<p class="cs-lead">${shown.why}</p>`}
+        ${on && !list.length && html`<p class="cs-lead">No scripts yet. Each one shows here as it runs.</p>`}
         ${list.length > 0 &&
-        html`<div class="cs-body">
-          <ul class="cs-list">
-            ${list.map(
-              (s) => html`<li key=${s.id}><button aria-pressed=${s.id === id} title=${s.time} onClick=${() => setPicked(s.id)}>
-                ${new Date(s.time).toLocaleTimeString([], { hour12: false })} <b class=${`cs-${s.state}`}>${stateOf(s)}</b>
-                <span class="cs-dim">${s.made} call${s.made === 1 ? "" : "s"}${s.ms === undefined ? "" : ` · ${took(s.ms)}`} · ${s.actor}</span>
-              </button></li>`,
-            )}
-          </ul>
-          ${script && script.id === id && html`<${One} key=${script.id} s=${script} />`}
+        html`<div class="ui-list">
+          ${list.map(
+            (s) => html`<${Row} key=${s.id}
+              status=${html`<${Status} tone=${TONE[s.state] ?? "off"}>${stateOf(s)}</${Status}>`}
+              title=${new Date(s.time).toLocaleTimeString([], { hour12: false })}
+              detail=${s.actor}
+              answer=${`${s.made} call${s.made === 1 ? "" : "s"}`}
+              aside=${s.ms === undefined ? "" : html`<b>${took(s.ms)}</b>`}
+              open=${s.id === id}
+              onToggle=${() => setPicked(s.id === id ? "" : s.id)}>
+              ${script && script.id === s.id ? html`<${One} s=${script} />
+                <div class="ui-actions"><${Button} link onClick=${() => (set.set(KEYS.run, script.run), set.set(KEYS.view, "field/field"))}>Show its run on the Landscape</${Button}></div>` : html`<p class="cs-dim">Reading the script…</p>`}
+            </${Row}>`,
+          )}
         </div>`}
-        ${on &&
-        html`<p class="cs-note cs-dim">
-          The latest ${state.keep} scripts are kept in memory only, so they go when the server restarts or the plugin reloads.
-          ${script && script.id === id && html` <button class="cs-link" title=${script.run} onClick=${() => (set.set(KEYS.run, script.run), set.set(KEYS.view, "field/field"))}>Show this script's run on the Landscape</button>`}
-        </p>`}
-      </div>`;
+        ${on && html`<p class="cs-note">The latest ${state.keep} scripts are kept in memory only, so they go when the server restarts or the plugin reloads.</p>`}
+      </div></${Page}>`;
     };
 
     ctx.effect(() => {
@@ -217,6 +209,7 @@ const view: Plugin = {
       document.head.append(style);
       return () => style.remove();
     });
+    addUi(ctx);
     ctx.get<SlotFill>("slot.fill").fill({ slot: "center", name: "view", title: "Scripts", view: View });
   },
 };

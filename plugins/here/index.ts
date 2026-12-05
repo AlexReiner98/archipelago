@@ -13,6 +13,7 @@ import type { Context, Plugin } from "../../runtime/core.ts";
 const here: Plugin = {
   id: "here",
   about: "Remembers what you are looking at, so every view can follow it.",
+  category: "system",
   apply(ctx: Context) {
     const defs = new Map<string, KeyDef>(Object.values(KEYS).map((key) => [key, { key, scope: "page" }]));
     const values = new Map<string, Json>();

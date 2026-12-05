@@ -2,13 +2,19 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { COMMON, type TypeInfo } from "../spec/types.ts";
 import { glyph, read, shape, side, sheet, SHAPES, SIDES, TOKENS, v, VERDICTS, verdictGlyph } from "../spec/style.ts";
-import { css, DARK, DERIVED, LIGHT, MARKS, SPACE, TYPE } from "../plugins/style/tokens.ts";
-import { contrast, palette, THEMED, theme, themeCss } from "../plugins/style/theme.ts";
+import { existsSync } from "node:fs";
+import { css, DARK, FACES, DERIVED, LIGHT, LOOK, MARKS, SPACE, TYPE } from "../plugins/style/tokens.ts";
+import { contrast, faces, palette, THEMED, theme, themeCss, type Seeds } from "../plugins/style/theme.ts";
+import { SEEDS as FROST } from "../plugins/theme-frost/index.ts";
+import { SEEDS as LAVENDER } from "../plugins/theme-lavender/index.ts";
+import { SEEDS as NIGHT } from "../plugins/theme-night/index.ts";
+import { SEEDS as PRISM } from "../plugins/theme-prism/index.ts";
 
+const NL = String.fromCharCode(10);
 const work: TypeInfo = { name: "work", base: "work", statuses: { open: ["todo", "doing"], closed: ["done", "dropped"] }, fields: COMMON, trial: false, plugin: "work" };
 
 test("the style sets every token the spec names, and only those", () => {
-  const set = { ...LIGHT, ...DERIVED, ...TYPE, ...SPACE, ...MARKS };
+  const set = { ...LIGHT, ...DERIVED, ...TYPE, ...SPACE, ...LOOK, ...MARKS };
   assert.deepEqual(Object.keys(set).sort(), Object.keys(TOKENS).sort());
   for (const k of Object.keys(DARK)) assert.ok(k in LIGHT, `${k} by night has a day value`);
 });
@@ -49,18 +55,71 @@ test("a theme's colours keep their contrast at every hue, by day and by night", 
       assert.ok(contrast(t.fg!, t.bg!) >= 12, `${accent} ${name}: text`);
       assert.ok(contrast(t.dim!, t.panel!) >= 4.5, `${accent} ${name}: dim words on a panel`);
       assert.ok(contrast(t.pick!, t.bg!) >= 4.5, `${accent} ${name}: the accent`);
-      assert.ok(contrast(t.bg!, t.pick!) >= 4.5, `${accent} ${name}: words on a primary button`);
+      assert.ok(contrast(t["pick-fg"]!, t.pick!) >= 4.5, `${accent} ${name}: words on a primary button`);
     }
   }
 });
 
-test("a theme sets only its colours, by day, by night and on an element that asks", () => {
+test("a theme sets its colours and the style's look under its own, by day, by night and on an element that asks; never the verdicts, hues or glyphs", () => {
   const out = themeCss({ accent: 60 });
   const { light, dark } = palette({ accent: 60 });
-  assert.ok(out.startsWith(`:root { --bg:${light.bg};`));
+  const day = out.split(NL)[0]!;
+  assert.ok(day.includes(`--bg:${light.bg};`) && day.includes("--shadow:none;") && day.includes("--bold:600;") && day.includes(`--control:${DERIVED.control};`), "two themes on at once never mix: each names its whole look");
   assert.ok(out.includes(`@media (prefers-color-scheme: dark) { :root { --bg:${dark.bg};`));
   assert.ok(out.includes(`[data-scheme="dark"] { --bg:${dark.bg};`));
-  assert.doesNotMatch(out, /--text|--space|--held|--glyph/);
+  assert.doesNotMatch(out, /--held:|--hue-[0-9]:|--glyph-/);
   const p = theme("theme-x", "a test theme", { accent: 60 });
   assert.equal(p.id, "theme-x");
+});
+
+test("a theme may set any token itself, over its seeds: the look for both, colours by day and by night", () => {
+  const out = themeCss({ accent: 60, both: { radius: "16px", glass: "blur(8px)" }, light: { pick: "#111111" }, dark: { surface: "#000000" } });
+  const [day, night] = out.split(NL);
+  assert.ok(day!.includes("--radius:16px;") && day!.includes("--glass:blur(8px);") && day!.includes("--pick:#111111;"));
+  assert.ok(night!.includes("--surface:#000000;") && !night!.includes("--pick:#111111;"));
+  assert.ok(out.includes(`[data-scheme="light"] {`) && out.split(NL)[2]!.includes("--pick:#111111;"));
+});
+
+test("the four themes that come with it keep their words readable, by day and by night", () => {
+  const solid = (c?: string) => !!c && /^#[0-9a-f]{6}$/i.test(c);
+  for (const [name, seeds] of [["frost", FROST], ["prism", PRISM], ["lavender", LAVENDER], ["night", NIGHT]] as [string, Seeds][]) {
+    for (const scheme of ["light", "dark"] as const) {
+      const t = { ...palette(seeds)[scheme], ...seeds[scheme] };
+      const at = `${name} ${scheme}`;
+      assert.ok(contrast(t.fg!, t.bg!) >= 12, `${at}: text`);
+      assert.ok(contrast(t.dim!, t.bg!) >= 4.5, `${at}: dim words`);
+      assert.ok(contrast(t.pick!, t.bg!) >= 4.5, `${at}: the accent`);
+      assert.ok(contrast(t["pick-fg"]!, t.pick!) >= 4.5, `${at}: words on a primary button`);
+      if (solid(t.panel)) assert.ok(contrast(t.dim!, t.panel!) >= 4.5, `${at}: dim words on a panel`);
+      if (solid(t.chosen) && solid(t["chosen-fg"])) assert.ok(contrast(t["chosen-fg"]!, t.chosen!) >= 4.5, `${at}: words on the chosen option`);
+    }
+  }
+});
+
+test("the brand's faces are shipped with the style, and its sheet names them first in the font", () => {
+  for (const f of FACES) assert.ok(existsSync(new URL(`../plugins/style/fonts/${f.file}`, import.meta.url)), f.file);
+  const sheet = css();
+  assert.equal(sheet.match(/@font-face/g)?.length, FACES.length);
+  assert.match(sheet, /src:url\("\/plugins\/style\/fonts\/ibm-plex-sans-latin-400-normal\.woff2"\)/);
+  assert.match(String(TYPE.font), /^"IBM Plex Sans", /);
+});
+
+test("faces: one rule per file, read from the folder given, its style and range kept", () => {
+  const out = faces("Moss Sans", new URL("https://example.org/plugins/theme-moss/fonts"), [
+    { file: "moss-400.woff2", weight: 400 },
+    { file: "moss-400-italic.woff2", weight: 400, style: "italic", range: "U+0000-00FF" },
+  ]);
+  const rules = out.split(String.fromCharCode(10));
+  const [one = "", two = ""] = rules;
+  assert.equal(rules.length, 2);
+  assert.match(one, /font-family:"Moss Sans"; font-style:normal; font-weight:400;/);
+  assert.match(one, /src:url\("https:\/\/example\.org\/plugins\/theme-moss\/fonts\/moss-400\.woff2"\)/);
+  assert.doesNotMatch(one, /unicode-range/);
+  assert.match(two, /font-style:italic; .* unicode-range:U\+0000-00FF; \}$/);
+});
+
+test("the style's tokens never import the theme plugin: a theme loaded first would find its sums unset", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("../plugins/style/tokens.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /from "\.\/theme\.ts"/);
 });

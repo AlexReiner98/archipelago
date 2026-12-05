@@ -21,6 +21,7 @@ export const QUESTION: BaseDef = {
 const question: Plugin = {
   id: "question",
   about: "Questions: what is still to be decided, and what was.",
+  category: "kinds",
   inject: ["types.define", "types.mark"],
   apply(ctx: Context) {
     ctx.get<TypesDefine>("types.define").base(QUESTION);

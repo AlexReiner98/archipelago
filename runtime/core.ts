@@ -27,6 +27,12 @@ export interface Plugin<C = any> {
   /** What it is for, in one plain sentence: what a person reads about it. */
   about?: string;
   /**
+   * Where it is listed among the plugins, by what it is for: one of the
+   * docs plugin's categories (`CATEGORIES` in plugins/docs/cards.ts). The
+   * kernel does nothing with it.
+   */
+  category?: string;
+  /**
    * What it does outside the map, declared (spec/effect.md): read while the
    * plugin is off too. The kernel does nothing with it, and nothing enforces
    * it. Not `ctx.effect`, which is a change with its inverse.

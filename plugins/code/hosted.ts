@@ -17,6 +17,7 @@ import { READ, type CodeState } from "./log.ts";
 const hosted: Plugin = {
   id: "code",
   about: "Says that the code tool never runs on a hosted map.",
+  category: "agents",
   inject: ["action.register"],
   apply(ctx: Context) {
     const state: CodeState = {

@@ -35,6 +35,7 @@ import { KEYS } from "../../spec/here.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { sheet } from "../../spec/style.ts";
+import { addUi, Button, Notice, Status, TOP } from "../../sdk/ui.ts";
 import { EVENTS, sends, TOKEN, withToken, type Setup } from "./setup.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
@@ -49,9 +50,9 @@ const FOLDER_STATE = "connect.folder";
 const HARNESS = "harness/view";
 
 const STYLE = sheet(`
-.cn { width:min(560px, calc(100vw - 2 * var(--space-5))); display:flex; flex-direction:column; gap:var(--space-2); pointer-events:auto; text-align:left; }
+.cn { width:min(600px, calc(100vw - 2 * var(--space-5))); display:flex; flex-direction:column; gap:var(--space-3); background:var(--panel); border:1px solid var(--line); border-radius:calc(var(--radius) + 4px); padding:var(--space-5); box-sizing:border-box; pointer-events:auto; text-align:left; }
 .cn-head { display:flex; gap:var(--space-4); align-items:baseline; white-space:nowrap; color:var(--fg); }
-.cn-head .t { font-weight:var(--bold); flex:1; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.cn-head .t { font-weight:var(--bold); font-size:var(--text-l); flex:1; overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .cn-row { display:flex; gap:var(--space-4); align-items:baseline; white-space:nowrap; min-width:0; }
 .cn-row .k { flex:none; width:3.5em; color:var(--dim); }
 .cn-row .v { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; font-family:var(--mono); font-size:var(--text-m); color:var(--fg); }
@@ -65,17 +66,15 @@ const STYLE = sheet(`
 .cn-here { max-width:calc(100vw - 2 * var(--space-5)); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-family:var(--mono); font-size:var(--text-s); color:var(--dim); user-select:all; pointer-events:auto; }
 .cn-here-row { display:flex; gap:var(--space-4); align-items:baseline; white-space:nowrap; max-width:calc(100vw - 2 * var(--space-5)); pointer-events:auto; }
 .cn-here-row > * { min-width:0; overflow:hidden; text-overflow:ellipsis; }
-.cn-local { display:flex; flex-direction:column; align-items:center; gap:var(--space-2); pointer-events:auto; }
+.cn-local { display:flex; flex-direction:column; align-items:center; gap:var(--space-3); pointer-events:auto; }
 .cn-sends { max-width:min(560px, calc(100vw - 2 * var(--space-5))); white-space:normal; color:var(--dim); font-size:var(--text-s); }
-.cn-on { color:var(--dim); }
+.cn-on { color:var(--dim); display:inline-flex; gap:var(--space-3); align-items:center; }
 .cn-mark::before { content:var(--glyph-circle-fresh); color:var(--mark-fresh); }
 .cn-err { color:var(--failed); font-size:var(--text-s); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .cn-landed { position:fixed; left:50%; bottom:calc(var(--space-5) * 3); transform:translateX(-50%); max-width:calc(100vw - 2 * var(--space-5)); display:flex; gap:var(--space-4); align-items:baseline; white-space:nowrap;
-  background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:var(--space-3) var(--space-4); box-shadow:0 2px 8px rgb(0 0 0 / 12%); }
+  background:var(--panel); border:1px solid var(--line); border-radius:calc(var(--radius) + 2px); padding:var(--space-4) var(--space-5); align-items:center; }
 .cn-landed .x { overflow:hidden; text-overflow:ellipsis; min-width:0; font-weight:var(--bold); }
-.cn-save { color:var(--dim); text-decoration:none; font-size:var(--text-s); }
-.cn-save + .cn-save { margin-left:var(--space-3); }
-.cn-save:hover { color:var(--pick); }
+.cn-save.ui-top-item.todo { color:var(--pick-fg); background:var(--pick); }
 .cn-landed .f { flex:none; color:var(--dim); }
 .cn-landed .m::before { content:var(--glyph-circle-moving); color:var(--mark-moving); }
 .cn-landed .go { flex:none; color:var(--pick); cursor:pointer; }
@@ -91,6 +90,7 @@ const hidden = (text: string, token: string | undefined) => text.replaceAll(TOKE
 const connectView: Plugin = {
   id: "connect",
   about: "The first moments of a new map: connect Claude Code, then see the first run land.",
+  category: "agents",
   effects: [
     { does: "Asks the host for an access token, and shows it once.", starts: "When you press Make a token, on a map whose host makes tokens for the page.", undo: "no" },
   ],
@@ -150,7 +150,7 @@ const connectView: Plugin = {
           // No clipboard here (not a secure page): the whole text is in the line's tooltip.
         }
       };
-      return html`<button class=${`cn-copy${done ? " done" : ""}`} disabled=${off} onClick=${copy} title=${off ? "Make a token first" : "Copy it whole"}>${done ? "copied" : "copy"}</button>`;
+      return done ? html`<${Status} tone="done">Copied</${Status}>` : html`<${Button} link disabled=${off} onClick=${copy}>Copy</${Button}>`;
     };
 
     /**
@@ -176,11 +176,10 @@ const connectView: Plugin = {
       if (state?.writes) {
         return html`<div class="cn-local"><div class="cn-here-row">
           ${state.connected
-            ? html`<span class="cn-on" title=${`Its new Claude Code sessions report here, from a terminal or the desktop app: the map's hooks and MCP server are in ${setup.folder}'s settings, kept out of git.`}>Connected: start a new Claude Code session in ${name}</span>
-                <button class="cn-copy" onClick=${() => act(AWAY, "clicked disconnect on the page")} title="Take the hooks and MCP server out of this folder's settings">disconnect</button>`
-            : html`<button class="cn-copy" onClick=${() => act(HERE, "clicked connect on the page")} title=${`Put the map's hooks and MCP server into ${setup.folder}'s settings, kept out of git, so its Claude Code sessions report here (the desktop app too). Undo takes it out.`}>Connect Claude Code in ${name}</button>`}
-          ${err && html`<span class="cn-err" title=${err}>${err}</span>`}
-        </div>${!state.connected && html`<div class="cn-sends">${sends(setup.hookUrl)}</div>`}</div>`;
+            ? html`<span class="cn-on" title=${`Its new Claude Code sessions report here, from a terminal or the desktop app: the map's hooks and MCP server are in ${setup.folder}'s settings, kept out of git.`}><${Status} tone="done">Connected</${Status}> Start a new Claude Code session in ${name}</span>
+                <${Button} link onClick=${() => act(AWAY, "clicked disconnect on the page")}>Disconnect</${Button}>`
+            : html`<${Button} primary onClick=${() => act(HERE, "clicked connect on the page")}>Connect Claude Code in ${name}</${Button}>`}
+        </div>${err && html`<${Notice} bad>${err}</${Notice}>`}${!state.connected && html`<div class="cn-sends">${sends(setup.hookUrl)}</div>`}</div>`;
       }
       // The server writes no files (npm run dev): the one session that writes nothing.
       return setup.session
@@ -223,7 +222,7 @@ const connectView: Plugin = {
       return html`<div class="cn">
         <div class="cn-head">
           <span class="t" title="Each Claude Code session then reports here: the hooks record every run, and the MCP server lets the agent read and change the map.">Connect Claude Code</span>
-          ${needs && html`<button class="cn-btn" onClick=${make} title="A token for your Claude Code, shown to you only, once. It goes into both lines below.">Make a token</button>`}
+          ${needs && html`<${Button} primary onClick=${make}>Make a token</${Button}>`}
         </div>
         ${setup && html`
           <div class="cn-row" title=${`Run in a terminal:\n${hidden(setup.mcp, token)}`}>
@@ -237,7 +236,7 @@ const connectView: Plugin = {
                 <span class="k">Hooks</span><span class=${`v${needs ? " off" : ""}`}>~/.claude/settings.json · ${EVENTS.length} hooks</span><${Copy} text=${hooks} off=${needs} />
               </div>`}`}
         ${setup && html`<div class="cn-sends">${sends(setup.hookUrl)}</div>`}
-        ${err && html`<div class="cn-err" title=${err}>${err}</div>`}
+        ${err && html`<${Notice} bad>${err}</${Notice}>`}
         <div class="cn-wait" title="Start Claude Code in any repository: its run shows here as it begins."><span class="k cn-mark"></span><span>Waiting for the first run</span></div>
       </div>`;
     };
@@ -254,8 +253,8 @@ const connectView: Plugin = {
       };
       return html`<div class="cn-landed">
         <span class="m"></span><span class="f">First run</span><span class="x" title=${`The first run on this map: ${runName(landed)}`}>${runName(landed)}</span>
-        <span class="go" onClick=${open} title="Open it in the harness view">open</span>
-        <span class="no" onClick=${() => setGone(true)} title="Close">×</span>
+        <${Button} link onClick=${open}>Open it</${Button}>
+        <${Button} link onClick=${() => setGone(true)}>Close</${Button}>
       </div>`;
     };
 
@@ -266,9 +265,10 @@ const connectView: Plugin = {
     const Save = () => {
       const { made } = useFirst();
       if (!made?.save && !made?.signin && !made?.account) return null;
-      return html`${made.signin && html`<a class="cn-save" href=${made.signin} title="Have an account? Sign in to it">sign in</a>`}${made.save && html`<a class="cn-save" href=${made.save} title="This map is a guest's: sign up to keep it">save</a>`}${made.account && html`<a class="cn-save" href=${made.account} title="Your account: sign out, tokens and connectors, your other maps">account</a>`}`;
+      return html`${made.signin && html`<a class=${`cn-save ${TOP.end} ui-top-item`} href=${made.signin} title="Have an account? Sign in to it">Sign in</a>`}${made.save && html`<a class=${`cn-save ${TOP.end} ui-top-item todo`} href=${made.save} title="This map is a guest's: sign up to keep it">Save this map</a>`}${made.account && html`<a class=${`cn-save ${TOP.end} ui-top-item`} href=${made.account} title="Your account: sign out, tokens and connectors, your other maps">Account</a>`}`;
     };
 
+    addUi(ctx);
     ctx.effect(() => {
       const style = document.createElement("style");
       style.textContent = STYLE;

@@ -15,6 +15,8 @@ export interface Mark {
   field: string;
   /** What the mark reads: short. */
   text: string;
+  /** Its value alone, short; empty for a yes. */
+  value: string;
   /** The whole value, for its tooltip. */
   full: string;
   /** For an `id` field: the item it names, to open. */
@@ -47,11 +49,11 @@ export function marks(fields: Record<string, Json>, defs: Record<string, FieldDe
     if (DRAWN.has(field) || v === undefined || v === null || v === "") continue;
     const def = defs[field];
     if (def?.kind === "boolean" || typeof v === "boolean") {
-      if (v) out.push({ field, text: field, full: `${field}: yes` });
+      if (v) out.push({ field, text: field, value: "", full: `${field}: yes` });
       continue;
     }
     const full = shown(def, v);
-    const m: Mark = { field, text: `${field} ${cut(full)}`, full: `${field}: ${full}` };
+    const m: Mark = { field, text: `${field} ${cut(full)}`, value: cut(full), full: `${field}: ${full}` };
     if (def?.kind === "id" && typeof v === "string") m.id = v;
     out.push(m);
   }
@@ -79,6 +81,19 @@ export interface Group {
 
 /** A kind of link in words. */
 export const words = (kind: string) => kind.replace(/_/g, " ");
+
+/**
+ * Where an item stands, for its `Status`: finished steps back with a tick,
+ * gone is off, and the rest (fresh, moving) is open. Its words are the
+ * status itself, in sentence case.
+ */
+export function standing(at: string, status: Json | undefined): { tone: "check" | "done" | "off"; words: string } {
+  const said = typeof status === "string" && status ? words(status) : at;
+  return { tone: at === "done" ? "done" : at === "gone" ? "off" : "check", words: said[0]!.toUpperCase() + said.slice(1) };
+}
+
+/** A type's name as a person reads it: its plugin's prefix gone, underscores as spaces ("books_statement" → "statement"). */
+export const kindWords = (type: string) => words(type.includes("_") ? type.slice(type.indexOf("_") + 1) : type);
 
 /**
  * The item's neighbours by kind of link: what it points at first, then

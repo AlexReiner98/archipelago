@@ -10,6 +10,7 @@ import { VIEW } from "./pick.ts";
 const views: Plugin = {
   id: "views",
   about: "Views: each one item holding a whole arrangement of the page.",
+  category: "views",
   inject: ["types.define"],
   apply(ctx: Context) {
     ctx.get<TypesDefine>("types.define").flavour(VIEW);

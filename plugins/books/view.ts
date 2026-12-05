@@ -28,7 +28,7 @@ import type { GraphRead, GraphWatch, Item } from "../../spec/graph.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
-import { addUi, Button, Choice, Field, Filter, Foot, Notice, Page, Progress, Row, Status, Tabs, type Tone } from "../../sdk/ui.ts";
+import { addUi, Button, Choice, Field, Filter, Foot, Gauge, Notice, Page, Row, Status, Tabs, type Tone } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { FORMAT_NAMES, money, type Format } from "./parse.ts";
 import { entryFor, flagsFor, T, type Answer, type Settings } from "./review.ts";
@@ -134,6 +134,7 @@ export function tieOut(charges: Item[], entries: Item[], st: Settings): { entrie
 const books: Plugin = {
   id: "books-view",
   about: "The Books view: review card and bank charges, and the shareholder loan they make.",
+  category: "apps",
   inject: ["graph.read", "graph.watch", "action.invoke", "slot.fill"],
   apply(ctx: Context) {
     const graph = ctx.get<GraphRead>("graph.read");
@@ -332,9 +333,9 @@ const books: Plugin = {
       return html`<div>
         <h2>Review charges</h2>
         <p class="bk-lead">Say what each vendor's charges were for. Each answer goes straight into the books, and can be taken back out.</p>
-        <${Progress} done=${booked} check=${toBook.length} total=${vendors.length}>
+        <${Gauge} done=${booked} check=${toBook.length} total=${vendors.length}>
           <b>${booked} of ${vendors.length}</b> vendors in the books${toBook.length ? ` · ${toBook.length} to book` : ""}${count("need") ? ` · ${count("need")} need you` : ""}
-        </${Progress}>
+        </${Gauge}>
         <${Filter} label="Show" items=${[["all", "All", vendors.length], ["need", "Needs you", count("need")], ["check", "To book", toBook.length], ["booked", "In the books", booked]] as const} value=${filter} onPick=${setFilter} />
         ${shown.length ? null : html`<p class="bk-lead">${empty[filter]}</p>`}
         <div class="ui-list">

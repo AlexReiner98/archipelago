@@ -123,6 +123,7 @@ const isWrite = (w: unknown): w is Write =>
 const sync: Plugin<SyncConfig> = {
   id: "sync",
   about: "Syncs this map with another, both ways: what each changed since they last synced, the later change winning field by field.",
+  category: "data",
   inject: ["graph.read", "action.register"],
   async apply(ctx: Context, config: SyncConfig = {}) {
     if (config.db) {

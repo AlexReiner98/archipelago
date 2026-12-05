@@ -50,6 +50,7 @@ const STYLE = sheet(`
 const styleView: Plugin = {
   id: "style-view",
   about: "The style plugin's page shows every colour, type size and mark, day and night.",
+  category: "look",
   inject: ["slot.fill"],
   apply(ctx: Context) {
     const Half = ({ scheme }: { scheme: "light" | "dark" }) => html`

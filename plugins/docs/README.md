@@ -26,9 +26,14 @@ map (`effects`), and whether it is built in.
 ## The Plugins view
 
 Shaped like other apps' plugin lists (VS Code, Chrome, Obsidian, Home
-Assistant, WordPress): a card is the line the plugin declares and counts of
-what it adds; details are a click away and problems show only when there
-are any.
+Assistant, WordPress), and drawn with the shared parts
+([guide/ui.md](../../guide/ui.md)): a card is a row of one list, its status
+in a word first (`statusOf`: Failed, Waiting, Restart tinted, then On or
+Off as its switch reads it), its name and the line it declares, its switch
+at the end. A filter with counts shows all, on, off, and what needs the
+person when anything does; the search narrows it. Opening a row shows what
+it does outside the map, the counts of what it adds, where it came from and
+a link to its page; one row is open at a time.
 
 - **One card per plugin as a person sees it:** the plugins in one folder (a
   server half and a page half, a plugin and its tool) are one card, named
@@ -54,11 +59,31 @@ are any.
   Map on it, through `find.query`), kinds of link, actions, nodes for
   agents (opens the context interface), what it did in the newest run (opens the
   run in the context interface, through `here.run`), and how many plugins use it.
-- **Lists:** needs attention (waiting or failed) first, only when there
-  are any; then features; then the foundation, the plugins that provide
-  one of the spec's interfaces. Each by name. A plugin added from outside
-  this repository (the fiber's `source` isn't under its root) is tagged.
-- **Where it came from**, in one quiet line at a card's foot: "This
+- **Only what a person can turn on or off** (`listed`): a plugin with a
+  switch that the view, its switch and undo don't stand on (`needed`, from
+  `ROOTS`). The rest (the graph, the bridge, the frame, the history…) is
+  left out while it runs; one that fails or waits is listed, since that
+  needs the person. Its page still opens from the links in other rows.
+- **Lists by category:** needs attention (waiting, failed, off until a
+  restart) first, only when there are any; then one list per category, in
+  `CATEGORIES` order, each by name. Each plugin declares its category
+  (`category` on the plugin, beside `about`; a theme made with `theme()` is
+  "look"), and a test holds every plugin in this repository to one of them:
+
+  | Category | What is in it |
+  |---|---|
+  | `views` | Ways to look at the map |
+  | `kinds` | What the map can hold, and the links between items |
+  | `agents` | How agents reach the map, and what it says to them |
+  | `data` | How items are made, checked, traced, kept, brought in and synced |
+  | `apps` | Work built on the map for one job |
+  | `look` | Colours, type and themes |
+  | `system` | What the page and the map stand on |
+
+  A plugin that declares none, or one not listed, shows under "Other". A
+  plugin added from outside this repository (the fiber's `source` isn't
+  under its root) is tagged.
+- **Where it came from**, in one quiet line in an opened row: "This
   repository at 3f2a1c9, changed 2 days ago", or "Outside: my-plugins
   v1.2.0, changed today", and "edited …, not committed" when its folder has
   edits. Nothing is declared for it: the server reads it from the plugin's
@@ -92,8 +117,8 @@ are any.
   it adds with counts, its actions and what each takes in words, where
   its nodes speak, the newest run, the plugins it stands on and that use it,
   and its wiring last, folded.
-- **Composable.** A card's title line is the slot `docs.card.head`, its
-  body `docs.card`, a plugin's page `docs.page`, all `many`; each fill gets
+- **Composable.** A row's end (beside its fold) is the slot `docs.card.head`,
+  what it shows opened `docs.card`, a plugin's page `docs.page`, all `many`; each fill gets
   `{ plugin, all }`. This plugin fills the body and the page. The on/off switch
   is the [switch plugin](../switch/README.md)'s fill in the head. After the
   cards, `docs.list` (`many`, each fill gets `{ all }`) holds what belongs

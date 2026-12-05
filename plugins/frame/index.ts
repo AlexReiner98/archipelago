@@ -20,6 +20,7 @@ import type { Region, SlotFill, SlotRead } from "../../spec/slot.ts";
 import { REGIONS, fillKey } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { sheet } from "../../spec/style.ts";
+import { MARKS } from "../../sdk/ui.ts";
 import { centerShown } from "./center.ts";
 import { FOLDED, foldedOf, foldRegion, isRail } from "./fold.ts";
 
@@ -27,14 +28,19 @@ import { FOLDED, foldedOf, foldRegion, isRail } from "./fold.ts";
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
 const STYLE = sheet(`
-html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:var(--text)/var(--leading) var(--font); }
+html, body { margin:0; height:100%; }
+html { background:var(--bg); }
+body { background:var(--surface) fixed; color:var(--fg); font:var(--text)/var(--leading) var(--font); }
 #app { height:100%; }
 .fr { display:grid; height:100%; grid-template-rows:auto minmax(0,1fr) auto; grid-template-columns:auto minmax(0,1fr) auto;
   grid-template-areas:"top top top" "left center right" "bottom bottom bottom"; }
-.fr-top { grid-area:top; display:flex; align-items:baseline; gap:var(--space-5); padding:var(--space-3) var(--space-4) 0; border-bottom:1px solid var(--line); white-space:nowrap; }
-.fr-top > * { min-width:0; }
+.fr-top { grid-area:top; position:relative; z-index:5; display:flex; align-items:center; gap:var(--space-3); min-height:48px; box-sizing:border-box; padding:var(--space-2) var(--space-4); border-bottom:1px solid var(--line); white-space:nowrap; container:ui-top / inline-size; backdrop-filter:var(--glass); -webkit-backdrop-filter:var(--glass); }
+.fr-top > * { min-width:0; flex:none; order:3; }
+.fr-top > .ui-top-start { order:0; }
+.fr-top > .ui-top-mid { order:1; flex:0 1 30rem; margin-left:var(--space-4); }
+.fr-top::after { content:""; order:2; flex:1 1 0; }
 .fr-bottom { grid-area:bottom; display:flex; align-items:center; gap:var(--space-5); padding:var(--space-2) var(--space-4); border-top:1px solid var(--line); color:var(--dim); font-size:var(--text-s); }
-.fr-left, .fr-right { min-height:0; position:relative; display:flex; flex-direction:column; background:var(--panel); }
+.fr-left, .fr-right { min-height:0; position:relative; display:flex; flex-direction:column; background:var(--panel); backdrop-filter:var(--glass); -webkit-backdrop-filter:var(--glass); }
 .fr-left { grid-area:left; width:min(var(--frame-left), 28vw); border-right:1px solid var(--line); }
 .fr-right { grid-area:right; width:min(var(--frame-right), 32vw); border-left:1px solid var(--line); }
 .fr-part { flex:1 1 0; min-height:0; overflow:auto; display:flex; flex-direction:column; }
@@ -42,6 +48,8 @@ html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:
 .fr-part + .fr-part { border-top:1px solid var(--line); }
 .fr-head { padding:var(--space-3) var(--space-4) 0; color:var(--dim); font-size:var(--text-s); cursor:pointer; }
 .fr-head:hover, .fr-shut:hover { color:var(--fg); }
+.fr-head svg, .fr-shut svg { width:10px; height:10px; margin-right:var(--space-1); vertical-align:-1px; }
+.fr-head svg { transform:rotate(90deg); }
 .fr-shut { flex:none; padding:var(--space-2) var(--space-4); color:var(--dim); font-size:var(--text-s); cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .fr-part + .fr-shut, .fr-shut + .fr-shut, .fr-shut + .fr-part { border-top:1px solid var(--line); }
 .fr-center { grid-area:center; min-height:0; min-width:0; display:flex; }
@@ -71,6 +79,7 @@ function useRegions(read: SlotRead) {
 const frame: Plugin = {
   id: "frame",
   about: "The page's layout: a top, a bottom, two sides, a center, and a layer over them.",
+  category: "system",
   inject: ["slot.fill", "slot.read", "here.read", "here.set", "here.declare"],
   apply(ctx: Context, config: { folded?: string[]; wait?: boolean } = {}) {
     // Until a view is first picked, a waiting frame shows nothing in the center (center.ts).
@@ -108,8 +117,8 @@ const frame: Plugin = {
       return html`<div class=${`fr-${region}`}>
         ${fills.map((f) => {
           const k = fillKey(f);
-          if (folded.includes(k)) return html`<div class="fr-shut" key=${k} title=${`Open ${name(f)}`} onClick=${() => fold([k], false)}>▸ ${name(f)}</div>`;
-          return html`<div class="fr-part" key=${k}>${fills.length > 1 && html`<div class="fr-head" title=${`Shut ${name(f)}`} onClick=${() => fold([k], true)}>▾ ${name(f)}</div>`}<${f.view} /></div>`;
+          if (folded.includes(k)) return html`<div class="fr-shut" key=${k} title=${`Open ${name(f)}`} onClick=${() => fold([k], false)}>${MARKS.fold()}${name(f)}</div>`;
+          return html`<div class="fr-part" key=${k}>${fills.length > 1 && html`<div class="fr-head" title=${`Shut ${name(f)}`} onClick=${() => fold([k], true)}>${MARKS.fold()}${name(f)}</div>`}<${f.view} /></div>`;
         })}
         <button class="fr-fold" title="Fold to the side" onClick=${() => fold(keys, true)}>${region === "left" ? "‹" : "›"}</button>
       </div>`;

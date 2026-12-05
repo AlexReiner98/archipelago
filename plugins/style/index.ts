@@ -12,6 +12,7 @@ import { css } from "./tokens.ts";
 const style: Plugin = {
   id: "style",
   about: "The look every view shares: colours, type and marks.",
+  category: "look",
   apply(ctx: Context) {
     ctx.effect(() => {
       const el = document.createElement("style");

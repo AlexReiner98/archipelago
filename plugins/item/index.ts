@@ -29,7 +29,8 @@ import type { TypeInfo } from "../../spec/types.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { markGlyph, markShape, onStyle, read, side, type MarkShape } from "../../spec/style.ts";
 import { parts } from "./parts.ts";
-import { lines, marks, neighbours, type Wire } from "./read.ts";
+import { kindWords, lines, marks, neighbours, standing, type Wire } from "./read.ts";
+import { addUi, Button, MARKS, Status } from "../../sdk/ui.ts";
 import { STYLE } from "./sheet.ts";
 
 export { shown } from "./read.ts";
@@ -57,6 +58,7 @@ const QUERY = "find.query";
 const item: Plugin = {
   id: "item",
   about: "The page for one item: its note, its fields, what it is tied to, and its history with undo.",
+  category: "views",
   inject: ["find.index", "here.read", "here.set", "slot.fill", "slot.read", "slot.declare", "action.invoke"],
   apply(ctx: Context) {
     const index = ctx.get<FindIndex>("find.index");
@@ -64,7 +66,7 @@ const item: Plugin = {
     const set = ctx.get<HereSet>("here.set");
     const invoke = ctx.get<ActionInvoke>("action.invoke");
     // What other plugins offer to do with the item shown, under its head: each fill reads here.item itself.
-    ctx.get<SlotDeclare>("slot.declare").declare({ name: ACTIONS, merge: "many", doc: "On the item page, under its head: what another plugin offers to do with the item shown (here.item), such as opening a context filter's view." });
+    ctx.get<SlotDeclare>("slot.declare").declare({ name: ACTIONS, merge: "many", doc: "On the item page, at its foot: what another plugin offers to do with the item shown (here.item), such as opening a context filter's view." });
     ctx.get<SlotDeclare>("slot.declare").declare({ name: MORE, merge: "many", doc: "On the item page, above its history: what another plugin tells about the item shown (here.item), such as where it came from. A section that takes reading starts folded, and is read when opened." });
     const Slot = ctx.get<SlotRead>("slot.read").Slot;
 
@@ -98,7 +100,7 @@ const item: Plugin = {
     const Fold = ({ label, children }: { label: string; children?: unknown }) => {
       const [open, setOpen] = useState(false);
       return html`
-        <button class="ip-label ip-fold" aria-expanded=${open} title=${open ? `Fold the ${label.toLowerCase()}` : `Show the ${label.toLowerCase()}`} onClick=${() => setOpen(!open)}>${label} ${open ? "▾" : "▸"}</button>
+        <button class="ip-label ip-fold" aria-expanded=${open} title=${open ? `Fold the ${label.toLowerCase()}` : `Show the ${label.toLowerCase()}`} onClick=${() => setOpen(!open)}>${label} ${MARKS.fold()}</button>
         ${open && children}`;
     };
 
@@ -109,7 +111,7 @@ const item: Plugin = {
       useEffect(() => onStyle(() => restyle((n) => n + 1)), []);
       if (!id) return null;
       const row = idx.item(id);
-      const close = html`<button class="ip-x" title="Close" onClick=${() => set.set(KEYS.item, undefined)}>×</button>`;
+      const close = html`<${Button} link onClick=${() => set.set(KEYS.item, undefined)}>Close</${Button}>`;
       if (!row) return html`<div class="ip"><div class="ip-head"><span class="t ip-dim">${id} isn't on the map now.</span>${close}</div></div>`;
       const t = idx.type(row.type);
       const wires = idx.linksOf(id);
@@ -117,15 +119,17 @@ const item: Plugin = {
       // The history is read again whenever the item or its links change.
       const seen = JSON.stringify([row.fields, wires.map((w) => w.id)]);
       const note = typeof row.fields.note === "string" ? row.fields.note.trim() : "";
+      const st = standing(markOf(row).side, row.fields.status);
       return html`
         <div class="ip">
           <div class="ip-head">
-            <${P.Mk} id=${id} />
             <span class="t" title=${String(row.fields.title ?? "")}>${String(row.fields.title ?? id)}</span>
             ${close}
           </div>
-          <div class="ip-sub">${row.type}${t && t.base !== t.name ? ` (${t.base})` : ""} · ${String(row.fields.status ?? "")}</div>
-          <div class="ip-acts"><${Slot} name=${ACTIONS} /></div>
+          <div class="ip-sub">
+            <${Status} tone=${st.tone}>${st.words}</${Status}>
+            <span title=${`${row.type}${t && t.base !== t.name ? `, a kind of ${t.base}` : ""}`}>${kindWords(row.type)}</span>
+          </div>
           <${P.Marks} marks=${marks(row.fields, t?.fields ?? {})} />
           ${note && html`<${P.Note} key=${id} text=${note} />`}
           ${groups.length > 0 && html`<div class="ip-label">Tied to</div>`}
@@ -135,14 +139,16 @@ const item: Plugin = {
             <${P.History} id=${id} tick=${seen} lines=${lines} />
           <//>
           <div class="ip-foot">
-            <button class="ip-btn" onClick=${() => set.set(QUERY, `in:${id}`)} title="Draw this and its parts">inside</button>
-            <button class="ip-btn" onClick=${() => set.set(QUERY, `near:${id}`)} title="Draw this and what it is linked to">around</button>
-            <span class="ip-dim" style="margin-left:auto; font-size:var(--text-xs)">${id}</span>
+            <${Button} onClick=${() => set.set(QUERY, `in:${id}`)}>Draw its parts</${Button}>
+            <${Button} onClick=${() => set.set(QUERY, `near:${id}`)}>Draw what it's tied to</${Button}>
           </div>
+          <div class="ip-acts"><${Slot} name=${ACTIONS} /></div>
+          <div class="ip-id">${id}</div>
         </div>
       `;
     };
 
+    addUi(ctx);
     ctx.effect(() => {
       const style = document.createElement("style");
       style.textContent = STYLE;

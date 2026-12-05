@@ -1,13 +1,18 @@
 /**
  * The docs plugin, page side: the Plugins view, read only. Like other apps'
  * plugin lists: one card per plugin as a person sees it (the plugins in one
- * folder are one), each the line the plugin declares (`about`) and counts of
- * what it adds, live where they can be (items of each kind on the map, what
- * it did in the newest run), each opening its list. Problems come first,
- * and only when there are any; then the features, then the foundation (the
- * plugins that provide the spec's interfaces). Each card also shows what its
- * plugin declares it does outside the map (spec/effect.md), on or off. A plugin's name opens its own
- * page (page.ts), where the wiring is too, folded.
+ * folder are one), drawn as a row of the shared list (sdk/ui.ts): its status
+ * in a word, its name and the line it declares (`about`), its switch;
+ * opened, counts of what it adds, live where they can be (items of each kind
+ * on the map, what it did in the newest run), each opening its list, and
+ * what it declares it does outside the map (spec/effect.md).
+ *
+ * It lists the plugins a person can turn on or off (`listed`): what the view
+ * and its switch stand on is left out while it runs. Problems come first,
+ * and only when there are any; then one list per category the plugins
+ * declare (`CATEGORIES`). A plugin's name opens its own page (page.ts),
+ * where the wiring is too, folded. Every plugin's page still opens from the
+ * links in another's row.
  *
  * The server's plugins come through `docs.read` (the bridge), the page's own
  * are read from the page's runtime the same way (read.ts).
@@ -31,9 +36,9 @@ import { KEYS } from "../../spec/here.ts";
 import type { LoaderTree } from "../../spec/loader.ts";
 import type { SlotDeclare, SlotFill, SlotRead } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
-import { addUi, Page as UiPage } from "../../sdk/ui.ts";
+import { addUi, Button, Filter, Page as UiPage, Row, Status } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
-import { byFolder, countsOf, effectsMissing, failureOf, keptWords, LABEL, listsOf, matches, originWords, stateWords, troubled, undoTag, type Count, type Named } from "./cards.ts";
+import { byFolder, countsOf, listed, effectsMissing, failureOf, keptWords, LABEL, listsOf, matches, originWords, shows, stateWords, statusOf, troubled, undoTag, type Count, type Named, type Show } from "./cards.ts";
 import { sections } from "./page.ts";
 import { digest, failures, KEY, reference, Seen, type DocsRead, type Origin as Came, type PluginDoc } from "./read.ts";
 
@@ -54,23 +59,18 @@ const ROOT = new URL("../../", import.meta.url).href;
 const SHEET = sheet(`
 .dk > h2 { font-size:calc(var(--text-l) + 6px); letter-spacing:-0.015em; font-weight:var(--bold); margin:var(--space-3) 0 var(--space-2); }
 .dk-intro { color:var(--dim); margin:0 0 var(--space-4); max-width:65ch; line-height:var(--leading); }
-.dk-bar { margin:0 0 var(--space-5); }
-.dk-bar input { font:inherit; padding:var(--space-3) var(--space-4); border:1px solid var(--control-line); border-radius:var(--radius); background:var(--bg); color:var(--control-fg); width:min(100%, 28rem); box-sizing:border-box; }
+.dk-bar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3) var(--space-4); margin:0 0 var(--space-4); }
+.dk-bar .ui-filter { margin:0; }
+.dk-bar input { font:inherit; padding:var(--space-3) var(--space-4); border:1px solid var(--control-line); border-radius:var(--radius-control); background:var(--control); color:var(--control-fg); flex:1 1 16rem; min-width:0; box-sizing:border-box; }
 .dk-bar input::placeholder { color:var(--dim); }
 .dk-list { margin-top:var(--space-5); }
 .dk-list > h3 { margin:0 0 var(--space-3); font-size:var(--text); font-weight:var(--bold); }
 .dk-list > h3 span { color:var(--dim); font-weight:normal; margin-left:var(--space-3); font-size:var(--text-m); }
-.dk-list.trouble > h3 { color:var(--failed); }
-.dk-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap:var(--space-4); align-items:start; }
-.dk-card { border:1px solid var(--line); border-radius:calc(var(--radius) + 2px); background:var(--panel); padding:var(--space-4); min-width:0; }
-.dk-card.trouble { border-color:var(--failed); }
-.dk-head { display:flex; align-items:center; gap:var(--space-2); }
-.dk-head .dk-sp { flex:1; }
-.dk-name { font-weight:var(--bold); color:var(--fg); text-decoration:none; }
-.dk-name:hover { text-decoration:underline; }
-.dk-tag { font-size:var(--text-xs); color:var(--dim); border:1px solid var(--line); border-radius:var(--radius); padding:0 var(--space-1); }
-.dk-about { margin-top:var(--space-2); color:var(--fg); line-height:var(--leading); }
-.dk-about.none, .dk-lead.none { color:var(--quiet); font-style:italic; }
+.dk-tag { font-size:var(--text-xs); color:var(--dim); font-weight:normal; margin-left:var(--space-2); }
+.dk-none { color:var(--quiet); font-style:italic; }
+.dk-lead.none { color:var(--quiet); font-style:italic; }
+.dk-body > * + * { margin-top:var(--space-3); }
+.dk-empty { color:var(--dim); padding:var(--space-5); }
 .dk-warn { color:var(--failed); margin-top:2px; }
 .dk-err { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
 .dk-fail { font-size:var(--text-s); }
@@ -82,7 +82,7 @@ const SHEET = sheet(`
 .dk-undo { font-size:var(--text-xs); color:var(--dim); border:1px solid var(--line); border-radius:var(--radius); padding:0 var(--space-1); white-space:nowrap; }
 .dk-undo.no { color:var(--failed); border-color:var(--failed); }
 .dk-dim { color:var(--dim); }
-.dk-counts { display:flex; flex-wrap:wrap; gap:2px var(--space-3); margin-top:var(--space-1); font-size:var(--text-s); }
+.dk-counts { display:flex; flex-wrap:wrap; gap:2px var(--space-3); font-size:var(--text-s); }
 .dk a, .dk-counts button { color:var(--pick); text-decoration:none; background:none; border:0; padding:0; font:inherit; cursor:pointer; }
 .dk a:hover, .dk-counts button:hover { text-decoration:underline; }
 .dk-counts button.on { color:var(--fg); }
@@ -107,6 +107,7 @@ const SHEET = sheet(`
 const view: Plugin = {
   id: "docs",
   about: "Shows every running plugin: what it is for and what it adds.",
+  category: "views",
   inject: [KEY, "slot.declare", "slot.fill", "slot.read", "here.declare", "here.read", "here.set", "loader.tree"],
   apply(ctx: Context) {
     const server = ctx.get<DocsRead>(KEY);
@@ -139,18 +140,17 @@ const view: Plugin = {
       return html`<span>${to.title}</span>`;
     };
 
-    /** What it is for, and its state when it isn't simply running: a failure says what went wrong, when, and where to look. */
+    /** Its state when it needs the person (the row's line already says what it is for): a failure says what went wrong, when, and where to look. */
     const About = ({ plugin }: { plugin: PluginDoc }) => {
       const f = failureOf(plugin);
       return html`
-        <div class=${`dk-about${plugin.about ? "" : " none"}`}>${plugin.about ?? "It doesn't say what it is for."}</div>
         ${f
           ? html`<div class="dk-fail">
               <div class="dk-warn dk-err" title=${f.error}>Failed: ${f.error}</div>
               ${f.when && html`<div class="dk-dim" title=${plugin.failedAt}>${f.when}</div>`}
               ${f.look.length > 0 && html`<div class="dk-dim">Look at ${f.look.join("; ")}.</div>`}
             </div>`
-          : stateWords(plugin) && html`<div class=${troubled(plugin) ? "dk-warn" : "dk-dim"}>${stateWords(plugin)}</div>`}
+          : (troubled(plugin) || plugin.stuck) && html`<div class="dk-warn">${stateWords(plugin)}</div>`}
         ${keptWords(plugin) && html`<div class="dk-warn dk-kept" title=${plugin.kept?.time}>${keptWords(plugin)}</div>`}
       `;
     };
@@ -218,18 +218,27 @@ const view: Plugin = {
       return html`${slots.fills(LIST).map((f) => html`<${f.view} key=${`${f.plugin}/${f.name}`} all=${all} />`)}`;
     };
 
-    /** One plugin: its name (opening its page) and what fills the head, then what fills the body. */
-    const Card = ({ plugin, all }: { plugin: PluginDoc; all: PluginDoc[] }) => html`
-      <div class=${`dk-card${troubled(plugin) ? " trouble" : ""}`} data-plugin=${plugin.id}>
-        <div class="dk-head">
-          <a class="dk-name" href="#docs" onClick=${() => put(OPEN, plugin.id)}>${plugin.id}</a>
-          ${plugin.builtIn === false && html`<span class="dk-tag" title="Added from outside this repository">added</span>`}
-          <span class="dk-sp"></span>
-          <${Fills} name=${HEAD} plugin=${plugin} all=${all} />
+    /**
+     * One plugin, one row: where it stands, its name and what it is for, its
+     * switch (the head's fills); opened, the body's fills and its own page.
+     */
+    const Card = ({ plugin, all, open, onToggle }: { plugin: PluginDoc; all: PluginDoc[]; open: boolean; onToggle: () => void }) => {
+      const st = statusOf(plugin);
+      return html`<div data-plugin=${plugin.id}><${Row}
+        wide
+        open=${open}
+        onToggle=${onToggle}
+        status=${html`<${Status} tone=${st.tone}>${st.words}</${Status}>`}
+        title=${html`${plugin.id}${plugin.builtIn === false ? html`<span class="dk-tag" title="Added from outside this repository">added</span>` : null}`}
+        detail=${plugin.about ?? html`<span class="dk-none">It doesn't say what it is for.</span>`}
+        aside=${html`<${Fills} name=${HEAD} plugin=${plugin} all=${all} />`}
+      >
+        <div class="dk-body">
+          <${Fills} name=${BODY} plugin=${plugin} all=${all} />
+          <div><${Button} link onClick=${() => put(OPEN, plugin.id)}>Its page</${Button}></div>
         </div>
-        <${Fills} name=${BODY} plugin=${plugin} all=${all} />
-      </div>
-    `;
+      </${Row}></div>`;
+    };
 
     /** One plugin's page. */
     const Page = ({ plugin, all }: { plugin: PluginDoc; all: PluginDoc[] }) => html`
@@ -285,20 +294,33 @@ const view: Plugin = {
       const docs = usePlugins();
       const opened = useOpen();
       const [q, setQ] = useState("");
-      const lists = useMemo(() => listsOf(docs.filter((d) => matches(d, q))), [docs, q]);
+      const [show, setShow] = useState<Show>("all");
+      const [row, setRow] = useState<string | undefined>(undefined);
+      const mine = useMemo(() => listed(docs), [docs]);
+      const lists = useMemo(() => listsOf(mine.filter((d) => shows(d, show) && matches(d, q))), [mine, q, show]);
+      const count = (s: Show) => mine.filter((d) => shows(d, s)).length;
+      const trouble = count("trouble");
+      const filters: [Show, string, number][] = [
+        ...(trouble ? [["trouble", "Needs you", trouble] as [Show, string, number]] : []),
+        ["all", "All", mine.length],
+        ["on", "On", count("on")],
+        ["off", "Off", count("off")],
+      ];
       const page = opened && docs.find((d) => d.id === opened);
       if (page) return html`<${UiPage}><div class="dk"><${Page} plugin=${page} all=${docs} /></div></${UiPage}>`;
       return html`<${UiPage}>
         <div class="dk">
           <h2>Plugins</h2>
-          <p class="dk-intro">${docs.length ? `${docs.length} plugins running. Each says what it is for; what it adds is read from it as it runs. Turn one on or off with its switch.` : "Reading the plugins…"}</p>
-          <div class="dk-bar">
+          <p class="dk-intro">${docs.length ? "The plugins you can turn on or off, by what they are for, each read from itself as it runs. Open a row for what it adds and what it does outside the map." : "Reading the plugins…"}</p>
+          ${docs.length > 0 && html`<div class="dk-bar">
+            <${Filter} label="Show" items=${filters} value=${show} onPick=${setShow} />
             <input aria-label="Find a plugin" placeholder="Find a plugin, or what it does" value=${q} onInput=${(e: any) => setQ(e.currentTarget.value)} />
-          </div>
+          </div>`}
+          ${docs.length > 0 && !lists.length && html`<div class="ui-list"><p class="dk-empty">No plugin ${q ? `matches “${q}”` : "here"}${show === "all" ? "" : ` among those ${show === "trouble" ? "that need you" : show}`}. ${[q && "Clear the search", show !== "all" && "show all"].filter(Boolean).join(" or ")}.</p></div>`}
           ${lists.map(
             (l) => html`<section key=${l.key} class=${`dk-list ${l.key}`}>
               <h3>${l.title}<span>${l.doc}</span></h3>
-              <div class="dk-grid">${l.docs.map((d) => html`<${Card} key=${d.id} plugin=${d} all=${docs} />`)}</div>
+              <div class="ui-list">${l.docs.map((d) => html`<${Card} key=${d.id} plugin=${d} all=${docs} open=${row === d.id} onToggle=${() => setRow(row === d.id ? undefined : d.id)} />`)}</div>
             </section>`,
           )}
           ${docs.length > 0 && html`<${ListFills} all=${docs} />`}

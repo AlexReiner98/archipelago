@@ -93,6 +93,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const activity: Plugin = {
   id: "activity",
   about: "What agents are doing and what they changed, with an undo on each change.",
+  category: "views",
   inject: ["slot.fill", "slot.read", "here.read", "here.set", "exchange.read", "exchange.watch", "graph.read", "graph.watch", "action.invoke", "bridge.link"],
   apply(ctx: Context) {
     const here = ctx.get<HereRead>("here.read");

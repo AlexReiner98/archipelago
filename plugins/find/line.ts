@@ -14,6 +14,7 @@ import type { Id } from "../../spec/common.ts";
 import type { HereRead, HereSet } from "../../spec/here.ts";
 import { markGlyph, markShape, read, side, sheet, type MarkShape } from "../../spec/style.ts";
 import type { TypeInfo } from "../../spec/types.ts";
+import { TOP } from "../../sdk/ui.ts";
 import { run, type Index, type Result } from "./query.ts";
 import { offered, suggest, type Offer, type Suggestion } from "./suggest.ts";
 
@@ -26,8 +27,10 @@ export interface LineProps {
 
 export const STYLE = sheet(`
 .fd { position:relative; display:flex; align-items:center; gap:var(--space-3); flex:1; min-width:0; }
-.fd input { flex:1; min-width:0; font:inherit; background:var(--control); color:var(--fg); border:1px solid var(--control-line); border-radius:var(--radius); padding:var(--space-1) var(--space-3); }
-.fd .n { color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.fd input { flex:1; min-width:0; font:inherit; font-size:var(--text-m); background:var(--control); color:var(--fg); border:1px solid var(--control-line); border-radius:var(--radius-control); padding:var(--space-2) var(--space-4); }
+.fd input::placeholder { color:var(--dim); opacity:1; }
+.fd input:focus-visible { outline:2px solid var(--pick); outline-offset:1px; }
+.fd .n { color:var(--dim); font-size:var(--text-m); white-space:nowrap; font-variant-numeric:tabular-nums; }
 .fd .why { color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:18em; }
 .fd-list.out { animation:fd-out var(--fd-out, .14s) ease-in both; pointer-events:none; }
 @keyframes fd-out { to { opacity:0; transform:translateY(-3px); } }
@@ -200,19 +203,20 @@ export function makeLine(d: LineDeps) {
     const firstItem = list.findIndex((s) => s.kind !== "term");
 
     return html`
-      <div class=${`fd${command ? " cmd" : ""}`}>
+      <div class=${command ? "fd cmd" : `fd ${TOP.mid}`}>
         <input
           ref=${input}
           autoFocus=${!!command}
           value=${q}
-          placeholder=${command ? "Go to a view or an item, or find: words, is:open, type:…" : "find: words, is:open, type:question, in:<id>"}
+          placeholder=${command ? "Go to a view or an item, or find: words, is:open, type:…" : "Find on the map"}
+          aria-label="Find on the map"
           title="words match titles · is:open is:closed · status:x · type:x · in:<id> · near:<id> · as_of:<date> records true then · context:<title> arranges the Landscape into that context filter's tree · Ctrl+K jumps"
           onInput=${(e: Event) => type((e.target as HTMLInputElement).value)}
           onFocus=${() => setOpen(true)}
           onBlur=${() => !command && setOpen(false)}
           onKeyDown=${key}
         />
-        ${!command && html`<span class="n">${n ? `${n.items.length}${n.more ? ` of ${n.items.length + n.more}` : ""}` : ""}</span>`}
+        ${!command && html`<span class="n">${n ? `${n.items.length}${n.more ? ` of ${n.items.length + n.more}` : ""} ${n.items.length === 1 && !n.more ? "item" : "items"}` : ""}</span>`}
         ${!command && why(n) && html`<span class="why" title=${why(n)}>${why(n)}</span>`}
         ${list.length > 0 &&
         html`<div class="fd-list">${list.map((s, i) => [i === firstItem && i > 0 && html`<div class="fd-sep" key="sep" />`, row(s, i)])}</div>`}

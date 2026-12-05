@@ -91,15 +91,14 @@ export function parts(d: Deps) {
     `;
   };
 
+  /** The fields as labelled rows: the name on the left, the value on the right, cut short with the whole on hover. A yes reads "yes". */
   const Marks = ({ marks }: { marks: Mark[] }) =>
     marks.length > 0 &&
-    html`<div class="ip-marks">
-      ${marks.map((m) =>
-        m.id
-          ? html`<span class="ip-chip" title=${m.full}>${m.field} <${Ref} id=${m.id} /></span>`
-          : html`<span class="ip-chip" title=${m.full}>${m.text}</span>`,
+    html`<dl class="ip-fields">
+      ${marks.map(
+        (m) => html`<dt title=${m.field}>${words(m.field)}</dt><dd title=${m.full}>${m.id ? html`<${Ref} id=${m.id} />` : m.value || "yes"}</dd>`,
       )}
-    </div>`;
+    </dl>`;
 
   const SHOW = 6;
   const GroupView = ({ g }: { g: Group }) => {
@@ -161,7 +160,7 @@ export function parts(d: Deps) {
           return html`
             <div class=${`ip-change${undone ? " undone" : ""}`} key=${e.id}>
               <div class="ip-change-head">
-                <span class="ip-who" title=${whose}>${test ? "▲" : e.header.actor.kind === "person" ? "●" : "◆"} ${who}</span>
+                <span class="ip-who" title=${whose}>${who}</span>
                 <span class="ip-dim" title=${e.committed}>${ago(e.committed)}</span>
                 ${e.header.undoes && html`<span class="ip-dim">undo</span>`}
                 ${undone

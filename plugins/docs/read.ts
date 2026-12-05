@@ -85,6 +85,8 @@ export interface PluginDoc {
   ids?: string[];
   /** What it is for, in one plain sentence: the plugin declares it (`about`). */
   about?: string;
+  /** Where it is listed: the category the plugin declares (`category`). */
+  category?: string;
   /** What it does outside the map, as it declares it (spec/effect.md). None here means none declared, not that there are none. */
   effects?: EffectDef[];
   /** Its module failed to import, so what it declares can't be read. */
@@ -395,6 +397,7 @@ export function reference(runtime: Runtime, src: Sources): PluginDoc[] {
         ]
       : [];
     const about = f.plugin.about;
+    const category = f.plugin.category;
     // Its own and its children's. One plugin loaded twice declares its effects once.
     const declared = new Map([...new Set(all.map((x) => x.plugin))].map((p) => [p, Array.isArray(p.effects) ? (p.effects as EffectDef[]) : []]));
     const effects = [...declared.values()].flat();
@@ -405,6 +408,7 @@ export function reference(runtime: Runtime, src: Sources): PluginDoc[] {
     const doc: PluginDoc = {
       id: f.plugin.id,
       ...(about ? { about } : {}),
+      ...(category ? { category } : {}),
       ...(effects.length ? { effects } : {}),
       ...(builtIn !== undefined ? { builtIn } : {}),
       ...(folder ? { folder } : {}),

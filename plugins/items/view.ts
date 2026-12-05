@@ -1,6 +1,6 @@
 /**
  * The items plugin, page side: a merge on the item page, in its slot
- * `item.actions`. "merge…" opens a find for the item's twin (same type,
+ * `item.actions`. "Merge with another…" opens a find for the item's twin (same type,
  * by words in its title); picking one shows both side by side and what the
  * merge would do, worked out by the same `mergeFacts` the action runs:
  * which item stays, which goes, the links that move to the one kept or go
@@ -21,6 +21,7 @@ import { KEYS } from "../../spec/here.ts";
 import type { Link } from "../../spec/graph.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import type { TypeInfo } from "../../spec/types.ts";
+import { addUi, Button } from "../../sdk/ui.ts";
 import { sheet } from "../../spec/style.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { mergeFacts, type MergeReport } from "./index.ts";
@@ -93,6 +94,7 @@ const STYLE = sheet(`
 const items: Plugin = {
   id: "items",
   about: "Merges two items for one thing, from the item page, with a confirm that says what keeps and what goes.",
+  category: "data",
   inject: ["find.index", "here.read", "here.set", "slot.fill", "action.invoke"],
   apply(ctx: Context) {
     const index = ctx.get<FindIndex>("find.index");
@@ -113,7 +115,7 @@ const items: Plugin = {
       useEffect(() => (setOpen(false), setOther(undefined), setWords(undefined), setSwap(false)), [id]);
       const row = id ? index.item(id) : undefined;
       if (!row || typeof row.fields.from === "string") return null;
-      if (!open) return html`<button class="ip-btn" title="Make this and another item for the same thing one" onClick=${() => (setOpen(true), setSaid(undefined))}>merge…</button>${said && html`<span class="im-dim">${said}</span>`}`;
+      if (!open) return html`<${Button} onClick=${() => (setOpen(true), setSaid(undefined))}>Merge with another…</${Button}>${said && html`<span class="im-dim">${said}</span>`}`;
       const close = () => (setOpen(false), setOther(undefined));
       const title = (r: Row) => String(r.fields.title ?? r.id);
       const twin = other ? index.item(other) : undefined;
@@ -122,7 +124,7 @@ const items: Plugin = {
         const q = words ?? twinWords(title(row));
         const hits = index.run(`type:${row.type} ${q}`, 9).items.filter((r) => r.id !== row.id && typeof r.fields.from !== "string").slice(0, 8);
         return html`<div class="im">
-          <div class="im-row"><span>Merge with another ${row.type}:</span><button class="ip-x" style="margin-left:auto" title="Close" onClick=${close}>×</button></div>
+          <div class="im-row"><span>Merge with another ${row.type}:</span><span style="margin-left:auto"><${Button} link onClick=${close}>Close</${Button}></span></div>
           <input value=${q} placeholder="words in its title" onInput=${(e: Event) => setWords((e.target as HTMLInputElement).value)} />
           ${hits.map((r) => html`<button class="im-hit" title=${r.id} onClick=${() => setOther(r.id)}><span>${title(r)}</span><span class="im-dim">${String(r.fields.status ?? "")}</span></button>`)}
           ${!hits.length && html`<span class="im-dim">No other ${row.type} has those words.</span>`}
@@ -153,7 +155,7 @@ const items: Plugin = {
         <div class="im-dim">${r.type} · ${String(r.fields.status ?? "")} · ${index.linksOf(r.id).length} links</div>
       </div>`;
       return html`<div class="im">
-        <div class="im-row"><span>Merge two items for one thing</span><button class="ip-x" style="margin-left:auto" title="Close" onClick=${close}>×</button></div>
+        <div class="im-row"><span>Merge two items for one thing</span><span style="margin-left:auto"><${Button} link onClick=${close}>Close</${Button}></span></div>
         <div class="im-two"><${Side} r=${keep} role="keep" /><${Side} r=${drop} role="drop" /></div>
         <ul class="im-say">
           ${p.moved.map((l) => html`<li>${ends(l)}: moves to ${name(keep.id)}</li>`)}
@@ -163,14 +165,15 @@ const items: Plugin = {
           <li>${name(drop.id)} goes. An undo of the merge brings it back as it was.</li>
         </ul>
         <div class="im-row">
-          <button class="ip-btn" onClick=${go}>Merge: keep ${name(keep.id)}</button>
-          <button class="ip-btn" title="Keep the other one instead" onClick=${() => setSwap(!swap)}>keep the other</button>
-          <button class="ip-btn" onClick=${() => setOther(undefined)}>back</button>
+          <${Button} primary onClick=${go}>Merge: keep ${name(keep.id)}</${Button}>
+          <${Button} onClick=${() => setSwap(!swap)}>Keep the other</${Button}>
+          <${Button} link onClick=${() => setOther(undefined)}>Back</${Button}>
         </div>
         ${said && html`<span class="im-no">${said}</span>`}
       </div>`;
     };
 
+    addUi(ctx);
     ctx.effect(() => {
       const style = document.createElement("style");
       style.textContent = STYLE;

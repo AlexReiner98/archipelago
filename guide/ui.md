@@ -3,7 +3,7 @@
 How a view should look, and the check an agent runs before it calls a view
 done. The parts are in [sdk/ui.ts](../sdk/ui.ts); the colours, type and
 space are the style's tokens ([spec/style.md](../spec/style.md)), so a
-view follows any [theme](../plugins/style/README.md#themes).
+view follows any [theme](../plugins/style/README.md#themes), which may change its colours, rounding, depth and what is behind it.
 
 ## The rules
 
@@ -55,12 +55,12 @@ Use these before writing your own. If one doesn't fit, change it in
 | `Tabs` | The sections of a view (arrow keys move between them) |
 | `Filter` | Which items of a list to show, with counts |
 | `Status` | Where an item stands, a drawn mark and words: `todo`, `check`, `done`, `bad`, `off` |
-| `Row` | One item of a list, which opens; `flash` marks the one just changed |
+| `Row` | One item of a list, which opens; `flash` marks the one just changed; `wide` when no item has an answer |
 | `Field`, `Choice` | A labelled question (its control gets the label's id), and a few answers all in view |
 | `Button` | `primary` once per screen; `link` for Undo and the like |
 | `Notice` | A message that belongs above the list, such as a sync problem |
 | `Page` | The whole view: it scrolls, centres a readable column, and keeps a `Foot` flush on the bottom edge and clear of buttons. Every view starts with one |
-| `Progress`, `Foot` | How far along the list is, in two stages; the bar that says what came of the last action and holds the button that finishes the list |
+| `Progress`, `Gauge`, `Foot`, `TOP`, `TopItem` | How far along the list is, in two stages, as a bar or a ring; the bar that says what came of the last action and holds the button that finishes the list; where a fill of the top bar sits (start, mid, end), and a fact there: a mark and a few words, the rest on hover |
 
 Call `addUi(ctx)` once in the plugin's `apply`.
 

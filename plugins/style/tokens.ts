@@ -4,7 +4,7 @@
  * page's root; nothing else here touches the page, so Node can read them.
  */
 import { MARK_SHAPES, markGlyph, SIDES, verdictGlyph, type Token } from "../../spec/style.ts";
-import { palette, type Seeds } from "./theme.ts";
+import { faces, palette, type Face, type Seeds } from "./colour.ts";
 
 export type Tokens = Partial<Record<Token, string>>;
 
@@ -48,6 +48,9 @@ export const DERIVED: Tokens = {
   control: "var(--panel)",
   "control-fg": "var(--fg)",
   "control-line": "color-mix(in srgb, var(--dim) 70%, var(--line))",
+  surface: "var(--bg)",
+  chosen: "var(--panel)",
+  "chosen-fg": "var(--fg)",
 };
 
 /** Colours by night. */
@@ -64,8 +67,11 @@ export const DARK: Tokens = {
   harness: "#e0896a",
 };
 
+/** How raised and how see-through things are: flat and solid, until a theme says otherwise. */
+export const LOOK: Tokens = { shadow: "none", glass: "none" };
+
 export const TYPE: Tokens = {
-  font: '"Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, sans-serif',
+  font: '"IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, sans-serif',
   mono: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
   "text-xs": "11px",
   "text-s": "12px",
@@ -83,6 +89,7 @@ export const SPACE: Tokens = {
   "space-4": "12px",
   "space-5": "20px",
   radius: "10px",
+  "radius-control": "10px",
   "frame-left": "260px",
   "frame-right": "360px",
 };
@@ -106,6 +113,25 @@ export const MARKS: Tokens = {
   [verdictGlyph("none")]: '"·"',
 };
 
+/**
+ * The brand's typeface, IBM Plex Sans, shipped with the style (fonts/, SIL
+ * Open Font License): regular, medium and semibold, and regular italic, in
+ * Latin and Latin Extended. Read from this server, never from the network;
+ * shown in the system's font until it has loaded.
+ */
+const LATIN = "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD";
+const LATIN_EXT = "U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF";
+/** The faces shipped: regular, medium and semibold in both subsets, and regular italic in Latin. */
+export const FACES: Face[] = [
+  ...[400, 500, 600].flatMap((weight) => [
+    { file: `ibm-plex-sans-latin-${weight}-normal.woff2`, weight, range: LATIN },
+    { file: `ibm-plex-sans-latin-ext-${weight}-normal.woff2`, weight, range: LATIN_EXT },
+  ]),
+  { file: "ibm-plex-sans-latin-400-italic.woff2", weight: 400, style: "italic", range: LATIN },
+];
+/** The brand's faces as CSS, read from `at` (this server). */
+export const fonts = (at = "/plugins/style/fonts"): string => faces("IBM Plex Sans", at, FACES);
+
 const block = (t: Tokens) =>
   Object.entries(t)
     .map(([k, val]) => `--${k}:${val};`)
@@ -120,10 +146,11 @@ export function css(): string {
   const day = block({ ...LIGHT, ...DERIVED });
   const night = block({ ...LIGHT, ...DARK, ...DERIVED });
   return [
-    `:root { color-scheme:light dark; ${block({ ...TYPE, ...SPACE, ...MARKS })} ${day} }`,
+    `:root { color-scheme:light dark; ${block({ ...TYPE, ...SPACE, ...LOOK, ...MARKS })} ${day} }`,
     `@media (prefers-color-scheme: dark) { :root { ${night} } }`,
     `[data-scheme="light"] { color-scheme:light; ${day} }`,
     `[data-scheme="dark"] { color-scheme:dark; ${night} }`,
+    fonts(),
     "",
   ].join("\n");
 }

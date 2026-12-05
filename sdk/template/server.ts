@@ -18,6 +18,7 @@ const refuse = (code: string, message: string): never => {
 const plugin: Plugin = {
   id: "my-plugin",
   about: "Plants, and when each was last watered.",
+  category: "apps",
   inject: ["action.register", "graph.read", "types.define"],
   apply(ctx: Context) {
     const graph = ctx.get<GraphRead>("graph.read");

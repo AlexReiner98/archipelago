@@ -73,6 +73,7 @@ export interface FindOffer {
 const find: Plugin = {
   id: "find",
   about: "The search line: finds items by words, kind, status and links.",
+  category: "views",
   inject: ["graph.read", "graph.watch", "types.read", "types.mark", "here.declare", "here.read", "here.set", "slot.fill"],
   async apply(ctx: Context) {
     const graph = ctx.get<GraphRead>("graph.read");
