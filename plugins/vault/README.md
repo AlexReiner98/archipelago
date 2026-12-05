@@ -1,13 +1,13 @@
 # vault
 
-The map's keys ([spec](../../spec/vault.md), edition 15): every store in the
-map's data folder encrypted at rest, and each item's content sealed in the
-journal with a key of its own, so it can be forgotten
-(`history.forget`, [history](../history/README.md)).
+The map's keys ([spec](../../spec/vault.md), edition 15): the map's
+Postgres database and every file beside it encrypted at rest, and each
+item's content sealed in the journal with a key of its own, so it can be
+forgotten (`history.forget`, [history](../history/README.md)).
 
 | Provides | Gives |
 |---|---|
-| `vault.store` | A store's key, derived from the map's data key (HKDF, `storeInfo`), given to the first plugin that names the store and refused to any other; `about()`, where the keys are |
+| `vault.store` | A file store's key (the map's database is opened with its own key by the vault, below), derived from the map's data key (HKDF, `storeInfo`), given to the first plugin that names the store and refused to any other; `about()`, where the keys are |
 | `vault.seal` | Seals values with their item's key (AES-256-GCM, `aad`), making the key the first time; opens them: the value, its digest where the key is forgotten, or `broken` |
 | `vault.forgotten` | Which keys are forgotten: `has`, `since` (tombstones in order), `watch` |
 | `vault.forget` | Destroys keys and writes tombstones in one transaction (`secure_delete`, the WAL truncated after); given to `history` alone, the provider of `history.forget` |
@@ -17,8 +17,10 @@ journal with a key of its own, so it can be forgotten
 ```
 root key     the system's key store (keys.ts), never in a data folder
  └ data key  one per map, random, wrapped by the root key: <keys>/<map>.json
-    ├ store keys  HKDF-SHA256(data key, storeInfo(map, store))
-    └ item keys   random, wrapped by the data key, in vault.sqlite
+    ├ database key  HKDF-SHA256(data key, storeInfo(map, "postgres")): db.ts dbKey
+    ├ backup key    the same, for "backup": db.ts backupKey
+    ├ store keys    the same, for a file store (vault.sqlite, exchange.jsonl)
+    └ item keys     random, wrapped by the data key, in vault.sqlite
 ```
 
 - **The root key.** Windows: a DPAPI blob bound to the person's sign-in,
@@ -32,10 +34,9 @@ root key     the system's key store (keys.ts), never in a data folder
   `~/.archipelago`), or `config.keys`. It is refused inside the data folder:
   no copy or backup of a map carries its key.
 - **The data folder** says which key opens it, in clear and nothing else:
-  `vault.json`, `{ map, key }`. A folder that holds a store in clear and no
-  `vault.json` (a map written before this edition) is **kept in clear**:
-  served as it is, no key made, the journal not sealed, and
-  `about().migrate` gives the command that moves it (below).
+  `vault.json`, `{ map, key }`. A folder whose map is still in SQLite files
+  (its `graph.sqlite`) and whose database is empty is refused, with the
+  command that moves it (below): served, it would look empty.
 - **In memory** (no `config.data`): a random id and data key, nothing kept.
 
 ## Recovery
@@ -48,29 +49,60 @@ keeps it on another machine under that machine's root key. A new map says
 so on its first start, and the top bar says "No recovery copy" until a copy
 is written.
 
-## Moving a map kept in clear
+## The map's database, encrypted at rest
+
+The map's Postgres database (`<data>/postgres`, PGlite in this process)
+runs on [pgfs.ts](pgfs.ts), a filesystem that keeps every file of it,
+write-ahead log included, as AES-256-GCM blocks of 8192 bytes, a key per
+file from the database key, each block bound to its file and place. A
+folder opened with another map's key is refused before Postgres starts,
+one in clear given a key is refused with the move's command, and one
+encrypted opened with none is refused (`refuseWithoutKey`). The vault gives
+runtime/store.ts the folder's filesystem while it runs (`unlock`), so the
+graph, the journal and every other store open their schemas as ever and
+never hold the key. On a server, the database's encryption is the host's,
+with the firm's key (spec, Stores).
+
+[db.ts](db.ts) opens an encrypted map's database for the vault's commands
+(`openMap`), and makes and restores **backups**: a consistent copy (a
+checkpoint, then the database copied while no query runs), encrypted a
+chunk at a time with the backup key, its first line saying which map and
+when, nothing else in clear; a restore goes into an empty folder and opens
+before it takes the database's place.
+
+```
+npm run vault -- backup --data <map folder> --out <file>          (server stopped)
+npm run vault -- restore-backup --file <file> --data <map folder> (server stopped; <map folder>/postgres empty)
+```
+
+The item keys stay in `vault.sqlite`, apart from the database and its
+backups, where a forgotten key is zeroed on the disk at once (spec, The
+vault, says why it isn't a Postgres table).
+
+## Moving a map kept in SQLite
 
 `npm run vault -- migrate --data <map folder>` ([migrate.ts](migrate.ts)),
 with the map's server stopped (refused while one serves the folder): each
-store copied encrypted into `<map folder>/migrating/` with a new data key,
-the exchange's journal sealed a record a line (read and written a piece at
-a time, so a journal of any size moves), checked against the old as
-`history.verify` does, then switched in: the old files and their
-write-ahead logs deleted. Stopped before its copies are whole it starts
-again; after, it finishes; while `migrating/` is there the map doesn't
-open. The journal's content is sealed per item by the history plugin on
-the next start ([upgrade.ts](../history/upgrade.ts)). Run it once per map,
-then write a recovery copy.
+SQLite store (in clear, or encrypted) checked as `history.verify` does;
+the database built in `<map folder>/migrating/postgres`, encrypted; each
+store's rows moved into its schema by its plugin's mover (`fromSqlite` in
+`plugins/<plugin>/move.ts`; the graph's is in migrate.ts), a store without
+one refused by name; a map in clear given its chain, its `vault.sqlite`
+and its exchange's journal sealed a record a line; then `history.verify`
+run by the plugins on the moved database must give what it gave before,
+else the copy is dropped. Then the database takes its place and the
+SQLite files go, as they are, to `<map folder>/sqlite/`, kept until the
+person deletes them. Stopped before its copy is whole it starts again;
+after, it finishes; while `migrating/` is there the map doesn't open.
 
 ## Stores at rest
 
 Each store plugin has an `at-rest.ts` entry, the same plugin injecting
-`vault.store` too (`atRest`), which the server's tree loads: graph,
-history (also `vault.seal` and `types.read`, to seal its journal), schema,
-sync and exchange. Its plain entry, which injects neither, keeps its store
-plain: in memory, a test. SQLite stores open through
-[runtime/sqlite.ts](../../runtime/sqlite.ts) with `storePragmas`; the
-exchange's journal is written as sealed records (records.ts).
+`vault.store` too (`atRest`), which the server's tree loads, so it starts
+after the vault, once the database's key is given. Its plain entry, which
+injects neither, keeps its store in memory: a test. A file store (the
+exchange's journal) is written as sealed records (records.ts) with its
+store key.
 
 ## Seen working
 
@@ -84,4 +116,6 @@ vault's page in the Plugins view, where a section "Keys" (a fill of
 made and how to make one, and for a map in clear the command that moves
 it.
 
-Tests: `test/vault.test.ts`, `test/migrate.test.ts`. Node only, but view.ts.
+Tests: `test/vault.test.ts`, `test/vault-db.test.ts` (the database at rest,
+backups), `test/migrate.test.ts` (the move from SQLite). Node only, but
+view.ts.

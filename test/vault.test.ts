@@ -27,6 +27,8 @@ import status from "../plugins/vault/status.ts";
 import { digestOf, open, sameStored, seal, squeeze, storeKey, unsqueeze } from "../plugins/vault/crypto.ts";
 import { openChain, outside, restoreRecovery, rootKey, writeRecovery } from "../plugins/vault/keys.ts";
 import { lineOf, rowsOf, type Status } from "../plugins/vault/view.ts";
+import { dbKey, openMap, type MapDb } from "../plugins/vault/db.ts";
+import { folderState } from "../plugins/vault/pgfs.ts";
 import work from "../plugins/work/index.ts";
 
 const BASE = "mem:/plugins/";
@@ -78,10 +80,16 @@ async function setup(opts: { data?: string; keys?: string; root?: string; more?:
   };
   const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)] }) });
   const d = opts.data;
+  // The map's database, encrypted at rest with its key, as the vault gives it to runtime/store.ts in a server (store-change note, pg-vault).
+  let db: MapDb | undefined;
+  if (d) {
+    const chain = openChain({ data: d, keys: opts.keys!, root: rootKey({ keys: opts.keys!, ...(opts.root ? { given: opts.root } : {}) }) });
+    db = await openMap(join(d, "postgres"), dbKey(chain.dataKey, chain.map));
+  }
   const tree: TreeEntry[] = [
     { id: "vault", plugin: "vault.ts", config: d ? { data: d, keys: opts.keys, root: opts.root } : {} },
     { id: "vault-status", plugin: "vault-status.ts" },
-    { id: "graph", plugin: "graph.ts", config: d ? { db: join(d, "graph.sqlite") } : {} },
+    { id: "graph", plugin: "graph.ts", config: db ? { store: await db.store("graph") } : {} },
     { id: "types", plugin: "types.ts" },
     { id: "work", plugin: "work.ts" },
     { id: "action", plugin: "action.ts" },
@@ -112,7 +120,11 @@ async function setup(opts: { data?: string; keys?: string; root?: string; more?:
   };
   /** A capability as the kernel's root reaches it, or as a plugin that injected it. */
   const cap = <T>(key: string, from?: string) => (from ? loader.fiber(from)!.ctx : rt.root).get<T>(key);
-  return { loader, rt, errors, call, write, ok, read, cap, stop: () => loader.apply([]) };
+  const stop = async () => {
+    await loader.apply([]);
+    await db?.close();
+  };
+  return { loader, rt, errors, call, write, ok, read, cap, stop };
 }
 
 /** Every file in a folder, its bytes. */
@@ -195,8 +207,10 @@ test("at rest: no store in the data folder holds content in clear, nor the root 
     const status = (await h.ok(h.call<Json>("vault-status.keys", {}))).output as unknown as Status;
     assert.equal(status.atRest, true);
     assert.equal(status.root, "given");
-    assert.deepEqual(status.stores.map((s) => s.store).sort(), ["exchange.jsonl", "graph.sqlite", "history.sqlite", "schema.sqlite", "sync.sqlite"]);
-    assert.equal(status.stores.find((s) => s.store === "graph.sqlite")!.plugin, "graph");
+    // The graph is in the map's database, opened with the database key: no store key is given for it.
+    assert.deepEqual(status.stores.map((s) => s.store).sort(), ["exchange.jsonl", "history.sqlite", "schema.sqlite", "sync.sqlite"]);
+    assert.equal(status.stores.find((s) => s.store === "history.sqlite")!.plugin, "history");
+    assert.equal(folderState(join(data, "postgres")), "encrypted");
     // Every file's bytes, while the stores are open (their write-ahead logs hold the latest pages) and after they close.
     const scan = (when: string) => {
       const all = files(data);
