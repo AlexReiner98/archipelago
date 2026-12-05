@@ -166,12 +166,12 @@ Page side, [view.ts](view.ts): the view "Then" asks `history.diff` from a
 point (a change set, a time, or a quick pick: an hour ago, today, a week
 ago) to now or another point, and draws each item that differs: + made,
 ~ changed, − gone, each field from its value then to its value after, and
-the sets between that touched it. ▸ shows the item whole at both points
+the sets between that touched it. Its arrow shows the item whole at both points
 (`history.at`). The point it compares from is the page key `history.from`,
-so another view opens it at a change: Activity's "since" on a change set
+so another view opens it at a change: Activity's "Changes since" on a change set
 opens it from just before that set.
 
-**By change** shows the same stretch of the log as its change sets
+**By change set** shows the same stretch of the log as its change sets
 (`history.since`, 100 a page), oldest first. Each has its action, reason,
 time and, where it was undone, by which set. Under it are its steps in
 order: made, set (from → to), gone, linked and unlinked, each item by its
