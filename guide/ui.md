@@ -43,8 +43,7 @@ view follows any [theme](../plugins/style/README.md#themes).
 10. **After an action, say what happened, where the person is looking**:
     in the `Foot`, with **Undo**, and move the person on: the next item
     opens in view, with the focus in it. Anything done can also be taken
-    back later, from the item itself. A view with a `Foot` gives its
-    scroller `scroll-padding-bottom`, so the foot never hides a button. An action that can be undone needs no "are you sure" step.
+    back later, from the item itself. An action that can be undone needs no "are you sure" step.
 
 ## The parts
 
@@ -60,6 +59,7 @@ Use these before writing your own. If one doesn't fit, change it in
 | `Field`, `Choice` | A labelled question (its control gets the label's id), and a few answers all in view |
 | `Button` | `primary` once per screen; `link` for Undo and the like |
 | `Notice` | A message that belongs above the list, such as a sync problem |
+| `Page` | The whole view: it scrolls, centres a readable column, and keeps a `Foot` flush on the bottom edge and clear of buttons. Every view starts with one |
 | `Progress`, `Foot` | How far along the list is, in two stages; the bar that says what came of the last action and holds the button that finishes the list |
 
 Call `addUi(ctx)` once in the plugin's `apply`.
@@ -72,7 +72,7 @@ the code.
 1. Open the view in the browser with made-up data in every state: none,
    some done, all done. Use a map of your own (`npm run map -- serve
    --map <name> --empty`).
-2. Take a screenshot at 1280 × 800, in dark and in light.
+2. Take a screenshot at 1600 × 900 and 560 wide, in dark and in light.
 3. Answer each question with yes or no, and write the answers down:
    - Can you tell in five seconds what this screen is for?
    - Can you tell, without opening anything, which items need the person
@@ -83,7 +83,8 @@ the code.
    - Is there a border, box, colour or size that isn't a token, or that
      doesn't separate two things?
    - Do the empty state and an error say what to do next?
-   - Does it still read in the other scheme, and at 1024 wide?
+   - Other scheme, wide, narrow: centred, nothing overflowing, the foot
+     flush on the bottom with nothing under it?
    For a deeper look, the Impeccable skill's critique (Nielsen's ten
    heuristics, scored) is a good second opinion; install it outside this
    repository.

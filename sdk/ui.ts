@@ -1,5 +1,5 @@
 /**
- * The parts a view is built from, so each view doesn't invent its own: tabs,
+ * The parts a view is built from, so each view doesn't invent its own: the page, tabs,
  * a filter, a status tag, a list row that opens, a labelled field, a choice,
  * a button, a notice, a progress line and a foot bar. They draw only with
  * the style's tokens (spec/style.md) and follow guide/ui.md: state is said
@@ -26,6 +26,9 @@ import type { Context } from "../runtime/core.ts";
 export type Tone = "todo" | "check" | "done" | "bad" | "off";
 
 export const UI_CSS = `
+.ui-page { height:100%; overflow:hidden auto; container-type:inline-size; scroll-padding-bottom:6rem; font-variant-numeric:tabular-nums; }
+.ui-col { max-width:68rem; margin:0 auto; padding:var(--space-4) var(--space-5) var(--space-5); box-sizing:border-box; }
+.ui-col:has(.ui-foot) { padding-bottom:0; }
 .ui-tabs { display:flex; gap:var(--space-5); border-bottom:1px solid var(--line); margin:0 0 var(--space-5); }
 .ui-tab { background:none; border:0; border-bottom:2px solid transparent; margin-bottom:-1px; padding:var(--space-3) 0; color:var(--dim); font:inherit; cursor:pointer; }
 .ui-tab:hover { color:var(--fg); }
@@ -56,6 +59,7 @@ export const UI_CSS = `
 .ui-row.flash > .ui-row-head { animation:ui-flash 1.6s ease-out; }
 @keyframes ui-flash { from { background:color-mix(in srgb, var(--held) 22%, transparent); } to { background:transparent; } }
 @media (prefers-reduced-motion: reduce) { .ui-row.flash > .ui-row-head { animation:none; } }
+.ui-list { container-type:inline-size; }
 .ui-row-head { display:grid; grid-template-columns:7.5rem minmax(0, 1fr) minmax(0, 1.25fr) 10rem 1rem; gap:var(--space-5); align-items:center; padding:calc(var(--space-4) + var(--space-1)) var(--space-5); cursor:pointer; }
 .ui-row-head:hover { background:color-mix(in srgb, var(--line) 30%, transparent); }
 .ui-row.open > .ui-row-head:hover { background:none; }
@@ -69,6 +73,11 @@ export const UI_CSS = `
 .ui-row-fold svg { width:12px; height:12px; transition:transform .15s ease-out; }
 .ui-row.open .ui-row-fold svg { transform:rotate(90deg); }
 .ui-row-body { padding:0 var(--space-5) var(--space-5) calc(7.5rem + var(--space-5) + var(--space-5)); }
+@container (max-width: 44rem) {
+  .ui-row-head { grid-template-columns:auto minmax(0, 1fr) auto 1rem; gap:var(--space-4); }
+  .ui-row-answer { display:none; }
+  .ui-row-body { padding:0 var(--space-5) var(--space-5); }
+}
 
 .ui-field { display:grid; grid-template-columns:10rem minmax(0, 28rem); gap:var(--space-2) var(--space-5); align-items:center; margin:var(--space-4) 0; }
 .ui-field > label, .ui-field > .ui-label { color:var(--dim); }
@@ -107,7 +116,8 @@ export const UI_CSS = `
 .ui-bar > i.done { background:var(--pick); }
 .ui-bar > i.check { background:color-mix(in srgb, var(--pick) 55%, transparent); }
 
-.ui-foot { position:sticky; bottom:0; display:flex; gap:var(--space-5); align-items:center; padding:var(--space-4) 0; margin-top:var(--space-5); background:var(--bg); border-top:1px solid var(--line); }
+.ui-foot { position:sticky; bottom:0; z-index:1; display:flex; gap:var(--space-5); align-items:center; padding:var(--space-4) 0; margin-top:var(--space-5); background:var(--bg); border-top:1px solid var(--line); }
+.ui-page .ui-foot { margin-inline:calc((100% - 100cqw) / 2); padding-inline:calc((100cqw - 100%) / 2); }
 .ui-foot > span { color:var(--dim); flex:1; }
 .ui-foot > span.said { color:var(--fg); }
 `;
@@ -139,6 +149,15 @@ function arrows(e: KeyboardEvent) {
   const next = all[(at + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length]!;
   next.focus();
   next.click();
+}
+
+/**
+ * The whole of a view: it scrolls, keeps its content in a centred column
+ * of a readable width, and lets a Foot sit flush on the bottom edge, as
+ * wide as the view. Every view built from the parts starts with one.
+ */
+export function Page({ children }: { children: ComponentChildren }) {
+  return html`<div class="ui-page"><div class="ui-col">${children}</div></div>`;
 }
 
 /** The sections of a view: `[key, label]`. Arrow keys move between them. */

@@ -28,7 +28,7 @@ import type { GraphRead, GraphWatch, Item } from "../../spec/graph.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
-import { addUi, Button, Choice, Field, Filter, Foot, Notice, Progress, Row, Status, Tabs, type Tone } from "../../sdk/ui.ts";
+import { addUi, Button, Choice, Field, Filter, Foot, Notice, Page, Progress, Row, Status, Tabs, type Tone } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { FORMAT_NAMES, money, type Format } from "./parse.ts";
 import { entryFor, flagsFor, T, type Answer, type Settings } from "./review.ts";
@@ -36,7 +36,6 @@ import { entryFor, flagsFor, T, type Answer, type Settings } from "./review.ts";
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
 const STYLE = sheet(`
-.bk { padding:var(--space-4) var(--space-5); overflow:auto; height:100%; box-sizing:border-box; font-variant-numeric:tabular-nums; max-width:960px; scroll-padding-bottom:5rem; }
 .bk h2 { font-size:calc(var(--text-l) + 6px); letter-spacing:-0.015em; font-weight:var(--bold); margin:var(--space-3) 0 var(--space-2); }
 .bk-lead { color:var(--dim); margin:0 0 var(--space-5); max-width:65ch; line-height:var(--leading); text-wrap:pretty; }
 .bk-flagline { color:var(--dim); font-size:var(--text-m); margin-top:var(--space-1); }
@@ -178,16 +177,16 @@ const books: Plugin = {
         setSaid(done ? { text: done(r.output) } : undefined);
         return r.output;
       };
-      if (!data) return html`<div class="bk">Reading the books…</div>`;
+      if (!data) return html`<${Page}><div class="bk">Reading the books…</div></${Page}>`;
       const st = settingsOf(data.settings);
       const ready = !!st.incorporated_on && !!st.hst_registered_on;
       const p = { data, st, act, setTab };
-      return html`<div class="bk">
+      return html`<${Page}><div class="bk">
         <${Tabs} items=${TABS} value=${tab} onPick=${(k: Tab) => (setTab(k), setSaid(undefined))} />
         ${!ready && tab !== "company" ? html`<${Notice} bad>First, set the company's dates under <a href="#" onClick=${(e: Event) => (e.preventDefault(), setTab("company"))}>Company</a>: the flags and the HST depend on them.</${Notice}>` : null}
         ${said ? html`<${Notice} bad=${said.bad} onClose=${() => setSaid(undefined)}>${said.text}</${Notice}>` : null}
         ${tab === "review" ? html`<${Review} ...${p} />` : tab === "loan" ? html`<${Loan} ...${p} />` : tab === "statements" ? html`<${Statements} ...${p} />` : tab === "rules" ? html`<${Rules} ...${p} />` : html`<${Company} ...${p} />`}
-      </div>`;
+      </div></${Page}>`;
     };
 
     type Props = { data: Data; st: Settings; act: (action: string, input: Record<string, Json>, reason: string, done?: (out: Json) => string) => Promise<Json | undefined>; setTab: (t: Tab) => void };
