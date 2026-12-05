@@ -2,7 +2,8 @@
 
 How a view should look, and the check an agent runs before it calls a view
 done. The parts are in [sdk/ui.ts](../sdk/ui.ts); the colours, type and
-space are the style's tokens ([spec/style.md](../spec/style.md)).
+space are the style's tokens ([spec/style.md](../spec/style.md)), so a
+view follows any [theme](../plugins/style/README.md#themes).
 
 ## The rules
 
@@ -33,8 +34,8 @@ space are the style's tokens ([spec/style.md](../spec/style.md)).
    stays off until the answer can be saved, with the reason beside it; a
    hint says what an answer will do ("50% of $184.25 is $92.13 to the
    loan"). An answer half written is kept when the person looks elsewhere.
-8. **Fewer lines and boxes.** Separate with space and one hairline between
-   rows, not a border around everything. No new colours, sizes or
+8. **Fewer lines and boxes.** A list sits in one panel, with one hairline
+   between rows, not a border around each thing. No new colours, sizes or
    spacings: only the tokens.
 9. **Plain words, said once.** Sentence case, no jargon, no word the
    status already says. Empty, loading and error states each say what to

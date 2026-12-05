@@ -18,6 +18,9 @@ export function pageTree(): Entry[] {
     { id: "bridge", plugin: "plugins/bridge/client.ts" },
     { id: "here", plugin: "plugins/here/index.ts" },
     { id: "style", plugin: "plugins/style/index.ts" },
+    // Themes: colours from a few seeds, over the style's, off until turned on from their cards (plugins/style, "Themes").
+    { id: "theme-ember", plugin: "plugins/theme-ember/index.ts", disabled: true },
+    { id: "theme-sea", plugin: "plugins/theme-sea/index.ts", disabled: true },
     { id: "renderer", plugin: "plugins/renderer/index.ts", config: { mount: "#app" } },
     { id: "frame", plugin: "plugins/frame/index.ts", config: { folded: ["harness/run"], wait: true } },
     { id: "views", plugin: "plugins/views/view.ts", config: { home: "field" } },

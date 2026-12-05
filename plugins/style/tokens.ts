@@ -4,22 +4,24 @@
  * page's root; nothing else here touches the page, so Node can read them.
  */
 import { MARK_SHAPES, markGlyph, SIDES, verdictGlyph, type Token } from "../../spec/style.ts";
+import { palette, type Seeds } from "./theme.ts";
 
 export type Tokens = Partial<Record<Token, string>>;
 
+/**
+ * The page's own colours come from seeds, as a theme's do (theme.ts): a
+ * violet accent over blue-tinted greys. A theme plugin lays its own over
+ * these while it is on.
+ */
+export const SEEDS: Seeds = { accent: 288, tint: 265 };
+const OWN = palette(SEEDS);
+
 /** Colours by day. A token not named in `DARK` is the same by night. */
 export const LIGHT: Tokens = {
-  bg: "#fbfbfa",
-  fg: "#1d1d1b",
-  dim: "#6b6963",
-  line: "#e4e2dc",
-  panel: "#ffffff",
-  lit: "#fff3c4",
-  pick: "#2f6fdf",
+  ...OWN.light,
   held: "#1f8a4c",
   failed: "#c8322d",
   quiet: "#9a978f",
-  say: "#2f6fe4",
   write: "#e8912d",
   fire: "#3fb27f",
   owner: "#b06ee8",
@@ -50,17 +52,10 @@ export const DERIVED: Tokens = {
 
 /** Colours by night. */
 export const DARK: Tokens = {
-  bg: "#151514",
-  fg: "#e8e6e1",
-  dim: "#8d8a83",
-  line: "#2c2b29",
-  panel: "#1c1c1a",
-  lit: "#4a3f12",
-  pick: "#6c9cf2",
-  held: "#4cc27e",
+  ...OWN.dark,
+  held: "#56d39b",
   failed: "#ef6b63",
   quiet: "#77746d",
-  say: "#6c9cf2",
   write: "#eda04a",
   fire: "#4cc27e",
   owner: "#c58af9",
@@ -70,24 +65,24 @@ export const DARK: Tokens = {
 };
 
 export const TYPE: Tokens = {
-  font: "ui-sans-serif, system-ui, sans-serif",
+  font: '"Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, sans-serif',
   mono: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-  "text-xs": "10px",
-  "text-s": "11px",
-  "text-m": "12px",
-  text: "13px",
-  "text-l": "15px",
-  leading: "1.45",
+  "text-xs": "11px",
+  "text-s": "12px",
+  "text-m": "13px",
+  text: "15px",
+  "text-l": "20px",
+  leading: "1.5",
   bold: "600",
 };
 
 export const SPACE: Tokens = {
-  "space-1": "2px",
-  "space-2": "4px",
-  "space-3": "6px",
-  "space-4": "10px",
-  "space-5": "16px",
-  radius: "3px",
+  "space-1": "4px",
+  "space-2": "6px",
+  "space-3": "8px",
+  "space-4": "12px",
+  "space-5": "20px",
+  radius: "10px",
   "frame-left": "260px",
   "frame-right": "360px",
 };

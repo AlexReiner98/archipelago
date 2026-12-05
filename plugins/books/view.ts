@@ -37,7 +37,7 @@ const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown 
 
 const STYLE = sheet(`
 .bk { padding:var(--space-4) var(--space-5); overflow:auto; height:100%; box-sizing:border-box; font-variant-numeric:tabular-nums; max-width:960px; scroll-padding-bottom:5rem; }
-.bk h2 { font-size:calc(var(--text-l) + 3px); font-weight:var(--bold); margin:var(--space-3) 0 var(--space-2); }
+.bk h2 { font-size:calc(var(--text-l) + 6px); letter-spacing:-0.015em; font-weight:var(--bold); margin:var(--space-3) 0 var(--space-2); }
 .bk-lead { color:var(--dim); margin:0 0 var(--space-5); max-width:65ch; line-height:var(--leading); text-wrap:pretty; }
 .bk-flagline { color:var(--dim); font-size:var(--text-m); margin-top:var(--space-1); }
 .bk-flagline.warn { color:var(--failed); }
