@@ -24,7 +24,7 @@
  * are signed too. `verifyChain` checks it and names the first place it
  * doesn't hold.
  */
-import { map, migrate, type Query, type Sql, type Where } from "../../runtime/store.ts";
+import { inTx, map, migrate, type Query, type Sql, type Where } from "../../runtime/store.ts";
 import type { ChangeSetId, Committed, Fact, Header } from "../../spec/changeset.ts";
 import { inverse } from "../../spec/changeset.ts";
 import type { Json, Page, PageRequest } from "../../spec/common.ts";
@@ -286,7 +286,7 @@ export class Journal {
 
   /** The same journal read and written inside one transaction `q`: every query runs in it. */
   static within(j: Journal, q: Query): Journal {
-    const sql: Sql = { schema: j.sql.schema, t: (n) => j.sql.t(n), query: (text, params) => q.query(text, params), exec: (text) => q.exec(text), tx: (fn) => fn(q), close: async () => {} };
+    const sql = inTx(j.sql, q);
     const view = new Journal(sql, j.sealed, j.key);
     view.needsSealing = j.needsSealing;
     return view;

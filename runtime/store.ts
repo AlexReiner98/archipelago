@@ -21,8 +21,27 @@
  *
  * Every call takes `$1`-style parameters. JSON goes in as text and comes out
  * as a value (`jsonb`).
+ *
+ * - **Who a transaction is for.** `tx(fn, { actor })` sets `app.actor` for
+ *   that transaction only (`set_config(..., true)`), the value row-level
+ *   policies read (issue #99, `caller.as` in runtime/core.ts). A pooled
+ *   connection never carries one person's actor into another's transaction.
+ * - **Encrypted at rest.** A folder the vault has unlocked (`unlock`) opens
+ *   on the filesystem the vault makes, which encrypts every block; one
+ *   encrypted and not unlocked is refused with words (plugins/vault/pgfs.ts).
+ *   The key never passes through here: only a function that makes the
+ *   filesystem.
+ * - **Live.** `listen(channel, on)` hears `pg_notify` from any process on
+ *   the same database; a payload names what changed, never its content.
+ * - **One transaction at a time, in process.** PGlite has one connection: a
+ *   query on a store (not on the transaction's `q`) made while that
+ *   transaction awaits it waits forever. Inside `tx`, read and write only
+ *   through `q`, or a store made `inTx(sql, q)`.
  */
+import { closeSync, existsSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { PGlite, type Transaction as PgliteTx } from "@electric-sql/pglite";
+import type { Filesystem } from "@electric-sql/pglite/basefs";
 import pg from "pg";
 
 /** Where a map's database is. Neither: in memory. */
@@ -31,6 +50,14 @@ export interface Where {
   url?: string;
   /** A folder Postgres runs in, in this process. */
   dir?: string;
+}
+
+/** Who a transaction is for, and the role it runs as. */
+export interface TxOptions {
+  /** The value of `app.actor` for the transaction: `caller.as`. */
+  actor?: string;
+  /** A role to run as (`SET LOCAL ROLE`), once the store layer makes them (issue #99, step 3). */
+  role?: string;
 }
 
 /** What a transaction can do: read and write, in it. */
@@ -52,7 +79,24 @@ export interface Sql extends Query {
    * server; a set refused there for a conflicting writer is retried, up to
    * `RETRIES` times, as a new transaction.
    */
-  tx<T>(fn: (q: Query) => Promise<T>): Promise<T>;
+  tx<T>(fn: (q: Query) => Promise<T>, opts?: TxOptions): Promise<T>;
+  /**
+   * Hears `channel`'s notifications from any process on the map's database
+   * (`SELECT pg_notify(channel, payload)`, which reaches listeners when its
+   * transaction commits). Returns the function that stops listening.
+   */
+  listen(channel: string, on: (payload: string) => void): Promise<() => Promise<void>>;
+  /**
+   * Leaves no copy of what was deleted or overwritten anywhere in the map's
+   * database (a forget, spec/vault.md): every table rewritten into new files
+   * and the old ones removed, then the write-ahead log moved on and its old
+   * segments removed rather than reused. In this process (PGlite) that is
+   * every file there is. On a server it does the same for the database's
+   * files; the host's WAL archives and replicas keep theirs until their own
+   * retention ends. Slow on a big map: for a forget, not for every write.
+   * Never inside a transaction.
+   */
+  scrub(): Promise<void>;
   /** Lets go of the store. The database closes when its last store does. */
   close(): Promise<void>;
 }
@@ -66,8 +110,36 @@ interface Db {
   query(text: string, params?: readonly unknown[]): Promise<Record<string, unknown>[]>;
   exec(text: string): Promise<void>;
   tx<T>(fn: (q: Query) => Promise<T>): Promise<T>;
+  listen(channel: string, on: (payload: string) => void): Promise<() => Promise<void>>;
+  scrub(): Promise<void>;
   end(): Promise<void>;
   refs: number;
+}
+
+/** In PGlite: one connection, so the setting holds for the checkpoints that follow. Exported for the vault's own handle. */
+export async function scrubLite(q: Query): Promise<void> {
+  await q.exec("SET wal_recycle = off");
+  try {
+    await q.exec("VACUUM FULL");
+    // Twice: the first switch leaves the segment the content was in behind the next checkpoint's start; the second removes it.
+    for (let i = 0; i < 2; i++) {
+      await q.query("SELECT pg_switch_wal()");
+      await q.exec("CHECKPOINT");
+    }
+  } finally {
+    await q.exec("RESET wal_recycle");
+  }
+}
+
+const CHANNEL = /^[a-z][a-z0-9_]{0,62}$/;
+
+/** Sets who the transaction is for, and its role, inside it: re-run with it on every retry. */
+async function begin(q: Query, opts?: TxOptions): Promise<void> {
+  if (opts?.actor !== undefined) await q.query("SELECT set_config('app.actor', $1, true)", [opts.actor]);
+  if (opts?.role !== undefined) {
+    if (!/^[a-z][a-z0-9_]{0,62}$/.test(opts.role)) throw new Error(`store: a role is a plain lowercase name; not ${JSON.stringify(opts.role)}`);
+    await q.exec(`SET LOCAL ROLE ${opts.role}`);
+  }
 }
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
@@ -90,6 +162,14 @@ function liteDb(lite: PGlite): Db {
     exec: (text) => q.exec(text),
     // One connection: PGlite runs one transaction at a time, so there is no writer to conflict with.
     tx: (fn) => lite.transaction((t) => fn(fromLite(t))),
+    async listen(channel, on) {
+      if (!CHANNEL.test(channel)) throw new Error(`store: a channel is a plain lowercase name; not ${JSON.stringify(channel)}`);
+      const off = await lite.listen(channel, on);
+      return async () => {
+        await off();
+      };
+    },
+    scrub: () => scrubLite(q),
     end: () => lite.close(),
     refs: 0,
   };
@@ -135,6 +215,24 @@ function serverDb(url: string): Db {
         }
       }
     },
+    async listen(channel, on) {
+      if (!CHANNEL.test(channel)) throw new Error(`store: a channel is a plain lowercase name; not ${JSON.stringify(channel)}`);
+      // LISTEN holds its connection: one client of its own, outside the pool.
+      const client = new pg.Client({ connectionString: url });
+      await client.connect();
+      client.on("notification", (n) => {
+        if (n.channel === channel) on(n.payload ?? "");
+      });
+      await client.query(`LISTEN ${channel}`);
+      return async () => {
+        await client.end().catch(() => {});
+      };
+    },
+    async scrub() {
+      // A server's own settings are the host's: VACUUM FULL and a checkpoint, as the database's owner may.
+      await q.exec("VACUUM FULL");
+      await q.exec("CHECKPOINT").catch(() => {});
+    },
     end: () => pool.end(),
     refs: 0,
   };
@@ -144,6 +242,81 @@ function serverDb(url: string): Db {
 
 /** Open databases, by where they are: every store of a map shares one. */
 const open = new Map<string, Promise<Db>>();
+/** Databases closing, by where they are: a folder is opened again only once it has closed. */
+const ending = new Map<string, Promise<void>>();
+/** Filesystems for folders encrypted at rest, given by the vault while it runs (plugins/vault/pgfs.ts). */
+const unlocked = new Map<string, () => Filesystem>();
+
+/**
+ * Opens the folder `dir` on the filesystem `fs` makes, until the returned
+ * function is called: the vault's, for a map encrypted at rest. Only the
+ * function passes through here, never the key.
+ */
+export function unlock(dir: string, fs: () => Filesystem): () => void {
+  const key = resolve(dir);
+  unlocked.set(key, fs);
+  return () => {
+    if (unlocked.get(key) === fs) unlocked.delete(key);
+  };
+}
+
+/** Folders open in this process, and who opened them: Postgres in a folder is one instance, or the folder is corrupted. */
+const claimed = new Map<string, string>();
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as { code?: string }).code === "EPERM";
+  }
+};
+
+/**
+ * Holds the folder `dir` for `owner` until the returned function is called:
+ * refused, with words, while it is open in this process or another (a lock
+ * file beside it, `<dir>.lock`, holding the process id; one whose process
+ * has ended is taken over). Every opener of a map's folder takes it: two
+ * instances of Postgres on one folder corrupt it.
+ */
+export function claimFolder(dir: string, owner: string): () => void {
+  const key = resolve(dir);
+  const by = claimed.get(key);
+  if (by) throw new Error(`store: ${dir} is already open in this process (${by}): one Postgres per folder. Open its stores from the map already open.`);
+  const lock = `${key}.lock`;
+  try {
+    writeFileSync(lock, String(process.pid), { flag: "wx" });
+  } catch (err) {
+    if ((err as { code?: string }).code !== "EEXIST") throw err;
+    const pid = Number(readFileSync(lock, "utf8"));
+    if (Number.isInteger(pid) && pid !== process.pid && alive(pid)) {
+      throw new Error(`store: ${dir} is open in another process (${pid}): stop that server first, or reach the map through it.`);
+    }
+    writeFileSync(lock, String(process.pid));
+  }
+  claimed.set(key, owner);
+  return () => {
+    if (claimed.get(key) !== owner) return;
+    claimed.delete(key);
+    rmSync(lock, { force: true });
+  };
+}
+
+/** The first bytes of `PG_VERSION` in a folder the vault encrypts (plugins/vault/pgfs.ts `MAGIC`). */
+const ENCRYPTED = "ARCHPGE1";
+
+function encryptedFolder(dir: string): boolean {
+  const v = join(dir, "PG_VERSION");
+  if (!existsSync(v)) return false;
+  const head = Buffer.alloc(ENCRYPTED.length);
+  const fd = openSync(v, "r");
+  try {
+    readSync(fd, head, 0, head.length, 0);
+  } finally {
+    closeSync(fd);
+  }
+  return head.toString("latin1") === ENCRYPTED;
+}
 /** The process's in-memory database, and how many maps it has held, to name their schemas apart. */
 let memory: Promise<Db> | undefined;
 let memoryMaps = 0;
@@ -154,10 +327,30 @@ async function dbAt(where: Where): Promise<{ db: Db; key?: string }> {
     memory ??= PGlite.create().then(liteDb);
     return { db: await memory };
   }
-  const key = where.url ? `url:${where.url}` : `dir:${where.dir}`;
+  const key = where.url ? `url:${where.url}` : `dir:${resolve(where.dir!)}`;
+  await ending.get(key);
   let db = open.get(key);
   if (!db) {
-    db = where.url ? Promise.resolve(serverDb(where.url)) : PGlite.create(where.dir!).then(liteDb);
+    if (where.url) db = Promise.resolve(serverDb(where.url));
+    else {
+      const fs = unlocked.get(resolve(where.dir!));
+      if (!fs && encryptedFolder(where.dir!)) {
+        throw new Error(`store: ${where.dir} is encrypted at rest: it opens only with its map's key, which the vault gives (spec/vault.md, Stores). Load the vault first, or open it with npm run vault.`);
+      }
+      const release = claimFolder(where.dir!, "runtime/store.ts");
+      db = (fs ? PGlite.create({ fs: fs() }) : PGlite.create(where.dir!)).then(
+        (lite) => {
+          const d = liteDb(lite);
+          const end = d.end;
+          d.end = () => end().finally(release);
+          return d;
+        },
+        (err) => {
+          release();
+          throw err;
+        },
+      );
+    }
     open.set(key, db);
     db.catch(() => open.delete(key));
   }
@@ -191,7 +384,9 @@ export async function openStore(name: string, where: Where = {}, prefix?: string
     t: (table) => `${schema}.${quote(table)}`,
     query: (text, params) => db.query(text, params) as never,
     exec: (text) => db.exec(text),
-    tx: (fn) => db.tx(fn),
+    tx: (fn, opts) => db.tx(async (q) => (await begin(q, opts), fn(q))),
+    listen: (channel, on) => db.listen(channel, on),
+    scrub: () => db.scrub(),
     async close() {
       if (closed) return;
       closed = true;
@@ -199,8 +394,29 @@ export async function openStore(name: string, where: Where = {}, prefix?: string
       if (inMemory) await db.exec(`DROP SCHEMA IF EXISTS ${schema} CASCADE`).catch(() => {});
       if (--db.refs > 0 || !key) return;
       open.delete(key);
-      await db.end();
+      const end = db.end().finally(() => ending.delete(key));
+      ending.set(key, end);
+      await end;
     },
+  };
+}
+
+/**
+ * A store whose every query runs in the transaction `q`: for a stage that
+ * writes its own store in the transaction of the commit it is part of. Its
+ * own `tx` runs `fn` in `q` too (no nested transaction), and it can't be
+ * closed or listened through.
+ */
+export function inTx(sql: Sql, q: Query): Sql {
+  return {
+    schema: sql.schema,
+    t: sql.t,
+    query: (text, params) => q.query(text, params) as never,
+    exec: (text) => q.exec(text),
+    tx: async (fn, opts) => (await begin(q, opts), fn(q)),
+    listen: () => Promise.reject(new Error("store: listen on the store, not inside a transaction")),
+    scrub: () => Promise.reject(new Error("store: scrub on the store, not inside a transaction")),
+    close: async () => {},
   };
 }
 

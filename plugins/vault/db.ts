@@ -24,7 +24,7 @@
 import { PGlite, type Transaction as PgliteTx } from "@electric-sql/pglite";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { closeSync, existsSync, openSync, readdirSync, readSync, renameSync, rmSync, writeSync } from "node:fs";
-import type { Query, Sql } from "../../runtime/store.ts";
+import { claimFolder, scrubLite, type Query, type Sql } from "../../runtime/store.ts";
 import { storeKey } from "./crypto.ts";
 import { checkFolder, EncryptedFs } from "./pgfs.ts";
 
@@ -60,7 +60,15 @@ export interface MapDb {
 /** Opens the database in `dir` with its key: refused, with words, where the key isn't its own or the folder is in clear. */
 export async function openMap(dir: string, key: Buffer, more: { loadDataDir?: Blob } = {}): Promise<MapDb> {
   checkFolder(dir, key);
-  const lite = await PGlite.create({ fs: new EncryptedFs(dir, key), ...more });
+  // One Postgres per folder: a second, in this process or another, would corrupt it (runtime/store.ts).
+  const release = claimFolder(dir, "vault openMap");
+  let lite: PGlite;
+  try {
+    lite = await PGlite.create({ fs: new EncryptedFs(dir, key), ...more });
+  } catch (err) {
+    release();
+    throw err;
+  }
   let open = 0;
   let closed = false;
   const q = fromLite(lite);
@@ -78,6 +86,11 @@ export async function openMap(dir: string, key: Buffer, more: { loadDataDir?: Bl
         query: (text, params) => q.query(text, params) as never,
         exec: (text) => q.exec(text),
         tx: (fn) => lite.transaction((t) => fn(fromLite(t))),
+        async listen(channel, on) {
+          const off = await lite.listen(channel, on);
+          return async () => void (await off());
+        },
+        scrub: () => scrubLite(q),
         async close() {
           if (gone) return;
           gone = true;
@@ -88,7 +101,7 @@ export async function openMap(dir: string, key: Buffer, more: { loadDataDir?: Bl
     async close() {
       if (closed) return;
       closed = true;
-      await lite.close();
+      await lite.close().finally(release);
     },
   };
 }

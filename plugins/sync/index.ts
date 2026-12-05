@@ -19,7 +19,7 @@ import { factsFor, idsOf, type Fields, type Write } from "./merge.ts";
 
 export interface SyncConfig {
   /** Where the map's database is (runtime/store.ts): `{ dir }` or `{ url }`. This map's id and its peers' cursors are kept in its schema `sync`. None: in memory. */
-  store?: Where;
+  store?: Where | Sql;
   /** This map's name, said to its peers. Absent, a peer names it by where it reached it. */
   name?: string;
 }
@@ -158,7 +158,7 @@ const sync: Plugin<SyncConfig> = {
   async apply(ctx: Context, config: SyncConfig = {}) {
     // A SQLite file must fail, not run as a new map with a new id in memory.
     if ("db" in config) throw new Error("sync: config.db was the SQLite file; the map's database is config.store now ({ dir } or { url }). Move a map with npm run vault -- migrate.");
-    if (config.store?.dir) {
+    if (config.store && "dir" in config.store && config.store.dir) {
       const { mkdir } = await import("node:fs/promises");
       await mkdir(config.store.dir, { recursive: true });
     }

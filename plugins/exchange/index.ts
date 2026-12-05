@@ -28,7 +28,7 @@ import { map, migrate, type Query, type Sql, type Where } from "../../runtime/st
 
 export interface ExchangeConfig {
   /** Where the map's database is (runtime/store.ts): `{ dir }` or `{ url }`. None: in memory. */
-  store?: Where;
+  store?: Where | Sql;
 }
 
 type Watcher = { filter: ExchangeFilter; on: (event: ExchangeEvent) => void };
@@ -220,7 +220,7 @@ const exchange: Plugin<ExchangeConfig> = {
     // A journal file must fail, not run on an empty record in memory.
     if ("journal" in config)
       throw new Error("exchange: config.journal was the JSON lines file; the record is in the map's database now, config.store ({ dir } or { url }). Move a journal in with importJournal (plugins/exchange/journal.ts), which npm run vault -- migrate runs.");
-    if (config.store?.dir) {
+    if (config.store && "dir" in config.store && config.store.dir) {
       const { mkdir } = await import("node:fs/promises");
       await mkdir(config.store.dir, { recursive: true });
     }

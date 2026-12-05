@@ -244,19 +244,10 @@ test("migrate: where the exchange's plugin moves its journal into the database, 
   }
 });
 
-test("migrate: a store whose plugin gives no mover is refused with words, and nothing is moved", async () => {
-  const { home, data, keys, root } = place();
-  try {
-    sqliteMap(data);
-    openStore(join(data, "sync.sqlite")).close();
-    // Until the sync plugin gives its mover (plugins/sync/move.ts), its store is refused by name.
-    await assert.rejects(migrate({ data, keys, root, hooks }), /sync\.sqlite can't be moved yet: the sync plugin gives no mover/);
-    assert.ok(!existsSync(join(data, MIGRATING)), "the copy is dropped");
-    assert.ok(existsSync(join(data, "graph.sqlite")), "the SQLite files are where they were");
-    assert.equal(folderState(join(data, DATABASE)), "empty");
-    assert.deepEqual(readdirSync(keys).filter((f) => f.endsWith(".json") && f !== "root.json"), [], "the key made for the move is gone");
-  } finally {
-    clean(home);
+test("migrate: every store's plugin gives its mover (fromSqlite in plugins/<plugin>/move.ts), so none is refused", async () => {
+  for (const plugin of ["history", "schema", "sync"]) {
+    const mod = (await import(`../plugins/${plugin}/move.ts`)) as { fromSqlite?: unknown };
+    assert.equal(typeof mod.fromSqlite, "function", plugin);
   }
 });
 

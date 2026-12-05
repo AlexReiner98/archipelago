@@ -93,12 +93,12 @@ async function setup(opts: { data?: string; keys?: string; root?: string; more?:
     { id: "types", plugin: "types.ts" },
     { id: "work", plugin: "work.ts" },
     { id: "action", plugin: "action.ts" },
-    { id: "history", plugin: "history.ts", config: d ? { db: join(d, "history.sqlite") } : {} },
+    { id: "history", plugin: "history.ts", config: db ? { store: await db.store("history") } : {} },
     ...(opts.more
       ? [
-          { id: "schema", plugin: "schema.ts", config: d ? { db: join(d, "schema.sqlite") } : {} },
-          { id: "sync", plugin: "sync.ts", config: d ? { db: join(d, "sync.sqlite") } : {} },
-          { id: "exchange", plugin: "exchange.ts", config: d ? { journal: join(d, "exchange.jsonl") } : {} },
+          { id: "schema", plugin: "schema.ts", config: db ? { store: await db.store("schema") } : {} },
+          { id: "sync", plugin: "sync.ts", config: db ? { store: await db.store("sync") } : {} },
+          { id: "exchange", plugin: "exchange.ts", config: db ? { store: await db.store("exchange") } : {} },
         ]
       : []),
     { id: "probe", plugin: "probe.ts" },
@@ -207,14 +207,13 @@ test("at rest: no store in the data folder holds content in clear, nor the root 
     const status = (await h.ok(h.call<Json>("vault-status.keys", {}))).output as unknown as Status;
     assert.equal(status.atRest, true);
     assert.equal(status.root, "given");
-    // The graph is in the map's database, opened with the database key: no store key is given for it.
-    assert.deepEqual(status.stores.map((s) => s.store).sort(), ["exchange.jsonl", "history.sqlite", "schema.sqlite", "sync.sqlite"]);
-    assert.equal(status.stores.find((s) => s.store === "history.sqlite")!.plugin, "history");
+    // Every store is a schema of the map's database, opened with the database key: no store key is given for any.
+    assert.deepEqual(status.stores, []);
     assert.equal(folderState(join(data, "postgres")), "encrypted");
     // Every file's bytes, while the stores are open (their write-ahead logs hold the latest pages) and after they close.
     const scan = (when: string) => {
       const all = files(data);
-      assert.ok(all.some((f) => f.file.endsWith("history.sqlite")) && all.some((f) => f.file.endsWith("vault.sqlite")) && all.some((f) => f.file.endsWith("exchange.jsonl")));
+      assert.ok(all.some((f) => f.file.includes("postgres")) && all.some((f) => f.file.endsWith("vault.sqlite")));
       for (const { file, bytes } of all) {
         for (const needle of [SECRET, String(FIGURE), "LONG-NOTE-END", root, Buffer.from(root, "hex").toString("base64")]) {
           assert.ok(!bytes.includes(needle), `${when}: ${file} holds ${needle.slice(0, 20)} in clear`);
@@ -223,7 +222,7 @@ test("at rest: no store in the data folder holds content in clear, nor the root 
       }
       return all.length;
     };
-    assert.ok(files(data).some((f) => f.file.endsWith("-wal") && f.bytes.length > 0), "the write-ahead logs are there to read");
+    assert.ok(files(data).some((f) => /pg_wal/.test(f.file) && f.bytes.length > 0), "the write-ahead log is there to read");
     scan("open");
     await h.stop();
     scan("closed");
@@ -233,7 +232,9 @@ test("at rest: no store in the data folder holds content in clear, nor the root 
     assert.ok(!files(keys).some((f) => f.bytes.includes(root)));
 
     // The journal itself: title, note, figures and reasons sealed; type, status and ids clear; a retraction is its assertion's bytes.
-    const j = await Journal.open({ dir: data }, { sealed: true });
+    const chain = openChain({ data, keys, root: rootKey({ keys, given: root }) });
+    const db = await openMap(join(data, "postgres"), dbKey(chain.dataKey, chain.map));
+    const j = await Journal.open(await db.store("history"), { sealed: true });
     try {
       const first = (await j.get(made.change!))!;
       const value = (f: string) => first.facts.find((x) => x[2] === f)![3];
@@ -251,7 +252,8 @@ test("at rest: no store in the data folder holds content in clear, nor the root 
       await j.close();
     }
     // A sealed journal never opens as one in clear.
-    await assert.rejects(Journal.open({ dir: data }), /layout 2/);
+    await assert.rejects(Journal.open(await db.store("history")), /layout 2/);
+    await db.close();
   } finally {
     clean(home);
   }
@@ -373,7 +375,7 @@ test("the vault: a forgotten key opens as the digest, refuses sealing, and is de
   }
 });
 
-test("the exchange's journal is sealed records, read back after a restart", async () => {
+test("the exchange's events are in the map's encrypted database, read back after a restart", async () => {
   const home = tmp();
   const data = join(home, "maps", "m");
   const keys = join(home, "keys");
@@ -383,18 +385,12 @@ test("the exchange's journal is sealed records, read back after a restart", asyn
     const append = h.cap<ExchangeAppend>("exchange.append");
     await append.append({ run: "r1", kind: "say", text: `${SECRET} said` } as never);
     await h.stop();
-    const lines = readFileSync(join(data, "exchange.jsonl"), "utf8").trim().split("\n");
-    assert.equal(lines.length, 1);
-    assert.deepEqual(Object.keys(JSON.parse(lines[0]!)).sort(), ["$c", "$n"]);
-    assert.ok(!lines[0]!.includes(SECRET));
+    for (const { file, bytes } of files(data)) assert.ok(!bytes.includes(SECRET), `${file} holds what was said in clear`);
     h = await setup({ data, keys, root, more: true });
     const read = h.cap<ExchangeRead>("exchange.read");
     const events = await read.events("r1");
     assert.equal((events.items[0] as unknown as { text: string }).text, `${SECRET} said`);
     await h.stop();
-    // A line in clear is refused, saying why.
-    writeFileSync(join(data, "exchange.jsonl"), JSON.stringify({ run: "r1", kind: "say", text: "clear" }) + "\n", { flag: "a" });
-    await assert.rejects(setup({ data, keys, root, more: true }), /not active|in clear/);
   } finally {
     clean(home);
   }

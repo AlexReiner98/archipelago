@@ -16,14 +16,14 @@ import type { TypesAcyclic, TypesRead } from "../../spec/types.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { after, check, type Fields } from "./check.ts";
 import { cycles, type Edge } from "./cycle.ts";
-import type { Where } from "../../runtime/store.ts";
+import type { Sql, Where } from "../../runtime/store.ts";
 import { Quarantine, type State } from "./quarantine.ts";
 
 export { check } from "./check.ts";
 
 export interface SchemaConfig {
   /** Where the map's database is (runtime/store.ts): `{ dir }` or `{ url }`. None: in memory. Quarantined sets are kept in its schema `schema`. */
-  store?: Where;
+  store?: Where | Sql;
   /** Refuse items of a type nobody defines. Default false: they pass unchecked. */
   strict?: boolean;
 }
@@ -53,7 +53,7 @@ const schema: Plugin<SchemaConfig> = {
   async apply(ctx: Context, config: SchemaConfig = {}) {
     // A SQLite file must fail, not run on an empty quarantine in memory.
     if ("db" in config) throw new Error("schema: config.db was the SQLite file; the map's database is config.store now ({ dir } or { url }). Move a map with npm run vault -- migrate.");
-    if (config.store?.dir) {
+    if (config.store && "dir" in config.store && config.store.dir) {
       const { mkdir } = await import("node:fs/promises");
       await mkdir(config.store.dir, { recursive: true });
     }

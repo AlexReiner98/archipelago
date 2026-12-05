@@ -110,6 +110,8 @@ export function forgetting(deps: {
     for (const part of chunks(ids)) await vault.forget(part);
     await digest(ids);
     await journal.forgotDone(item);
+    // No copy left in the database's files: old row versions, free space, the write-ahead log (runtime/store.ts).
+    await journal.sql.scrub();
   };
 
   const isForgotten = async (id: Id) => (await forgotten.has([id])).length > 0;

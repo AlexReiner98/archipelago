@@ -240,7 +240,7 @@ the strongest that works there is taken (decided 5 Dec 2026, below):
   and times: which tables a map has and roughly how big, not what they
   hold.
 - **A map on a server** (`url`): Postgres's own transparent data
-  encryption where the host runs our Postgres (Percona's `pg_tde`, its
+  encryption where the host runs our Postgres (Percona's TDE extension, its
   principal key in the firm's key service through KMIP or Vault), else the
   host's encryption of the database's disks and backups with **the firm's
   own key** in the host's key service (a customer-managed key: one per
@@ -275,11 +275,11 @@ the strongest that works there is taken (decided 5 Dec 2026, below):
 
 | | Local (PGlite, Windows too) | Hosted, our Postgres | Hosted, managed Postgres |
 |---|---|---|---|
-| `pg_tde` | no: a Linux build of Postgres 17 (Percona's), not PGlite's WebAssembly | yes, the strongest there | no: the provider runs its own build |
+| Percona TDE | no: a Linux build of Postgres 17 (Percona's), not PGlite's WebAssembly | yes, the strongest there | no: the provider runs its own build |
 | PGlite's storage encrypted (pgfs.ts) | **yes**: every file, WAL included, keyed from the chain | no: not PGlite | no |
-| The host's disk encryption, the firm's key | BitLocker or FileVault guard a stolen laptop, but not a copied folder or a backup, and not with the map's key | yes, under `pg_tde` | **yes**: the only layer there, per firm, revocable |
+| The host's disk encryption, the firm's key | BitLocker or FileVault guard a stolen laptop, but not a copied folder or a backup, and not with the map's key | yes, under Percona TDE | **yes**: the only layer there, per firm, revocable |
 
-So: pgfs.ts locally, keyed from the vault's chain; `pg_tde` with the
+So: pgfs.ts locally, keyed from the vault's chain; Percona TDE with the
 firm's key where we run Postgres; the host's encryption with the firm's
 key where we don't.
 
