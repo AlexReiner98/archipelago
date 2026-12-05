@@ -15,7 +15,7 @@ import record from "../plugins/record/index.ts";
 import schema from "../plugins/schema/index.ts";
 import types from "../plugins/types/index.ts";
 import work from "../plugins/work/index.ts";
-import books, { T } from "../plugins/books/index.ts";
+import books, { invoiceOf, invoiceStand, T } from "../plugins/books/index.ts";
 import { cents, findPeriod, parseStatement, vendorOf } from "../plugins/books/parse.ts";
 import { entryFor, ruleFor, taxIn } from "../plugins/books/review.ts";
 
@@ -443,5 +443,75 @@ test("books: an answer can go in the books in the same change, with the receipt'
   await m.ok("history.undo", { change: out.change });
   assert.equal((await m.get(domains[0]!)).fields.review, "confirmed");
   assert.equal((await m.of(T.entry)).length, 1);
+  await m.stop();
+});
+
+test("books: sales invoices are made, matched to the deposits that paid them, part paid with a reason, written off, never deleted", async () => {
+  const m = await setup();
+  await m.ok("books.setup", { incorporated_on: "2025-12-01", hst_registered_on: "2026-01-01" });
+  await m.ok("books.import", { text: RBC, source: "records/bank/2026-01.pdf" });
+  const cs = await m.of(T.charge);
+  const [dep1, dep2] = cs.filter((c) => c.fields.txn === "deposit").sort((a, b) => String(a.fields.as_of).localeCompare(String(b.fields.as_of)));
+  const fee = cs.find((c) => c.fields.description === "Monthly fee")!;
+  const base = { client: "Sample Studio Ltd.", what_for: "Design review", sent_on: "2026-01-02", due_on: "2026-01-31" };
+
+  // What an invoice needs, and no HST on one sent before the registration.
+  assert.equal((await m.no("books.invoice", { ...base, client: " ", amount: 100 })).code, "books.client");
+  assert.equal((await m.no("books.invoice", { ...base, due_on: "2026-01-01", amount: 100 })).code, "books.date");
+  assert.equal((await m.no("books.invoice", { ...base, sent_on: "2025-12-20", amount: 10000, hst: 1300 })).code, "books.hst");
+
+  // $221.24 + $28.76 HST = $250.00, as the first deposit; and $400.00 + $52.00 HST.
+  const a = (await m.ok("books.invoice", { ...base, number: "1001", amount: 22124, hst: 2876 })).output as { id: string; total: number; state: string };
+  assert.deepEqual([a.total, a.state], [25000, "sent"]);
+  const b = (await m.ok("books.invoice", { ...base, client: "Example Customer Ltd.", what_for: "Site plan drawings", amount: 40000, hst: 5200 })).output as { id: string };
+  const inv = invoiceOf(await m.get(a.id));
+  assert.deepEqual([inv.client, inv.number, inv.total, inv.paid, inv.owing, inv.state], ["Sample Studio Ltd.", "1001", 25000, 0, 25000, "sent"]);
+  assert.equal(invoiceStand(inv, "2026-01-15"), "unpaid");
+  assert.equal(invoiceStand(inv, "2026-02-01"), "overdue");
+
+  // Matched to the deposit that paid it in full: paid, linked, and the deposit knows its invoice.
+  assert.equal((await m.no("books.paid", { invoice: a.id, deposit: fee.id })).code, "books.not_deposit");
+  const paid = await m.ok("books.paid", { invoice: a.id, deposit: dep1!.id });
+  assert.deepEqual(paid.output, { invoice: a.id, paid: 25000, owing: 0, state: "paid" });
+  assert.equal(invoiceStand(invoiceOf(await m.get(a.id)), "2026-03-01"), "paid");
+  assert.equal((await m.get(dep1!.id)).fields.invoice, a.id);
+  const by = (await m.read().links(a.id, { type: "paid_by", dir: "out" }, { limit: 5 })).items as Link[];
+  assert.deepEqual(by.map((l) => l.to), [dep1!.id]);
+  assert.equal((await m.no("books.paid", { invoice: b.id, deposit: dep1!.id })).code, "books.matched", "a deposit pays one invoice");
+  assert.equal((await m.no("books.paid", { invoice: a.id, deposit: dep2!.id })).code, "books.paid");
+  assert.equal((await m.no("books.invoice", { id: a.id, state: "written_off", why: "x" })).code, "books.paid");
+
+  // A deposit that isn't what is owing needs a reason: a part payment.
+  const short = await m.no("books.paid", { invoice: b.id, deposit: dep2!.id });
+  assert.equal(short.code, "books.amount");
+  assert.match(short.message, /deposit is \$250\.00, but \$452\.00 is owing/);
+  const part = await m.ok("books.paid", { invoice: b.id, deposit: dep2!.id, why: "Part payment, the rest next month" });
+  assert.deepEqual(part.output, { invoice: b.id, paid: 25000, owing: 20200, state: "sent" });
+  assert.equal((await m.get(dep2!.id)).fields.match_why, "Part payment, the rest next month");
+  assert.equal((await m.no("books.invoice", { id: b.id, amount: 30000 })).code, "books.matched", "amounts stay while a deposit is matched");
+
+  // A match is taken back, and one undo puts it back.
+  const back = await m.ok("books.unpaid", { invoice: b.id, deposit: dep2!.id, why: "Matched the wrong invoice" });
+  assert.deepEqual(back.output, { invoice: b.id, paid: 0, owing: 45200 });
+  assert.equal((await m.get(dep2!.id)).fields.invoice, undefined);
+  assert.equal((await m.read().links(b.id, { type: "paid_by", dir: "out" }, { limit: 5 })).items.length, 0);
+  await m.ok("history.undo", { change: back.change });
+  assert.equal(invoiceOf(await m.get(b.id)).paid, 25000);
+  assert.equal((await m.get(dep2!.id)).fields.invoice, b.id);
+
+  // Written off, never deleted: nothing owing, no more deposits, and sent again brings it back.
+  assert.equal((await m.no("books.invoice", { id: b.id, state: "written_off" })).code, "books.why");
+  await m.ok("books.invoice", { id: b.id, state: "written_off", why: "Client closed; the rest won't come" });
+  const off = invoiceOf(await m.get(b.id));
+  assert.deepEqual([off.state, off.owing, off.paid, off.why], ["written_off", 0, 25000, "Client closed; the rest won't come"]);
+  assert.equal(invoiceStand(off, "2026-03-01"), "written_off");
+  assert.equal((await m.no("books.paid", { invoice: b.id, deposit: dep1!.id })).code, "books.written_off");
+  await m.ok("books.invoice", { id: b.id, state: "sent" });
+  assert.deepEqual([invoiceOf(await m.get(b.id)).state, invoiceOf(await m.get(b.id)).why], ["sent", undefined]);
+
+  // Undo of a match: the invoice is owing again and the deposit is free.
+  await m.ok("history.undo", { change: paid.change });
+  assert.deepEqual([invoiceOf(await m.get(a.id)).state, invoiceOf(await m.get(a.id)).paid, (await m.get(dep1!.id)).fields.invoice], ["sent", 0, undefined]);
+  assert.equal((await m.of(T.invoice)).length, 2);
   await m.stop();
 });

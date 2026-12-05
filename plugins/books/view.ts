@@ -9,6 +9,8 @@
  *   foot offers Undo; later, books.unbook takes a vendor back out. Vendors a
  *   rule filled in are booked from the foot.
  *   Built from sdk/ui.ts, by guide/ui.md.
+ * - Sales: the invoices sent, each matched to the deposit that paid it
+ *   (sales.ts).
  * - Shareholder loan: what the company owes the owner, entry by entry, each
  *   back to its charge and statement, with the check that the entries tie
  *   out to the confirmed charges. A wrong entry is reversed, never deleted.
@@ -32,6 +34,7 @@ import { addUi, Button, Choice, Field, Filter, Foot, Gauge, Notice, Page, Row, S
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { FORMAT_NAMES, money, type Format } from "./parse.ts";
 import { entryFor, flagsFor, T, type Answer, type Settings } from "./review.ts";
+import { salesTab } from "./sales.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
@@ -85,8 +88,8 @@ const STYLE = sheet(`
 .bk-struck { text-decoration:line-through; color:var(--dim); }
 `);
 
-type Tab = "review" | "loan" | "statements" | "rules" | "company";
-const TABS: [Tab, string][] = [["review", "Review"], ["loan", "Shareholder loan"], ["statements", "Statements"], ["rules", "Vendor rules"], ["company", "Company"]];
+type Tab = "review" | "sales" | "loan" | "statements" | "rules" | "company";
+const TABS: [Tab, string][] = [["review", "Review"], ["sales", "Sales"], ["loan", "Shareholder loan"], ["statements", "Statements"], ["rules", "Vendor rules"], ["company", "Company"]];
 
 const s = (v: Json | undefined) => (typeof v === "string" ? v : "");
 const n = (v: Json | undefined) => (typeof v === "number" ? v : 0);
@@ -99,6 +102,7 @@ interface Data {
   charges: Item[];
   rules: Item[];
   entries: Item[];
+  invoices: Item[];
 }
 
 /** Every item of a type, a bounded page at a time. */
@@ -142,12 +146,14 @@ const books: Plugin = {
     const invoke = ctx.get<ActionInvoke>("action.invoke");
 
     const load = async (): Promise<Data> => {
-      const [settings, statements, charges, rules, entries] = await Promise.all([graph.of(T.settings, { limit: 1 }).then((p) => p.items[0]), every(graph, T.statement), every(graph, T.charge), every(graph, T.rule), every(graph, T.entry)]);
+      const [settings, statements, charges, rules, entries, invoices] = await Promise.all([graph.of(T.settings, { limit: 1 }).then((p) => p.items[0]), every(graph, T.statement), every(graph, T.charge), every(graph, T.rule), every(graph, T.entry), every(graph, T.invoice)]);
       const date = (i: Item) => s(i.fields.as_of);
       charges.sort((a, b) => date(a).localeCompare(date(b)) || n(a.fields.line) - n(b.fields.line));
       entries.sort((a, b) => date(a).localeCompare(date(b)));
-      return { settings, statements, charges, rules, entries };
+      return { settings, statements, charges, rules, entries, invoices };
     };
+
+    const Sales = salesTab(invoke);
 
     const View = () => {
       const [data, setData] = useState<Data>();
@@ -186,7 +192,7 @@ const books: Plugin = {
         <${Tabs} items=${TABS} value=${tab} onPick=${(k: Tab) => (setTab(k), setSaid(undefined))} />
         ${!ready && tab !== "company" ? html`<${Notice} bad>First, set the company's dates under <a href="#" onClick=${(e: Event) => (e.preventDefault(), setTab("company"))}>Company</a>: the flags and the HST depend on them.</${Notice}>` : null}
         ${said ? html`<${Notice} bad=${said.bad} onClose=${() => setSaid(undefined)}>${said.text}</${Notice}>` : null}
-        ${tab === "review" ? html`<${Review} ...${p} />` : tab === "loan" ? html`<${Loan} ...${p} />` : tab === "statements" ? html`<${Statements} ...${p} />` : tab === "rules" ? html`<${Rules} ...${p} />` : html`<${Company} ...${p} />`}
+        ${tab === "review" ? html`<${Review} ...${p} />` : tab === "sales" ? html`<${Sales} ...${p} />` : tab === "loan" ? html`<${Loan} ...${p} />` : tab === "statements" ? html`<${Statements} ...${p} />` : tab === "rules" ? html`<${Rules} ...${p} />` : html`<${Company} ...${p} />`}
       </div></${Page}>`;
     };
 

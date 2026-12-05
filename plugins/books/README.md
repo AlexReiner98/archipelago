@@ -11,10 +11,14 @@ not, and what for), and confirmed charges paid on the owner's own card become
 entries in the **shareholder loan**, what the company owes the owner, with the
 HST that can be claimed back split out.
 
+Its second piece is **sales**: the invoices the company sends, each matched
+to the bank deposit that paid it, so what clients owe is always known.
+
 [index.ts](index.ts) (the server: its types and actions),
 [parse.ts](parse.ts) (statement text in, transactions and totals out),
 [review.ts](review.ts) (rules, shares, HST and flags, shared by both sides),
-[view.ts](view.ts) (the page: the view Books). Tests:
+[view.ts](view.ts) (the page: the view Books), [sales.ts](sales.ts) (its
+Sales tab). Tests:
 `test/books.test.ts`, made-up statements only.
 
 ## Try it
@@ -56,7 +60,18 @@ HST that can be claimed back split out.
    book**, and the foot books them all at once. A vendor in the books opens
    to **Take out of the books**: its entries are reversed and its answer
    kept, to change and book again.
-4. **Shareholder loan**: the entries, what is owed, the HST to claim back,
+4. **Sales**: one row per invoice, **Overdue** and **Not paid** first,
+   then **Paid** and **Written off**; each says who it is for, what for, when
+   it is due, and its total with the tax in it. **New invoice** adds one
+   (who, what for, number, sent and due days, the amount before tax and the
+   tax rate; no tax is offered for an invoice sent before the HST
+   registration). Open one not paid to match it to a bank deposit not yet
+   matched, the one that equals what is owing first: **Mark paid**. A
+   deposit that differs needs a reason (a part payment), and the row then
+   says what came in and what is still to come. A paid row lists its
+   deposits, each with **Take back**. **Write off…** (with why) stops one
+   counting as owed; **Bring back** undoes that.
+5. **Shareholder loan**: the entries, what is owed, the HST to claim back,
    and the check that the entries tie out to the confirmed charges. **Reverse…**
    takes a wrong one back.
 
@@ -88,7 +103,7 @@ fix it.
 
 ## What it adds
 
-Five flavours of record, on trial (`spec/types.md`, "Fitting a new idea"):
+Six flavours of record, on trial (`spec/types.md`, "Fitting a new idea"):
 
 | Type | What it is |
 |---|---|
@@ -97,8 +112,19 @@ Five flavours of record, on trial (`spec/types.md`, "Fitting a new idea"):
 | `books_charge` | One transaction, `part_of` its statement: day, amount (cents, positive is money out), the line it is on, and its review: `new`, `prefilled`, `answered`, `confirmed`, or `none` (a payment to the card, a deposit). |
 | `books_rule` | A vendor's usual answer: a pattern found in the description, business yes/no/part/ask, what for, kind of cost, where receipts are, the tax its receipts show. |
 | `books_entry` | A shareholder-loan entry, `about` its charge: owed (tax included), HST to claim, cost (owed − HST), flags. `kind` is owed or reversal. |
+| `books_invoice` | A sales invoice: `client`, `what_for`, `number`, `sent_on` (also `as_of`), `due_on`, `amount` (cents before tax), `hst` (cents charged), `total`, `paid` (cents in so far), `paid_on`, `state` (`sent`, `paid`, `written_off`), and `why` for a write-off. |
 
-One kind of link: `reverses`, from an entry to the one it takes back.
+A deposit (`books_charge` with `txn: deposit`) matched to an invoice has
+`invoice` (its id), and `match_why` when it differs from what was owing.
+
+Two kinds of link: `reverses`, from an entry to the one it takes back, and
+`paid_by`, from an invoice to each deposit that paid it.
+
+For a reader, such as a dashboard: `T.invoice` is the type's name, and
+`invoiceOf(item)` gives an invoice's fields as numbers and words, with
+`owing` (0 once written off); `invoiceStand(invoice, today)` says where it
+stands for a person: `overdue`, `unpaid`, `paid` or `written_off`. Both are
+exported from `index.ts` (and from `review.ts`, which has no server code).
 
 Actions, each one change set that `history.undo` takes back:
 
@@ -111,6 +137,9 @@ Actions, each one change set that `history.undo` takes back:
 | `books.confirm` | Puts answered charges in the books: a loan entry for each business charge on the owner's card. A business charge made once the company is registered for HST needs the tax its receipt shows (0 when none). All or none. |
 | `books.unbook` | Takes charges back out of the books: each one's entry is reversed (never deleted) and the charge goes back to answered, its answer kept. All or none. |
 | `books.reverse` | Takes an entry back with a new one of opposite amounts, and sends its charge back to be answered again. |
+| `books.invoice` | Makes a sales invoice, or with `id` changes one. Refused without who and what for, due before sent, or with HST on one sent before the HST registration. Its amounts can't change while a deposit is matched to it. `state: written_off` (with `why`) writes it off; `state: sent` brings it back. |
+| `books.paid` | Matches an invoice to the deposit that paid it: a `paid_by` link, the deposit marked with its invoice, the amount added to the invoice's `paid`, and `paid` once all of it is in. Refused for a deposit matched already, a written-off or paid invoice, or a deposit that isn't what is owing unless `why` says why (a part payment). |
+| `books.unpaid` | Takes a match back: the link goes, the deposit is free again, the invoice owing again. |
 
 ## Its rules
 
@@ -120,7 +149,11 @@ Actions, each one change set that `history.undo` takes back:
 - **Every entry has its source.** Entry → charge (`about`) → statement
   (`part_of`) → the document's path and the line it is on.
 - **Nothing is deleted.** A confirmed charge can't be answered again; its
-  entry is reversed first, and the charge goes back to needing a person.
+  entry is reversed first, and the charge goes back to needing a person. A
+  wrong invoice is written off, with why, not removed.
+- **Every sale is matched to its money.** An invoice is paid only by a
+  deposit on an imported bank statement, one deposit to one invoice, and an
+  amount that doesn't agree is matched only with a reason.
 - **HST is claimed only when it can be.** On or after the registration
   day, after incorporation, and only at the rate the receipt shows. Not
   known yet: nothing is claimed and the entry says to check the receipt.
@@ -131,6 +164,10 @@ Actions, each one change set that `history.undo` takes back:
 ## The plan
 
 Later milestones, in order:
+
+Done: **sales invoices**, matched to deposits (the Sales tab). Next for
+sales: a deposit that pays several invoices at once, and HST collected in
+the year-end summary.
 
 1. **Monthly close.** A checklist for each month: statements imported,
    charges reviewed, the bank account reconciled to the cent against the

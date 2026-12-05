@@ -6,17 +6,20 @@
  * owner's own card become entries in the shareholder loan, what the company
  * owes the owner, with the HST that can be claimed back split out.
  *
- * Everything is a record (spec/types.md, "Fitting a new idea"), in five
+ * Everything is a record (spec/types.md, "Fitting a new idea"), in six
  * flavours on trial: `books_settings` (the company's dates), `books_statement`
  * (a statement, its stated and parsed totals, where the document is kept),
  * `books_charge` (a line of it, `part_of` its statement), `books_rule` (a
- * vendor's usual answer) and `books_entry` (a shareholder-loan entry,
- * `about` its charge). One kind of link of its own: `reverses`, from an entry
- * to the entry it takes back. Nothing is deleted: a wrong entry is reversed
- * by a new one, and the charge can then be answered again.
+ * vendor's usual answer), `books_entry` (a shareholder-loan entry, `about`
+ * its charge) and `books_invoice` (a sales invoice, `paid_by` the deposits
+ * that paid it). Two kinds of link of its own: `reverses`, from an entry to
+ * the entry it takes back, and `paid_by`. Nothing is deleted: a wrong entry
+ * is reversed by a new one, and the charge can then be answered again; a
+ * wrong invoice is written off.
  *
  * Actions: books.setup, books.import, books.answer, books.rule,
- * books.confirm, books.reverse. Every read is a page or ids.
+ * books.confirm, books.reverse, books.unbook, books.invoice, books.paid,
+ * books.unpaid. Every read is a page or ids.
  */
 import { createHash } from "node:crypto";
 import type { ActionContext, ActionRegister } from "../../spec/action.ts";
@@ -29,9 +32,10 @@ import type { FieldDef, TypesDefine } from "../../spec/types.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { newId } from "../items/index.ts";
 import { FORMAT_NAMES, FORMATS, money, parseStatement, vendorOf, type Format, type Line, type Parsed } from "./parse.ts";
-import { entryFor, REVERSES, ruleFor, T, type Answer, type Rule, type Settings } from "./review.ts";
+import { entryFor, flagsFor, invoiceOf, PAID_BY_LINK, REVERSES, ruleFor, T, type Answer, type Invoice, type InvoiceState, type Rule, type Settings } from "./review.ts";
 
-export { REVERSES, T };
+export { REVERSES, PAID_BY_LINK, T, invoiceOf, type Invoice };
+export { INVOICE_STATES, invoiceStand, type InvoiceStand, type InvoiceState } from "./review.ts";
 
 /** Where a charge is in its review. `none`: nothing to answer (a payment to the card, a deposit). */
 export const REVIEW = ["new", "prefilled", "answered", "confirmed", "none"] as const;
@@ -97,6 +101,8 @@ export const FLAVOURS = [
       hst_pct: num("The GST/HST its receipt shows, percent (13, 5, 0). Absent: not known."),
       rule: id("The vendor rule that pre-filled it."),
       entry: id("Its shareholder-loan entry, once confirmed."),
+      invoice: id("For a deposit: the invoice it paid (also the invoice's paid_by link)."),
+      match_why: text("For a deposit matched to an invoice it doesn't equal: why (a part payment)."),
     },
   },
   {
@@ -132,6 +138,25 @@ export const FLAVOURS = [
       hst_check: bool("The receipt's GST/HST isn't known yet: none claimed until it is."),
       reversed_by: id("The entry that reversed this one."),
       why: text("For a reversal: why."),
+    },
+  },
+  {
+    name: T.invoice,
+    base: "record",
+    doc: "A sales invoice: who it was sent to, what for, when, and what is owed. as_of is the day it was sent. Linked paid_by to the deposits that paid it.",
+    fields: {
+      client: text("Who it was sent to."),
+      what_for: text("What it is for."),
+      number: text("The number on the invoice."),
+      sent_on: date("The day it was sent."),
+      due_on: date("The day it is due."),
+      amount: num("Cents before tax."),
+      hst: num("Cents of GST/HST charged on it."),
+      total: num("amount + hst: what the client owes."),
+      paid: num("Cents that have come in for it, from the deposits matched to it."),
+      paid_on: date("The day the last deposit for it came in."),
+      state: { kind: "choice", values: ["sent", "paid", "written_off"], doc: "sent: not paid in full yet; paid; written_off: not to be collected (sent by mistake, or never paid)." },
+      why: text("For a write-off: why."),
     },
   },
 ];
@@ -318,6 +343,7 @@ const books: Plugin = {
     const define = ctx.get<TypesDefine>("types.define");
     for (const f of FLAVOURS) define.flavour(f as never);
     define.link({ name: REVERSES, doc: "A books entry that takes back the one it points to.", from: ["record"], to: ["record"] });
+    define.link({ name: PAID_BY_LINK, doc: "An invoice, to a deposit that paid it.", from: ["record"], to: ["record"] });
 
     const settingsItem = async () => (await graph.of(T.settings, { limit: 1 })).items[0];
     const settings = async (): Promise<Settings> => {
@@ -613,6 +639,137 @@ const books: Plugin = {
           call.write(set(c, { review: "answered", entry: c.fields.entry ? null : undefined }));
         }
         return { charges: cs.length, reversed, total };
+      },
+    });
+
+    const invoiceItem = async (id: Id): Promise<Item> => {
+      const [v] = await graph.get([id]);
+      return v && v.type === T.invoice ? v : refuse("missing", `There is no invoice ${id}.`);
+    };
+    const cents = { type: "integer" };
+    register.register({
+      name: "books.invoice",
+      title: "Make or change a sales invoice",
+      doc: "Makes an invoice (client, what for, the day sent and the day due, the amount before tax and the GST/HST charged, in cents) or, with id, changes one. Nothing is deleted: a wrong invoice is written off (state written_off, with why), and state sent brings it back. Its amounts can't change once a deposit is matched to it (books.unpaid first). No HST is charged on an invoice sent before the HST registration.",
+      input: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          client: { type: "string" },
+          what_for: { type: "string" },
+          number: { type: "string" },
+          sent_on: { type: "string", format: "date" },
+          due_on: { type: "string", format: "date" },
+          amount: { ...cents, minimum: 1, description: "Cents before tax." },
+          hst: { ...cents, minimum: 0, description: "Cents of GST/HST charged. Default 0." },
+          state: { type: "string", enum: ["sent", "written_off"] },
+          why: { type: "string", description: "With written_off: why." },
+        },
+        additionalProperties: false,
+      },
+      async run(input: { id?: Id; client?: string; what_for?: string; number?: string; sent_on?: string; due_on?: string; amount?: number; hst?: number; state?: "sent" | "written_off"; why?: string }, call: ActionContext) {
+        const now = input.id ? await invoiceItem(input.id) : undefined;
+        const was = now ? invoiceOf(now) : undefined;
+        const client = input.client !== undefined ? input.client.trim() : was?.client ?? "";
+        const what_for = input.what_for !== undefined ? input.what_for.trim() : was?.what_for ?? "";
+        const sent_on = input.sent_on ?? was?.sent_on ?? "";
+        const due_on = input.due_on ?? was?.due_on ?? "";
+        const amount = input.amount ?? was?.amount ?? 0;
+        const hst = input.hst ?? was?.hst ?? 0;
+        if (!client) refuse("client", "Say who the invoice is for.");
+        if (!what_for) refuse("what_for", "Say what the invoice is for: the accountant needs it.");
+        if (!isDate(sent_on) || !isDate(due_on)) refuse("date", "Give the day it was sent and the day it is due, as YYYY-MM-DD.");
+        if (due_on < sent_on) refuse("date", "It can't be due before it was sent.");
+        if (!Number.isInteger(amount) || amount <= 0) refuse("amount", "Give the amount before tax, in cents, more than 0.");
+        if (!Number.isInteger(hst) || hst < 0) refuse("amount", "Give the HST charged in cents, 0 or more.");
+        if (hst > 0) {
+          const s = await settings();
+          const f = flagsFor(sent_on, s);
+          if (f.before_hst || f.before_incorporation) refuse("hst", `No HST can be charged on an invoice sent on ${sent_on}: it is before the company's HST registration (${s.hst_registered_on}).`);
+        }
+        const total = amount + hst;
+        if (was && was.paid && (amount !== was.amount || hst !== was.hst)) refuse("matched", "A deposit is matched to this invoice: take the match back (books.unpaid) before changing its amounts.", { invoice: was.id });
+        const why = input.why?.trim();
+        let state: InvoiceState = was?.state ?? "sent";
+        if (input.state === "written_off") {
+          if (!why) refuse("why", "Say why it is written off: the accountant reads it.");
+          if (was?.state === "paid") refuse("paid", "It is paid in full: there is nothing to write off.");
+          state = "written_off";
+        } else if (input.state === "sent" || state !== "written_off") state = was && was.paid >= total ? "paid" : "sent";
+        const fields: Record<string, Json | undefined> = {
+          client,
+          what_for,
+          number: input.number !== undefined ? input.number.trim() || null : undefined,
+          sent_on,
+          due_on,
+          as_of: sent_on,
+          amount,
+          hst,
+          total,
+          state,
+          why: state === "written_off" ? why ?? was?.why ?? null : null,
+        };
+        const number = input.number !== undefined ? input.number.trim() : was?.number ?? "";
+        const title = `${number ? `Invoice ${number} · ` : ""}${client} $${money(total)}`;
+        if (now) {
+          call.write(set(now, { ...fields, title }));
+          return { id: now.id, total, state };
+        }
+        const made = make(T.invoice, title, { ...fields, paid: 0 });
+        call.write(made.facts);
+        return { id: made.id, total, state };
+      },
+    });
+
+    const depositItem = async (id: Id): Promise<Item> => {
+      const [d] = await graph.get([id]);
+      if (!d || d.type !== T.charge) return refuse("missing", `There is no deposit ${id}.`);
+      if (d.fields.txn !== "deposit") refuse("not_deposit", `“${d.fields.title}” is a ${d.fields.txn}, not a deposit.`, { charge: d.id });
+      return d;
+    };
+    register.register({
+      name: "books.paid",
+      title: "Match a sales invoice to the deposit that paid it",
+      doc: "Links the invoice paid_by the deposit (a bank statement's deposit charge) and adds what came in to the invoice; once it is all in, the invoice is paid. A deposit matched already is refused. A deposit that isn't what the invoice still has owing is refused unless why says why (a part payment, a fee taken off). A written-off or paid invoice is refused.",
+      input: { type: "object", properties: { invoice: { type: "string" }, deposit: { type: "string" }, why: { type: "string" } }, required: ["invoice", "deposit"], additionalProperties: false },
+      async run(input: { invoice: Id; deposit: Id; why?: string }, call: ActionContext) {
+        const item = await invoiceItem(input.invoice);
+        const v = invoiceOf(item);
+        if (v.state === "written_off") refuse("written_off", `“${item.fields.title}” is written off. Bring it back first (books.invoice with state sent).`);
+        if (v.state === "paid") refuse("paid", `“${item.fields.title}” is paid in full already.`);
+        const d = await depositItem(input.deposit);
+        if (d.fields.invoice) refuse("matched", `“${d.fields.title}” is matched to another invoice already.`, { invoice: d.fields.invoice });
+        const received = -(numOf(d.fields.amount) ?? 0);
+        const why = input.why?.trim();
+        if (received !== v.owing && !why) refuse("amount", `The deposit is $${money(received)}, but $${money(v.owing)} is owing on the invoice. Say why they differ (a part payment) to match it anyway.`, { deposit: received, owing: v.owing });
+        const paid = v.paid + received;
+        const on = str(d.fields.as_of) ?? "";
+        const state: InvoiceState = paid >= v.total ? "paid" : "sent";
+        call.write([
+          ...link(PAID_BY_LINK, item.id, d.id),
+          ...set(d, { invoice: item.id, ...(why ? { match_why: why } : {}) }),
+          ...set(item, { paid, state, paid_on: !v.paid_on || on > v.paid_on ? on : v.paid_on }),
+        ]);
+        return { invoice: item.id, paid, owing: Math.max(0, v.total - paid), state };
+      },
+    });
+
+    register.register({
+      name: "books.unpaid",
+      title: "Take back a deposit matched to a sales invoice",
+      doc: "For a deposit matched to the wrong invoice: the paid_by link goes, the deposit is free to match again, and what it brought in comes off the invoice (a paid invoice is sent again).",
+      input: { type: "object", properties: { invoice: { type: "string" }, deposit: { type: "string" }, why: { type: "string", minLength: 1 } }, required: ["invoice", "deposit", "why"], additionalProperties: false },
+      async run(input: { invoice: Id; deposit: Id; why: string }, call: ActionContext) {
+        if (!input.why.trim()) refuse("why", "Say why the match is taken back.");
+        const item = await invoiceItem(input.invoice);
+        const d = await depositItem(input.deposit);
+        if (d.fields.invoice !== item.id) refuse("not_matched", `“${d.fields.title}” isn't matched to this invoice.`);
+        const ls = (await graph.links(item.id, { type: PAID_BY_LINK, dir: "out" }, { limit: LIMIT_MAX })).items.filter((l) => l.to === d.id);
+        const v = invoiceOf(item);
+        const paid = v.paid + (numOf(d.fields.amount) ?? 0);
+        const facts: Fact[] = ls.flatMap((l) => [["-", l.id, "type", PAID_BY_LINK], ["-", l.id, "from", l.from], ["-", l.id, "to", l.to]] as Fact[]);
+        call.write([...facts, ...set(d, { invoice: null, match_why: null }), ...set(item, { paid, state: v.state === "written_off" ? "written_off" : paid >= v.total ? "paid" : "sent" })]);
+        return { invoice: item.id, paid, owing: Math.max(0, v.total - paid) };
       },
     });
   },
