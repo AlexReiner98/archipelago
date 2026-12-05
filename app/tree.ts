@@ -105,7 +105,7 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     { id: "views", plugin: "plugins/views/index.ts" },
     { id: "switch", plugin: "plugins/switch/server.ts" },
     { id: "schema", plugin: "plugins/schema/at-rest.ts", config: { db: join(data, "schema.sqlite") } },
-    { id: "history", plugin: "plugins/history/at-rest.ts", config: { db: join(data, "history.sqlite") } },
+    { id: "history", plugin: "plugins/history/at-rest.ts", config: { store: { dir: join(data, "postgres") } } },
     { id: "interchange", plugin: "plugins/interchange/index.ts" },
     // Syncs this map with another, both ways, on `npm run map -- sync` (plugins/sync).
     { id: "sync", plugin: "plugins/sync/at-rest.ts", config: { db: join(data, "sync.sqlite"), ...(map ? { name: map } : {}) } },

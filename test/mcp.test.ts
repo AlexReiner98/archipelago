@@ -136,7 +136,7 @@ async function setup(first: Plugin[] = []) {
   rt.onError = (_f, e) => errors.push(e);
   const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length, -3)] }) });
   const tree: Entry[] = [...first.map((p) => p.id), "graph", "action", "types", "work", "question", "record", "actor", "links", "items", "schema", "history", "exchange", "agent", "words", "host", "mcp", "probe", "interchange"].map(
-    (id) => ({ id, plugin: `${id}.ts`, ...(id === "history" ? { config: { db: join(dir, "history.sqlite") } } : {}) }),
+    (id) => ({ id, plugin: `${id}.ts`, ...(id === "history" ? { config: { store: { dir } } } : {}) }),
   );
   await loader.apply(tree);
   await rt.settle();
