@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { COMMON, type TypeInfo } from "../spec/types.ts";
-import { glyph, read, shape, side, sheet, SHAPES, SIDES, TOKENS, v, VERDICTS, verdictGlyph } from "../spec/style.ts";
+import { glyph, HUES, read, shape, side, sheet, SHAPES, SIDES, TOKENS, v, VERDICTS, verdictGlyph } from "../spec/style.ts";
 import { existsSync } from "node:fs";
 import { css, DARK, FACES, DERIVED, LIGHT, LOOK, MARKS, SPACE, TYPE } from "../plugins/style/tokens.ts";
-import { contrast, faces, palette, THEMED, theme, themeCss, type Seeds } from "../plugins/style/theme.ts";
+import { apart, contrast, faces, MARK, palette, readable, toOklch, THEMED, theme, themeCss, type Seeds } from "../plugins/style/theme.ts";
 import { SEEDS as FROST } from "../plugins/theme-frost/index.ts";
 import { SEEDS as LAVENDER } from "../plugins/theme-lavender/index.ts";
 import { SEEDS as NIGHT } from "../plugins/theme-night/index.ts";
@@ -60,16 +60,40 @@ test("a theme's colours keep their contrast at every hue, by day and by night", 
   }
 });
 
-test("a theme sets its colours and the style's look under its own, by day, by night and on an element that asks; never the verdicts, hues or glyphs", () => {
+test("a theme sets its colours, its hues and the style's look under its own, by day, by night and on an element that asks; never the verdicts or glyphs", () => {
   const out = themeCss({ accent: 60 });
   const { light, dark } = palette({ accent: 60 });
-  const day = out.split(NL)[0]!;
+  const [day = "", night = ""] = out.split(NL);
   assert.ok(day.includes(`--bg:${light.bg};`) && day.includes("--shadow:none;") && day.includes("--bold:600;") && day.includes(`--control:${DERIVED.control};`), "two themes on at once never mix: each names its whole look");
-  assert.ok(out.includes(`@media (prefers-color-scheme: dark) { :root { --bg:${dark.bg};`));
-  assert.ok(out.includes(`[data-scheme="dark"] { --bg:${dark.bg};`));
-  assert.doesNotMatch(out, /--held:|--hue-[0-9]:|--glyph-/);
+  assert.ok(night.startsWith("@media (prefers-color-scheme: dark) { :root {") && night.includes(`--bg:${dark.bg};`));
+  assert.ok(out.includes(`[data-scheme="dark"] {`) && out.split(NL)[3]!.includes(`--bg:${dark.bg};`));
+  assert.match(day, /--hue-6:#/);
+  assert.match(night, /--hue-1:#/, "by night too, so a theme's day hues never stay on in the dark");
+  assert.doesNotMatch(out, /--held:|--glyph-/);
   const p = theme("theme-x", "a test theme", { accent: 60 });
   assert.equal(p.id, "theme-x");
+});
+
+/** A sheet's tokens in one block: `--name:value;` pairs. */
+const tokensIn = (line: string) => Object.fromEntries([...line.matchAll(/--([a-z0-9-]+):([^;]+);/g)].map((m) => [m[1]!, m[2]!]));
+
+test("the hues: every one readable on its background by day and by night, and no two alike, in the style and in every theme", () => {
+  const check = (name: string, scheme: Record<string, string>) => {
+    const hues = HUES.map((h) => scheme[h]!);
+    for (const [i, h] of hues.entries()) assert.ok(contrast(h, scheme.bg!) >= MARK, `${name}: hue-${i + 1} ${h} on ${scheme.bg} is ${contrast(h, scheme.bg!).toFixed(2)}:1`);
+    for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) assert.ok(apart(hues[i]!, hues[j]!) >= 0.08, `${name}: hue-${i + 1} and hue-${j + 1} look alike`);
+  };
+  check("the style by day", { ...LIGHT } as Record<string, string>);
+  check("the style by night", { ...LIGHT, ...DARK } as Record<string, string>);
+  for (const [name, seeds] of Object.entries({ FROST, PRISM, LAVENDER, NIGHT, plain: { accent: 200 } as Seeds })) {
+    const [day = "", night = ""] = themeCss(seeds).split(NL);
+    check(`${name} by day`, tokensIn(day));
+    check(`${name} by night`, { ...tokensIn(day), ...tokensIn(night) });
+  }
+  // A colour already readable stays as it is; one too faint keeps its hue and moves away from the background.
+  assert.equal(readable("#000000", "#ffffff"), "#000000");
+  const pale = readable("#e3b65f", "#f7f9fd");
+  assert.ok(contrast(pale, "#f7f9fd") >= MARK && Math.abs(toOklch(pale)[2] - toOklch("#e3b65f")[2]) < 6);
 });
 
 test("a theme may set any token itself, over its seeds: the look for both, colours by day and by night", () => {

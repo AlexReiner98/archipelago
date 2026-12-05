@@ -203,12 +203,12 @@ export function paintTree(c: CanvasRenderingContext2D, a: Arranged, cam: Cam, dp
     }
   }
   const size = (S.tree_text ?? 11) * scale;
-  c.font = `500 ${size}px ui-sans-serif, system-ui, sans-serif`;
+  c.font = `500 ${size}px ${ink.font}`;
   c.textBaseline = "middle";
   c.textAlign = "center";
   c.lineJoin = "round";
   const word = (x: number, y: number, text: string, fill: string, dy: number, px: number) => {
-    c.font = `500 ${px}px ui-sans-serif, system-ui, sans-serif`;
+    c.font = `500 ${px}px ${ink.font}`;
     c.globalAlpha = alpha;
     c.strokeStyle = ink.sea;
     c.lineWidth = px / 3;
@@ -224,7 +224,7 @@ export function paintTree(c: CanvasRenderingContext2D, a: Arranged, cam: Cam, dp
     c.save();
     c.translate(x * scale, y * scale);
     if (l.turn) c.rotate((l.turn * Math.PI) / 180);
-    c.font = `${weight} ${px}px ui-sans-serif, system-ui, sans-serif`;
+    c.font = `${weight} ${px}px ${ink.font}`;
     c.textAlign = l.anchor === "end" ? "right" : "left";
     c.textBaseline = "middle";
     c.globalAlpha = alpha * strength;

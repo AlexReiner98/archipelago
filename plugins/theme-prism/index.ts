@@ -27,6 +27,8 @@ const look = {
 /** Its values, for the tests and to copy. */
 export const SEEDS: Seeds = {
   accent: 45,
+  // The Landscape's six hues: vivid. The style makes each readable on this theme's background.
+  hues: { angles: [255, 20, 145, 90, 325, 195], chroma: 0.17 },
   both: {
     shadow: "0 12px 32px rgb(0 0 0 / .35)",
     glass: "blur(10px)",

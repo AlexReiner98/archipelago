@@ -10,6 +10,8 @@ import { theme, type Seeds } from "../style/theme.ts";
 export const SEEDS: Seeds = {
   accent: 45,
   tint: 300,
+  // The Landscape's six hues: soft, leaning violet and rose. The style makes each readable on this theme's background.
+  hues: { angles: [285, 50, 160, 95, 335, 215], chroma: 0.11 },
   both: {
     radius: "16px",
     "radius-control": "999px",

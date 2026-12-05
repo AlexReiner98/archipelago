@@ -12,6 +12,8 @@ export const SEEDS: Seeds = {
   grey: 0,
   chroma: 0,
   second: 155,
+  // The Landscape's six hues: cool and quiet. The style makes each readable on this theme's background.
+  hues: { angles: [250, 25, 145, 85, 310, 195], chroma: 0.11 },
   both: {
     glass: "blur(18px) saturate(1.2)",
     radius: "14px",

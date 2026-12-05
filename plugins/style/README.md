@@ -30,9 +30,8 @@ reference for whoever builds a plugin.
 [colour.ts](colour.ts), which tokens.ts reads too), and makes a theme
 plugin of them. The style's own colours come from seeds too (`SEEDS` in
 tokens.ts: a violet accent over blue-tinted greys). A theme plugin lays
-its colours over these while it is on; type, space, marks, the verdicts'
-colours and the plugins' hues stay the style's, unless the theme names
-them. Six come with it, off until turned on from their cards in the
+its colours over these while it is on; type, space, marks and the
+verdicts' colours stay the style's, unless the theme names them. Six come with it, off until turned on from their cards in the
 Plugins view: [theme-ember](../theme-ember/README.md) and
 [theme-sea](../theme-sea/README.md) are seeds only;
 [theme-frost](../theme-frost/README.md), [theme-prism](../theme-prism/README.md),
@@ -58,6 +57,21 @@ export default theme("theme-moss", "Moss green over warm greys.", { accent: 140,
   `radius-control`, type (edition 16).
 - `chosen`, `chosen-fg`: the option chosen in a filter, a fill (a colour
   or a gradient) and its words.
+- `hues`: the six hues plugins colour their kinds with (the Landscape's
+  particles), as six angles and a strength (`{ angles, chroma }`, default
+  chroma 0.13). Without it, the style's own six.
+
+The hues are made readable on each scheme's own background (`huesOn`,
+`readable` in colour.ts): a colour too faint keeps its hue and strength and
+moves away from the background, darker by day and lighter by night, until
+it has 3:1 (`MARK`, what a mark needs to be seen). The style's own six are
+drawn the same way, so by day they are a shade deeper than by night. A test
+checks every hue of the style and of each theme that comes with it, by day
+and by night: 3:1 on its background, and no two alike (`apart`, at least
+0.08 in OKLab). A theme changes what the Landscape draws only through
+these tokens: its background (`bg`, flat), its ink (`fg`, `dim`, `pick`,
+`say`), its type (`font`) and its six hues. Shapes, status marks and the
+layout stay the Landscape's.
 
 `palette` works out `bg`, `panel`, `line`, `fg`, `dim`, `lit`, `pick`,
 `say`, `pick-fg`, `accent-2`, `surface`, `chosen` and `chosen-fg` for day
