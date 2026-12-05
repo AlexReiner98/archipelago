@@ -1,13 +1,18 @@
 # document
 
-The Document view: a part of the map read top to bottom as one page. For
-someone who wants to read a plan, not walk a graph: each section an item
-with its note, what is part of it nested beneath, work as a checklist.
+The Document view: a part of the map read as a document, the Guide's way.
+For someone who wants to read a plan, not walk a graph: each section an
+item with its note, what is part of it beneath, work as a checklist.
+
+A document and the Guide are read alike (5 Dec 2026): both are drawn by
+[reader.ts](reader.ts), the Guide with the repository's own Markdown
+(plugins/docs), this view with the map.
 
 | File | Runs | What it is |
 |---|---|---|
 | [outline.ts](outline.ts) | both | What goes where, in what order: pure, rows and links in, an outline out |
 | [marks.ts](marks.ts) | page | Each item's mark, by the spec's rule (spec/style.md): shape from the base, side from the status |
+| [reader.ts](reader.ts) | page | How a document is read: contents on the left, one chapter at a time, its sections folded, previous and next. The Guide draws with it too |
 | [index.ts](index.ts) | page | The view `Document` in `center`. Injects `find.index`, `here.*`, `slot.fill` |
 
 ## What it reads
@@ -29,12 +34,21 @@ with its note, what is part of it nested beneath, work as a checklist.
   paragraph cut short, that paragraph whole. The rest of its note is on its
   page.
 
+## How it reads
+
+- **Contents** on the left, one line per section; at 640 px or less, one
+  picker. The section open is `document.open` (a `here` key this plugin
+  declares: an item id), else the first.
+- **One section at a time:** its title, a link to its page and its count
+  of parts, its note, then its parts. Work is a checklist; every other part
+  is folded to its first lines, as the Guide's sections are (one with no
+  parts and a short note starts open), and a click opens it.
+- **Previous and next** at the foot go through the sections in order.
+- **Printed,** it is the whole document, every section and part open.
+
 ## A view of it
 
 A view item (plugins/views) with `center: "document/document"` and, in its
-`here`, `document.sections`. Notes show whole: nothing folds, since a
-document is read through. A note's pictures (images in Markdown,
-plugins/item/README.md) draw at the page's width with their caption, and
-print with it, each kept on one page. A title opens its item (`here.item`); the
-contents line at the top jumps to a section. Printed, it is the document
-alone.
+`here`, `document.sections`. A note's pictures (images in Markdown,
+plugins/item/README.md) draw at the column's width with their caption, and
+print with it, each kept on one page. A title opens its item (`here.item`).

@@ -2,7 +2,8 @@
  * The Guide, page side: the docs a new person reads, drawn from the
  * repository's own Markdown as the running server holds it
  * (`docs.read.guide()` and `docs.read.chapter(path)`, files.ts). Never
- * typed apart from the files.
+ * typed apart from the files. It is a document: drawn by the document
+ * plugin's reader (plugins/document/reader.ts), as the Document view is.
  *
  * - **Contents** on the left, one line each: the path in its order (from
  *   `guide/README.md`), the spec's contracts, then every plugin's README.
@@ -23,8 +24,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import htm from "htm";
 import type { HereDeclare, HereRead, HereSet } from "../../spec/here.ts";
 import type { SlotFill } from "../../spec/slot.ts";
-import { sheet } from "../../spec/style.ts";
-import { MARKS } from "../../sdk/ui.ts";
+import { Chapter as Page, Fold, READER, Reader, type Part } from "../document/reader.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { chapter, external, plain, resolve, type Section } from "./markdown.ts";
 import { Blocks, Text, type LinkView } from "./prose.ts";
@@ -58,50 +58,6 @@ export function short(section: Section): boolean {
   return !rest.length && b?.t === "p" && plain(b.text).length <= 280;
 }
 
-const SHEET = sheet(`
-.gd { height:100%; display:grid; grid-template-columns:minmax(180px, 260px) minmax(0, 1fr); box-sizing:border-box; }
-.gd-nav { overflow:auto; border-right:1px solid var(--line); background:var(--panel); padding:var(--space-4) 0 var(--space-5); }
-.gd-nav h3 { margin:var(--space-5) var(--space-5) var(--space-2); font-size:var(--text-s); color:var(--dim); font-weight:var(--bold); text-transform:uppercase; letter-spacing:.06em; }
-.gd-nav h3:first-child { margin-top:var(--space-2); }
-.gd-nav a { display:block; padding:var(--space-2) var(--space-5); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--fg); text-decoration:none; border-left:2px solid transparent; }
-.gd-nav a:hover { color:var(--pick); }
-.gd-nav a.on { color:var(--pick); font-weight:var(--bold); border-left-color:var(--pick); background:color-mix(in srgb, var(--pick) 8%, transparent); }
-.gd-pick { display:none; }
-.gd-main { overflow:auto; padding:var(--space-5) var(--space-5) calc(var(--space-5) * 2); min-width:0; }
-.gd-doc { max-width:46rem; margin:0 auto; line-height:var(--leading); }
-.gd-doc h2 { margin:var(--space-3) 0 var(--space-2); font-size:calc(var(--text-l) + 6px); letter-spacing:-0.015em; line-height:1.25; }
-.gd-meta { display:flex; gap:var(--space-3); color:var(--dim); font-size:var(--text-m); margin:0 0 var(--space-5); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.gd-doc a { color:var(--pick); text-decoration:none; cursor:pointer; }
-.gd-doc a:hover { text-decoration:underline; }
-.gd-doc p { margin:var(--space-3) 0; }
-.gd-doc ul, .gd-doc ol { margin:var(--space-3) 0; padding-left:var(--space-5); }
-.gd-doc li { margin:var(--space-1) 0; }
-.gd-doc li > p { margin:0; }
-.gd-doc code, .gd-doc pre { font-family:var(--mono); font-size:var(--text-m); }
-.gd-doc pre { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:var(--space-4); overflow:auto; margin:var(--space-3) 0; line-height:1.45; }
-.gd-doc blockquote { margin:var(--space-3) 0; padding-left:var(--space-4); border-left:2px solid var(--line); color:var(--dim); }
-.gd-table { overflow:auto; margin:var(--space-3) 0; }
-.gd-doc table { border-collapse:collapse; font-size:var(--text-m); }
-.gd-doc th, .gd-doc td { text-align:left; vertical-align:top; padding:var(--space-2) var(--space-4) var(--space-2) 0; border-bottom:1px solid var(--line); }
-.gd-sub { margin:var(--space-3) 0 0; font-size:var(--text-m); }
-.gd-sec { margin-top:var(--space-5); border-top:1px solid var(--line); padding-top:var(--space-4); }
-.gd-sec > h3 { margin:0; font-size:var(--text-l); }
-.gd-sec > h3 button { font:inherit; color:var(--fg); background:none; border:0; padding:0; cursor:pointer; text-align:left; }
-.gd-sec > h3 button:hover { color:var(--pick); }
-.gd-sec > h3 span { color:var(--dim); display:inline-flex; width:1.2em; vertical-align:middle; }
-.gd-sec > h3 span svg { width:12px; height:12px; transition:transform .15s ease-out; }
-.gd-sec > h3 button[aria-expanded="true"] span svg { transform:rotate(90deg); }
-.gd-fold { max-height:4lh; overflow:hidden; cursor:pointer; color:var(--dim); -webkit-mask-image:linear-gradient(to bottom, var(--fg) 50%, transparent); mask-image:linear-gradient(to bottom, var(--fg) 50%, transparent); }
-.gd-fold pre { overflow:hidden; }
-.gd-next { margin-top:var(--space-5); padding-top:var(--space-4); border-top:1px solid var(--line); display:flex; justify-content:space-between; gap:var(--space-3); white-space:nowrap; }
-.gd-none { color:var(--quiet); font-style:italic; }
-@media (max-width: 640px) {
-  .gd { grid-template-columns:minmax(0, 1fr); grid-template-rows:auto minmax(0, 1fr); }
-  .gd-nav { display:none; }
-  .gd-pick { display:block; padding:var(--space-4) var(--space-5) 0; }
-  .gd-pick select { font:inherit; width:100%; padding:var(--space-3) var(--space-3); border:1px solid var(--control-line); border-radius:var(--radius); background:var(--control); color:var(--control-fg); }
-}
-`);
 
 const guidePlugin: Plugin = {
   id: "guide",
@@ -158,20 +114,7 @@ const guidePlugin: Plugin = {
       return html`<span title=${resolve(from, href)?.path ?? href}>${children}</span>`;
     };
 
-    /** A `##` section: folded to its first lines until opened. */
-    const Fold = ({ section, Link, opened }: { section: Section; Link: LinkView; opened: boolean }) => {
-      const [isOpen, setOpen] = useState(opened || short(section));
-      useEffect(() => void (opened && setOpen(true)), [opened]);
-      const head = section.head!;
-      return html`<section class="gd-sec">
-        <h3 id=${`gd-${head.id}`}><button aria-expanded=${isOpen} onClick=${() => setOpen(!isOpen)}><span>${MARKS.fold()}</span><${Text} text=${head.text} Link=${Link} /></button></h3>
-        ${isOpen
-          ? html`<${Blocks} blocks=${section.blocks} Link=${Link} />`
-          : section.blocks.length > 0 && html`<div class="gd-fold" onClick=${() => setOpen(true)}><${Blocks} blocks=${section.blocks.slice(0, 2)} Link=${Link} /></div>`}
-      </section>`;
-    };
-
-    const Chapter = ({ entry, all, anchor }: { entry: GuideEntry; all: GuideEntry[]; anchor?: string }) => {
+    const Chapter = ({ entry, all, parts, anchor }: { entry: GuideEntry; all: GuideEntry[]; parts: Part[]; anchor?: string }) => {
       const [text, setText] = useState<string | undefined>(undefined);
       const [failed, setFailed] = useState(false);
       useEffect(() => {
@@ -186,28 +129,19 @@ const guidePlugin: Plugin = {
         if (!doc) return;
         const el = anchor ? document.getElementById(`gd-${anchor}`) : undefined;
         if (el) el.scrollIntoView({ block: "start" });
-        else document.querySelector(".gd-main")?.scrollTo(0, 0);
+        else document.querySelector(".rd-main")?.scrollTo(0, 0);
       }, [doc, anchor]);
       const Link = linker(all, entry.path);
-      const path = all.filter((e) => e.part === entry.part);
-      const k = path.findIndex((e) => e.path === entry.path);
-      const prev = path[k - 1];
-      const next = path[k + 1];
-      return html`<div class="gd-doc">
-        <h2>${doc?.title ?? entry.title}</h2>
-        <div class="gd-meta">
-          <span>${entry.path}</span>
-          ${entry.plugin && html`<a href="#docs" onClick=${() => put(PLUGIN, entry.plugin)} title="The plugin as it runs, in the Plugins view">Its page in Plugins</a>`}
-        </div>
-        ${failed && html`<p class="gd-none">This chapter can't be read now.</p>`}
+      return html`<${Page} title=${doc?.title ?? entry.title} parts=${parts} open=${entry.path} onOpen=${open} href="#guide"
+        meta=${html`<span>${entry.path}</span>${entry.plugin && html`<a href="#docs" onClick=${() => put(PLUGIN, entry.plugin)} title="The plugin as it runs, in the Plugins view">Its page in Plugins</a>`}`}>
+        ${failed && html`<p class="rd-none">This chapter can't be read now.</p>`}
         ${doc?.sections.map((s, i) =>
-          s.head ? html`<${Fold} key=${`${entry.path}#${s.head.id}`} section=${s} Link=${Link} opened=${i === at} />` : html`<${Blocks} key="lead" blocks=${s.blocks} Link=${Link} />`,
+          s.head
+            ? html`<${Fold} key=${`${entry.path}#${s.head.id}`} id=${`gd-${s.head.id}`} head=${html`<${Text} text=${s.head.text} Link=${Link} />`} short=${short(s)} opened=${i === at}
+                preview=${html`<${Blocks} blocks=${s.blocks.slice(0, 2)} Link=${Link} />`}><${Blocks} blocks=${s.blocks} Link=${Link} /></${Fold}>`
+            : html`<${Blocks} key="lead" blocks=${s.blocks} Link=${Link} />`,
         )}
-        <div class="gd-next">
-          <span>${prev && html`<a href="#guide" onClick=${() => open(prev.path)}>← ${prev.title}</a>`}</span>
-          <span>${next && html`<a href="#guide" onClick=${() => open(next.path)}>${next.title} →</a>`}</span>
-        </div>
-      </div>`;
+      </${Page}>`;
     };
 
     const View = () => {
@@ -215,27 +149,17 @@ const guidePlugin: Plugin = {
       const value = useOpen();
       const [path, anchor] = (value ?? "").split("#", 2) as [string, string | undefined];
       const entry = all.find((e) => e.path === path) ?? all[0];
-      const row = (e: GuideEntry, label: string) =>
-        html`<a key=${e.path} href="#guide" class=${e.path === entry?.path ? "on" : ""} title=${e.path} onClick=${() => open(e.path)}>${label}</a>`;
-      const parts: [string, GuideEntry[]][] = [
-        ["The path", all.filter((e) => e.part === "path")],
-        ["The spec", all.filter((e) => e.part === "spec")],
-        ["Plugins", all.filter((e) => e.part === "plugin")],
-      ];
       const name = (e: GuideEntry, i: number) => (e.part === "path" ? `${i + 1}. ${e.title}` : e.part === "plugin" ? (e.plugin ?? e.title) : e.title);
-      return html`<div class="gd">
-        <nav class="gd-nav">
-          ${parts.map(([title, es]) => es.length > 0 && html`<h3 key=${title}>${title}</h3>${es.map((e, i) => row(e, name(e, i)))}`)}
-        </nav>
-        <div class="gd-pick">
-          <select value=${entry?.path} onChange=${(e: any) => open(e.currentTarget.value)}>
-            ${parts.map(([title, es]) => html`<optgroup key=${title} label=${title}>${es.map((e, i) => html`<option key=${e.path} value=${e.path}>${name(e, i)}</option>`)}</optgroup>`)}
-          </select>
-        </div>
-        <div class="gd-main">
-          ${entry ? html`<${Chapter} entry=${entry} all=${all} anchor=${entry.path === path ? anchor : undefined} />` : html`<p class="gd-none">The guide can't be read now.</p>`}
-        </div>
-      </div>`;
+      const parts: Part[] = (
+        [
+          ["The path", "path"],
+          ["The spec", "spec"],
+          ["Plugins", "plugin"],
+        ] as const
+      ).map(([title, part]) => ({ title, entries: all.filter((e) => e.part === part).map((e, i) => ({ key: e.path, label: name(e, i), hint: e.path })) }));
+      return html`<${Reader} parts=${parts} open=${entry?.path} onOpen=${open} href="#guide">
+        ${entry ? html`<${Chapter} entry=${entry} all=${all} parts=${parts} anchor=${entry.path === path ? anchor : undefined} />` : html`<p class="rd-none">The guide can't be read now.</p>`}
+      </${Reader}>`;
     };
 
     /** On a plugin's page in the Plugins view: its README, here. */
@@ -248,7 +172,7 @@ const guidePlugin: Plugin = {
 
     ctx.effect(() => {
       const style = document.createElement("style");
-      style.textContent = SHEET;
+      style.textContent = READER;
       document.head.append(style);
       return () => style.remove();
     });

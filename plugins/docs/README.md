@@ -20,7 +20,7 @@ map (`effects`), and whether it is built in.
 | [view.ts](view.ts) | page | The plugin `docs`: the read-only Plugins view (`#docs`) |
 | [page.ts](page.ts) | page | A plugin's own page: its sections, fills of `docs.page` |
 | [cards.ts](cards.ts) | page | What the view shows: one card per folder, its counts, the lists, what uses what, a state in words, an action's input in words |
-| [guide.ts](guide.ts) | page | The plugin `guide`: the Guide view (`#guide`), and a section on each plugin's page in Plugins that opens its README |
+| [guide.ts](guide.ts) | page | The plugin `guide`: the Guide view (`#guide`), drawn by the document reader, and a section on each plugin's page in Plugins that opens its README |
 | [prose.ts](prose.ts) | page | Markdown blocks drawn as Preact, never set as markup |
 
 ## The Plugins view
@@ -132,6 +132,9 @@ a link to its page; one row is open at a time.
 
 What a new person reads, from the files as the running server holds them,
 so it can't drift from them (`docs.read.guide()`, `docs.read.chapter(path)`).
+The Guide is a document: it is drawn by the document plugin's reader
+([plugins/document/reader.ts](../document/reader.ts)), the same page the
+Document view reads the map with (5 Dec 2026).
 
 - **In order:** the path that [guide/README.md](../../guide/README.md)
   lists (what Archipelago is, first run, concepts, writing a plugin,
