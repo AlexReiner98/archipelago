@@ -34,7 +34,7 @@ const LIMIT = 1000;
 
 const STYLE = sheet(`
 .dc { height:100%; overflow:auto; container-type:inline-size; }
-.dc-page { max-width:48rem; margin:0 auto; padding:var(--gap-l, 24px) var(--gap-l, 24px) 80px; color:var(--fg); font-family:var(--font); font-size:17px; line-height:1.65; }
+.dc-page { max-width:48rem; margin:0 auto; padding:var(--space-5) var(--space-5) calc(var(--space-5) * 4); color:var(--fg); font-family:var(--font); font-size:17px; line-height:1.65; }
 .dc-toc { margin:0 0 8px; }
 .dc-toc-h { color:var(--dim); font-size:.8em; letter-spacing:.06em; text-transform:uppercase; margin:0 0 6px; }
 .dc-toc ol { list-style:none; margin:0; padding:0; }
