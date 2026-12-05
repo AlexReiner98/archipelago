@@ -87,8 +87,9 @@ SQLite store (in clear, or encrypted) checked as `history.verify` does;
 the database built in `<map folder>/migrating/postgres`, encrypted; each
 store's rows moved into its schema by its plugin's mover (`fromSqlite` in
 `plugins/<plugin>/move.ts`; the graph's is in migrate.ts), a store without
-one refused by name; a map in clear given its chain, its `vault.sqlite`
-and its exchange's journal sealed a record a line; then `history.verify`
+one refused by name; the exchange's journal moved in by its plugin's
+`fromFile` where it gives one, else kept a file (sealed a record a line if
+it was in clear); a map in clear given its chain and its `vault.sqlite`; then `history.verify`
 run by the plugins on the moved database must give what it gave before,
 else the copy is dropped. Then the database takes its place and the
 SQLite files go, as they are, to `<map folder>/sqlite/`, kept until the

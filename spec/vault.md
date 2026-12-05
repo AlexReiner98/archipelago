@@ -442,8 +442,10 @@ stopped (plugins/vault/migrate.ts):
    in `plugins/<plugin>/move.ts`, the graph's in migrate.ts), keeping
    every seq, id and order; a store whose plugin gives none is refused by
    name and nothing moves. `vault.sqlite` stays a store apart, as it is;
-   a map in clear gets one, and its exchange's journal is sealed a record
-   a line.
+   a map in clear gets one. The exchange's journal moves into the database
+   where its plugin gives `fromFile` (plugins/exchange/move.ts), its file
+   kept with the SQLite files; else it stays a file, sealed a record a line
+   if it was in clear.
 3. `history.verify`, run by the map's plugins on the moved database, gives
    what step 1 gave, else the move is refused and its copy dropped (with a
    key made for it), the SQLite files as they were.

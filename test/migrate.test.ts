@@ -83,6 +83,7 @@ function sqliteMap(data: string, keyOf: (store: string) => string | undefined = 
 
 /** A stand-in journal's mover and check: its entries into the history schema; the log replayed and compared with the moved graph. */
 const hooks: MoveHooks = {
+  exchange: false,
   movers: {
     "history.sqlite": async (old, sql) => {
       await sql.exec(`CREATE TABLE ${sql.t("entries")} (seq bigint PRIMARY KEY, facts json NOT NULL)`);
@@ -204,6 +205,39 @@ test("migrate: a map encrypted in SQLite moves with its own keys, and its vault'
     assert.ok(existsSync(join(data, "vault.sqlite")), "the item keys stay beside the map, apart from its database");
     const { db, items } = await moved(data, keys, root);
     assert.equal((items.get("w1") as { fields: { title: string } }).fields.title, SECRET);
+    await db.close();
+  } finally {
+    clean(home);
+  }
+});
+
+test("migrate: where the exchange's plugin moves its journal into the database, it does, and the file is kept with the SQLite files", async () => {
+  const { home, data, keys, root } = place();
+  try {
+    sqliteMap(data);
+    writeFileSync(join(data, "exchange.jsonl"), JSON.stringify({ kind: "note", text: EXCH }) + "\n");
+    const given: { path: string; key: string | undefined }[] = [];
+    const done = await migrate({
+      data,
+      keys,
+      root,
+      hooks: {
+        ...hooks,
+        exchange: async (path, key, sql) => {
+          given.push({ path, key });
+          await sql.exec(`CREATE TABLE ${sql.t("events")} (line text)`);
+          for (const line of linesOf(path)) await sql.query(`INSERT INTO ${sql.t("events")} VALUES ($1)`, [line]);
+          return 1;
+        },
+      },
+    });
+    assert.deepEqual(given, [{ path: join(data, "exchange.jsonl"), key: undefined }], "a map in clear: its journal read with no key");
+    assert.equal(done.exchangeMoved, true);
+    assert.ok(done.moved.includes("exchange.jsonl"));
+    assert.ok(existsSync(join(data, KEPT, "exchange.jsonl")) && !existsSync(join(data, "exchange.jsonl")));
+    const { db } = await moved(data, keys, root);
+    const ex = await db.store("exchange");
+    assert.equal((await ex.query<{ line: string }>(`SELECT line FROM ${ex.t("events")}`))[0]!.line.includes(EXCH), true);
     await db.close();
   } finally {
     clean(home);

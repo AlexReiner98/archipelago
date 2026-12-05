@@ -62,6 +62,8 @@ export interface Migrated {
   kept: string;
   /** Whether those files hold the map in clear (a map written before encryption at rest). */
   keptInClear: boolean;
+  /** Whether the exchange's journal moved into the database (its plugin's `fromFile`), so its file is kept with the SQLite files. */
+  exchangeMoved?: boolean;
   /** A run that only finished the switch a stopped run had begun. */
   finished?: boolean;
 }
@@ -73,6 +75,8 @@ export type Mover = (old: Db, sql: Sql) => Promise<void>;
 export interface MoveHooks {
   /** Movers by store file, over the plugins'. */
   movers?: Partial<Record<string, Mover>>;
+  /** The exchange's mover, over its plugin's; `false`: none, the journal stays a file. */
+  exchange?: FileMover | false;
   /** The check after, over `history.verify`. */
   verify?: (db: MapDb, chain: Chain, stage: string, root: Root, keys: string) => Promise<Checked>;
 }
@@ -225,6 +229,21 @@ export const moveGraph: Mover = async (old, sql) => {
   await store.close();
 };
 
+/** Moves the exchange's journal file (in clear, or sealed records with `key`) into its schema; how many events. */
+export type FileMover = (path: string, key: string | undefined, sql: Sql) => Promise<number>;
+
+/** The exchange's mover: the hook's, else its plugin's `fromFile` in plugins/exchange/move.ts; none, the journal stays a file. */
+async function exchangeMover(hooks: MoveHooks): Promise<FileMover | undefined> {
+  if (hooks.exchange !== undefined) return hooks.exchange || undefined;
+  try {
+    // A path in a variable: the exchange's mover comes with its store's move (pg-stores), and may not be here.
+    const mod = "../exchange/move.ts";
+    return ((await import(mod)) as { fromFile?: FileMover }).fromFile;
+  } catch {
+    return undefined;
+  }
+}
+
 /** A store's mover: the hook's, the graph's here, else its plugin's `fromSqlite` in `plugins/<plugin>/move.ts`; none, refused. */
 async function moverOf(file: string, hooks: MoveHooks): Promise<Mover> {
   const given = hooks.movers?.[file];
@@ -327,7 +346,7 @@ function finish(data: string, r: Migrated): void {
     }
   };
   // The SQLite files first, so the folder never holds them and the database together but in this order.
-  for (const f of [...OLD_STORES, ...(r.keptInClear ? [EXCHANGE] : [])]) {
+  for (const f of [...OLD_STORES, ...(r.keptInClear || r.exchangeMoved ? [EXCHANGE] : [])]) {
     for (const x of [f, `${f}-wal`, `${f}-shm`]) move(join(data, x), join(kept, x));
   }
   if (r.keptInClear) {
@@ -422,7 +441,12 @@ export async function migrate(opts: { data: string; keys: string; root: Root; bu
       }
       say(`moved ${f} into the database's ${STORES[f]!.schema} schema.`);
     }
-    if (inClearMap && existsSync(join(data, EXCHANGE))) sealExchange(join(data, EXCHANGE), join(stage, EXCHANGE), storeKey(c.dataKey, c.map, EXCHANGE).toString("hex"));
+    // The exchange's journal: into the database where its plugin moves it (plugins/exchange/move.ts fromFile), else kept a file, sealed if it was in clear.
+    const exchangeIn = existsSync(join(data, EXCHANGE)) ? await exchangeMover(hooks) : undefined;
+    if (exchangeIn) {
+      const n = await exchangeIn(join(data, EXCHANGE), inClearMap ? undefined : storeKey(c.dataKey, c.map, EXCHANGE).toString("hex"), await db.store("exchange"));
+      say(`moved ${EXCHANGE} into the database's exchange schema (${n} events).`);
+    } else if (inClearMap && existsSync(join(data, EXCHANGE))) sealExchange(join(data, EXCHANGE), join(stage, EXCHANGE), storeKey(c.dataKey, c.map, EXCHANGE).toString("hex"));
 
     const after = await (hooks.verify ?? verifyMoved)(db, c, stage, root, keys);
     if (!same(before as unknown as Json, after as unknown as Json)) {
@@ -430,7 +454,7 @@ export async function migrate(opts: { data: string; keys: string; root: Root; bu
     }
     await db.close();
     db = undefined;
-    const done: Migrated = { map: c.map, moved: files, checked: after, kept: join(data, KEPT), keptInClear: inClearMap };
+    const done: Migrated = { map: c.map, moved: exchangeIn ? [...files, EXCHANGE] : files, checked: after, kept: join(data, KEPT), keptInClear: inClearMap, ...(exchangeIn ? { exchangeMoved: true } : {}) };
     writeFileSync(ready, JSON.stringify(done) + "\n");
     // A test stops here, as a crash between the copy and the switch would.
     if (opts.stopAt === "ready") throw new Error("migrate: stopped after the copy (a test)");
