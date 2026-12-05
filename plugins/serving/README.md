@@ -1,10 +1,10 @@
 # serving
 
 Which code and which map a server is, so two servers never look the same in
-the browser. The page's header shows one quiet line, **map · commit ·
-checkout**: the map's name (a server without one shows its port), the commit
-(`+` when the checkout has changes not committed) and the checkout's folder
-name. The whole path and the port are in its title. A map served here by
+the browser. The top bar shows one fact at its end, the map in words:
+**live · current**, ticked, or **try · not current** (a server without a
+name shows its port). Its tooltip has the commit (`+` when the checkout has
+changes not committed), the checkout, the whole path and the port. A map served here by
 name also says whether it is the current one (the switch, `npm run map --
 use`): **current** after its name when it is; when it isn't, the line turns
 the failed colour and its title names the map sessions report to instead.

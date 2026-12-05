@@ -1,7 +1,8 @@
 /**
  * The parts a view is built from, so each view doesn't invent its own: the page, tabs,
  * a filter, a status tag, a list row that opens, a labelled field, a choice,
- * a button, a notice, a progress line or ring, and a foot bar. They draw only with
+ * a button, a notice, a progress line or ring, a foot bar, and the top
+ * bar's zones and facts. They draw only with
  * the style's tokens (spec/style.md) and follow guide/ui.md: state is said
  * in words with a drawn mark, what still needs the person stands out, and
  * finished work steps back.
@@ -131,6 +132,18 @@ export const UI_CSS = `
 .ui-page .ui-foot { margin-inline:calc((100% - 100cqw) / 2); padding-inline:calc((100cqw - 100%) / 2); }
 .ui-foot > span { color:var(--dim); flex:1; }
 .ui-foot > span.said { color:var(--fg); }
+
+.ui-top-item { display:inline-flex; align-items:center; gap:var(--space-2); font-size:var(--text-m); color:var(--dim); white-space:nowrap; padding:var(--space-2) var(--space-3); border-radius:var(--radius-control); cursor:default; }
+.ui-top-item svg { width:12px; height:12px; flex:none; }
+.ui-top-item:hover { color:var(--fg); background:color-mix(in srgb, var(--line) 45%, transparent); }
+.ui-top-item.done svg { color:var(--held); }
+.ui-top-item.check svg { color:var(--pick); }
+.ui-top-item.todo { color:color-mix(in srgb, var(--pick) 62%, var(--fg)); background:color-mix(in srgb, var(--pick) 16%, transparent); font-weight:var(--bold); }
+.ui-top-item.bad { color:var(--failed); background:color-mix(in srgb, var(--failed) 12%, transparent); font-weight:var(--bold); }
+a.ui-top-item { color:var(--pick); text-decoration:none; cursor:pointer; }
+@container ui-top (max-width: 52rem) {
+  .ui-top-item:not(.todo):not(.bad) .ui-top-words { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+}
 `;
 
 let users = 0;
@@ -262,6 +275,24 @@ export function Gauge({ done, check = 0, total, children }: { done: number; chec
   const arc = (cls: string, n: number, from: number) => (n > 0 ? html`<circle class=${cls} cx="18" cy="18" r="15" stroke-dasharray=${`${part(n)} ${C}`} stroke-dashoffset=${-part(from)} />` : null);
   const pct = total ? Math.round((done / total) * 100) : 0;
   return html`<div class="ui-gauge"><span class="ui-ring" role="progressbar" aria-valuenow=${pct} aria-valuemin="0" aria-valuemax="100"><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="track" cx="18" cy="18" r="15" />${arc("check", check, done)}${arc("done", done, 0)}</svg><span>${pct}%</span></span><span>${children}</span></div>`;
+}
+
+/**
+ * The top bar's zones, for a fill of the slot `top`: put one on the fill's
+ * root. `start` is what the page is (its name, the view shown), `mid` what
+ * the view offers there (find), `end` facts about the map. A fill with
+ * none sits at the end. The frame lays them out; nothing jumps when a view
+ * has no `mid`.
+ */
+export const TOP = { start: "ui-top-start", mid: "ui-top-mid", end: "ui-top-end" } as const;
+
+/**
+ * A fact in the top bar's end: a drawn mark and a few words, the rest on
+ * hover. When the bar is narrow only the mark shows, unless it needs the
+ * person (`todo`, `bad`); its words stay for a screen reader.
+ */
+export function TopItem({ tone, title, children }: { tone: Tone; title?: string; children: ComponentChildren }) {
+  return html`<span class=${`${TOP.end} ui-top-item ${tone}`} title=${title} tabindex=${title ? 0 : undefined}>${MARKS[tone]()}<span class="ui-top-words">${children}</span></span>`;
 }
 
 /** The bar at the foot of a list: what happened or will happen, and the one button that does it. */

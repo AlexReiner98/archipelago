@@ -17,7 +17,7 @@
  */
 import { CHANGED } from "../../spec/style.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
-import type { Tokens } from "./tokens.ts";
+import { DERIVED, LOOK, SPACE, TYPE, type Tokens } from "./tokens.ts";
 
 export type Seeds = {
   /** The accent's hue, in degrees: picked things, links, the primary button. */
@@ -42,10 +42,12 @@ export type Seeds = {
 export const THEMED = ["bg", "panel", "line", "fg", "dim", "lit", "pick", "say", "pick-fg", "accent-2", "surface", "chosen", "chosen-fg"] as const;
 
 /**
- * The look a theme sets when it names none, so two themes on at once never
- * mix: whatever the later one leaves out is the style's, not the other's.
+ * What a theme writes under its own: the style's type, space, look and the
+ * tokens made of others (controls, surface, chosen), so two themes on at
+ * once never mix. Whatever the later one leaves out is the style's, not the
+ * other theme's. Read when a sheet is made: tokens.ts reads this file too.
  */
-export const PLAIN_LOOK: Tokens = { shadow: "none", glass: "none", radius: "10px", "radius-control": "10px" };
+export const plain = (): Tokens => ({ ...TYPE, ...SPACE, ...LOOK, ...DERIVED });
 
 const lin = (c: number) => (c >= 0.0031308 ? 1.055 * Math.pow(c, 1 / 2.4) - 0.055 : 12.92 * c);
 
@@ -106,7 +108,7 @@ export function themeCss(seeds: Seeds): string {
   const light = { ...made.light, ...seeds.light };
   const dark = { ...made.dark, ...seeds.dark };
   return [
-    `:root { ${block({ ...PLAIN_LOOK, ...seeds.both, ...light })} }`,
+    `:root { ${block({ ...plain(), ...seeds.both, ...light })} }`,
     `@media (prefers-color-scheme: dark) { :root { ${block(dark)} } }`,
     `[data-scheme="light"] { ${block(light)} }`,
     `[data-scheme="dark"] { ${block(dark)} }`,

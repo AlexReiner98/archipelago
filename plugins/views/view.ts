@@ -24,7 +24,7 @@ import { KEYS } from "../../spec/here.ts";
 import type { SlotArrange, SlotFill, SlotRead } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { sheet } from "../../spec/style.ts";
-import { MARKS } from "../../sdk/ui.ts";
+import { MARKS, TOP } from "../../sdk/ui.ts";
 import type { FindIndex, FindOffer } from "../find/index.ts";
 import { SHOWN, shower } from "./apply.ts";
 import { faded, FADE_STYLE } from "./fade.ts";
@@ -37,9 +37,12 @@ const COMMAND_OPEN = "command.open";
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
 const STYLE = sheet(`
-.vw-name { padding-bottom:var(--space-3); color:var(--dim); }
-.vw-name b { color:var(--fg); font-weight:var(--bold); }
-.vw-pick { display:flex; align-items:baseline; gap:var(--space-2); padding:0 0 var(--space-3); background:none; border:0; font:inherit; color:var(--fg); cursor:pointer; }
+.vw-name { display:flex; align-items:center; gap:var(--space-4); color:var(--fg); }
+.vw-name b { font-weight:var(--bold); letter-spacing:-0.01em; }
+.vw-name::after { content:""; width:1px; height:18px; background:var(--line); }
+.vw-pick { display:flex; align-items:center; gap:var(--space-2); padding:var(--space-2) var(--space-3); margin-left:calc(var(--space-1) * -1); background:none; border:1px solid transparent; border-radius:var(--radius-control); font:inherit; color:var(--fg); cursor:pointer; }
+.vw-pick:hover, .vw-pick[aria-expanded="true"] { background:color-mix(in srgb, var(--line) 45%, transparent); }
+.vw-pick:focus-visible { outline:2px solid var(--pick); outline-offset:2px; }
 .vw-pick .c { color:var(--dim); display:flex; align-self:center; }
 .vw-pick .c svg { width:12px; height:12px; transform:rotate(90deg); transition:transform .15s ease-out; }
 .vw-pick[aria-expanded="true"] .c svg { transform:rotate(-90deg); }
@@ -189,13 +192,13 @@ const views_: Plugin<Config> = {
       return list();
     };
 
-    const Name = () => html`<span class="vw-name"><b>archipelago</b></span>`;
+    const Name = () => html`<span class=${`${TOP.start} vw-name`}><b>Archipelago</b></span>`;
 
     /** The one control in the bar: the view shown, opening the list. */
     const Picker = () => {
       useList();
       const now = show.shown();
-      return html`<button class="vw-pick" aria-expanded=${open} onClick=${() => setOpen(!open)} title="Every view, by section">
+      return html`<button class=${`${TOP.start} vw-pick`} aria-expanded=${open} onClick=${() => setOpen(!open)} title="Every view, by section">
         <span>${now?.title ?? "Views"}</span><span class="c">${MARKS.fold()}</span>
       </button>`;
     };

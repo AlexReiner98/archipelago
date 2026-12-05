@@ -13,7 +13,8 @@ it.
   there and watches nothing. `run(query)` answers a query over it
   (query.ts).
 - Declares `find.query` (page): the query the canvas draws. Its line, in
-  the region `top` while Map or Landscape shows, sets it; anything else may too.
+  the middle of the top bar while Map or Landscape shows ("Find on the map",
+  its terms in its tooltip, the count as "26 items"), sets it; anything else may too.
 - Provides `find.line`: the line, to draw anywhere (the
   [command line](../command/README.md) draws it on Ctrl+K), and `jump(id)`.
 - Provides `find.offer`: another plugin puts rows in the command line, between

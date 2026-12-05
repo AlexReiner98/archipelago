@@ -83,8 +83,8 @@ shows it as dots. With no token action, nothing asks for one.
 | `token` | none | The action that makes a token, or a path on the page's origin: the page posts `{name}` there with its cookie and gets `{name, token}` (a host's gateway that keeps tokens) |
 | `script` | none | Where a hook script is served (`<origin>/hook.ts`): the hooks row is then one command |
 | `name` | `archipelago` | The MCP server's name |
-| `save` | none | On a guest map: where the guest goes to keep it. The page then shows a quiet "save" in `top` |
-| `account` | none | On a map behind a host's sign-in: the person's account page, where they sign out. The page then shows a quiet "account" in `top` |
+| `save` | none | On a guest map: where the guest goes to keep it. The page then shows "Save this map", filled, at the end of `top` |
+| `account` | none | On a map behind a host's sign-in: the person's account page, where they sign out. The page then shows "Account" at the end of `top` |
 | `folder` | the checkout the server runs from | The checkout people work in: what the empty map offers to connect and `connect.here` connects when no folder is named. The live server runs from a worktree of its own, so `live:start` sets it to the checkout live was set up from (`--checkout`, `ARCHIPELAGO_CHECKOUT`) |
 | `map` | none | The map's name, when the server serves one by name (`app/server.ts --map`): a connected folder then reports to the map, not a port. Every hook runs `hook.ts --map <name>` and `.mcp.json` runs `proxy.ts <name>` ([claude-code](../claude-code/README.md)), which find the map's server in the registry on each call; the files stay when the server stops |
 | `maps` | `ARCHIPELAGO_HOME`, or `~/.archipelago` | Where maps by name are kept: to tell whether a folder already reports to another one |

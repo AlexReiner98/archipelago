@@ -35,7 +35,7 @@ import { KEYS } from "../../spec/here.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { sheet } from "../../spec/style.ts";
-import { addUi, Button, Notice, Status } from "../../sdk/ui.ts";
+import { addUi, Button, Notice, Status, TOP } from "../../sdk/ui.ts";
 import { EVENTS, sends, TOKEN, withToken, type Setup } from "./setup.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
@@ -74,9 +74,7 @@ const STYLE = sheet(`
 .cn-landed { position:fixed; left:50%; bottom:calc(var(--space-5) * 3); transform:translateX(-50%); max-width:calc(100vw - 2 * var(--space-5)); display:flex; gap:var(--space-4); align-items:baseline; white-space:nowrap;
   background:var(--panel); border:1px solid var(--line); border-radius:calc(var(--radius) + 2px); padding:var(--space-4) var(--space-5); align-items:center; }
 .cn-landed .x { overflow:hidden; text-overflow:ellipsis; min-width:0; font-weight:var(--bold); }
-.cn-save { color:var(--dim); text-decoration:none; font-size:var(--text-s); }
-.cn-save + .cn-save { margin-left:var(--space-3); }
-.cn-save:hover { color:var(--pick); }
+.cn-save.ui-top-item.todo { color:var(--pick-fg); background:var(--pick); }
 .cn-landed .f { flex:none; color:var(--dim); }
 .cn-landed .m::before { content:var(--glyph-circle-moving); color:var(--mark-moving); }
 .cn-landed .go { flex:none; color:var(--pick); cursor:pointer; }
@@ -266,7 +264,7 @@ const connectView: Plugin = {
     const Save = () => {
       const { made } = useFirst();
       if (!made?.save && !made?.signin && !made?.account) return null;
-      return html`${made.signin && html`<a class="cn-save" href=${made.signin} title="Have an account? Sign in to it">sign in</a>`}${made.save && html`<a class="cn-save" href=${made.save} title="This map is a guest's: sign up to keep it">save</a>`}${made.account && html`<a class="cn-save" href=${made.account} title="Your account: sign out, tokens and connectors, your other maps">account</a>`}`;
+      return html`${made.signin && html`<a class=${`cn-save ${TOP.end} ui-top-item`} href=${made.signin} title="Have an account? Sign in to it">Sign in</a>`}${made.save && html`<a class=${`cn-save ${TOP.end} ui-top-item todo`} href=${made.save} title="This map is a guest's: sign up to keep it">Save this map</a>`}${made.account && html`<a class=${`cn-save ${TOP.end} ui-top-item`} href=${made.account} title="Your account: sign out, tokens and connectors, your other maps">Account</a>`}`;
     };
 
     addUi(ctx);

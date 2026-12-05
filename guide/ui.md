@@ -60,7 +60,7 @@ Use these before writing your own. If one doesn't fit, change it in
 | `Button` | `primary` once per screen; `link` for Undo and the like |
 | `Notice` | A message that belongs above the list, such as a sync problem |
 | `Page` | The whole view: it scrolls, centres a readable column, and keeps a `Foot` flush on the bottom edge and clear of buttons. Every view starts with one |
-| `Progress`, `Gauge`, `Foot` | How far along the list is, in two stages, as a bar or a ring; the bar that says what came of the last action and holds the button that finishes the list |
+| `Progress`, `Gauge`, `Foot`, `TOP`, `TopItem` | How far along the list is, in two stages, as a bar or a ring; the bar that says what came of the last action and holds the button that finishes the list; where a fill of the top bar sits (start, mid, end), and a fact there: a mark and a few words, the rest on hover |
 
 Call `addUi(ctx)` once in the plugin's `apply`.
 

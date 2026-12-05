@@ -19,6 +19,7 @@ import type { SlotFill } from "../../spec/slot.ts";
 import type { VaultAbout } from "../../spec/vault.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { sheet } from "../../spec/style.ts";
+import { addUi, TopItem } from "../../sdk/ui.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
@@ -63,7 +64,6 @@ export function rowsOf(s: Status): { label: string; text: string; warn?: boolean
 }
 
 const STYLE = sheet(`
-.vt-line { color:var(--dim); white-space:nowrap; }
 .vt-keys .vt-row { display:flex; gap:var(--space-2); align-items:baseline; padding:var(--space-1) 0; }
 .vt-keys .vt-label { font-weight:var(--bold); min-width:8em; }
 .vt-keys .vt-text { overflow-wrap:anywhere; }
@@ -75,6 +75,7 @@ const vaultView: Plugin = {
   about: "Shows whether the map is encrypted at rest, and where its keys are.",
   inject: ["action.invoke", "slot.fill"],
   apply(ctx: Context) {
+    addUi(ctx);
     const invoke = ctx.get<ActionInvoke>("action.invoke");
     let asked: Promise<Status | undefined> | undefined;
     const ask = () =>
@@ -109,7 +110,7 @@ const vaultView: Plugin = {
 
     const Line = () => {
       const l = lineOf(useStatus());
-      return l ? html`<span class="vt-line" data-at-rest=${String(l.atRest)} title=${l.title}>${l.atRest ? "🔒 " : l.text === "in clear" ? "🔓 " : ""}${l.text}</span>` : null;
+      return l ? html`<${TopItem} tone=${l.atRest ? "done" : l.text === "in clear" ? "bad" : "off"} title=${l.title}>${l.text[0]!.toUpperCase() + l.text.slice(1)}</${TopItem}>` : null;
     };
     const Keys = () => {
       const s = useStatus();

@@ -1,8 +1,9 @@
 /**
- * The serving plugin, page side: one quiet line in the header, `map ·
- * commit · checkout`, so two servers never look the same (index.ts). The
- * checkout is its folder's name; the whole path and the port are in the
- * title. A server without a map name shows its port in the map's place.
+ * The serving plugin, page side: one fact at the end of the top bar, the
+ * map in words (`live · current`, `try · not current`), ticked when it is
+ * the current map. Commit, checkout, the whole path and the port are in its
+ * tooltip, so two servers never look the same (index.ts). A server without
+ * a map name shows its port in the map's place.
  * Nothing while the server's plugin is not loaded.
  *
  * In the Plugins view (a fill of `docs.list`): "Plugin folders", each
@@ -27,6 +28,7 @@ import type { Context, Plugin } from "../../runtime/core.ts";
 import type { HotState } from "../../runtime/hmr.ts";
 import type { Dispose } from "../../spec/common.ts";
 import { sheet } from "../../spec/style.ts";
+import { addUi, TopItem } from "../../sdk/ui.ts";
 import type { About } from "./index.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
@@ -47,7 +49,8 @@ export function lineOf(a: About | undefined): { text: string; title: string; cur
   const map = a.map ?? (a.port ? `:${a.port}` : undefined);
   const sw = a.map && a.switch ? a.switch : undefined;
   const current = sw ? sw.current === a.map : undefined;
-  const text = [map, current ? "current" : undefined, a.commit, folder].filter(Boolean).join(" · ");
+  // In words: the map, and whether sessions report to it. Commit and checkout are on hover.
+  const text = [map, current === true ? "current" : current === false ? "not current" : undefined].filter(Boolean).join(" · ");
   const title = [
     a.map ? `Map ${a.map}` : "A map with no name",
     a.port ? `on port ${a.port}` : "",
@@ -105,8 +108,6 @@ const STYLE = sheet(`
 .sv-folders .sv-hot { color:var(--dim); font-size:var(--text-s); }
 .sv-folders .sv-said { flex-basis:100%; font-size:var(--text-s); }
 .sv-folders .sv-note { color:var(--dim); font-size:var(--text-s); margin:var(--space-1) 0 0; }
-.sv-line { color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:28em; }
-.sv-line.sv-elsewhere { color:var(--failed); }
 `);
 
 const servingView: Plugin<{ hot?: PageHot } | undefined> = {
@@ -114,6 +115,7 @@ const servingView: Plugin<{ hot?: PageHot } | undefined> = {
   about: "Shows which map, commit and checkout the page is talking to.",
   inject: ["action.invoke", "slot.fill"],
   apply(ctx: Context, config) {
+    addUi(ctx);
     const hot = config?.hot;
     const invoke = ctx.get<ActionInvoke>("action.invoke");
     let asked: Promise<About | undefined> | undefined;
@@ -138,7 +140,7 @@ const servingView: Plugin<{ hot?: PageHot } | undefined> = {
 
     const Line = () => {
       const l = lineOf(useAbout());
-      return l ? html`<span class=${l.current === false ? "sv-line sv-elsewhere" : "sv-line"} data-current=${l.current === undefined ? "" : String(l.current)} title=${l.title}>${l.text}</span>` : null;
+      return l ? html`<${TopItem} tone=${l.current ? "done" : "off"} title=${l.title}>${l.text}</${TopItem}>` : null;
     };
 
     /** Asked once, then again when the page comes back into view (the switch may have moved meanwhile) or something reloaded. */

@@ -75,7 +75,8 @@ exchange's journal is written as sealed records (records.ts).
 
 `vault-status.keys` (status.ts, its own entry: the vault starts before the
 action plugin) says where the keys are, never a key. The page
-([view.ts](view.ts)) shows "🔒 encrypted" in the header and a section
+([view.ts](view.ts)) shows "Encrypted", ticked, at the end of the top bar ("In clear" when a
+map waits to be moved, in the failed colour) and a section
 "Keys" in the Plugins view: the root key's place, the data key's version,
 each store and its plugin, and whether a recovery copy was written. A map
 kept in clear shows "🔓 in clear", and the command that moves it.

@@ -59,13 +59,14 @@ test("a theme's colours keep their contrast at every hue, by day and by night", 
   }
 });
 
-test("a theme sets its colours and the plain look, by day, by night and on an element that asks, and nothing else", () => {
+test("a theme sets its colours and the style's look under its own, by day, by night and on an element that asks; never the verdicts, hues or glyphs", () => {
   const out = themeCss({ accent: 60 });
   const { light, dark } = palette({ accent: 60 });
-  assert.ok(out.startsWith(":root { --shadow:none;") && out.split(NL)[0]!.includes(`--bg:${light.bg};`), "two themes on at once never mix: each names its whole look");
+  const day = out.split(NL)[0]!;
+  assert.ok(day.includes(`--bg:${light.bg};`) && day.includes("--shadow:none;") && day.includes("--bold:600;") && day.includes(`--control:${DERIVED.control};`), "two themes on at once never mix: each names its whole look");
   assert.ok(out.includes(`@media (prefers-color-scheme: dark) { :root { --bg:${dark.bg};`));
   assert.ok(out.includes(`[data-scheme="dark"] { --bg:${dark.bg};`));
-  assert.doesNotMatch(out, /--text|--space|--held|--glyph/);
+  assert.doesNotMatch(out, /--held:|--hue-[0-9]:|--glyph-/);
   const p = theme("theme-x", "a test theme", { accent: 60 });
   assert.equal(p.id, "theme-x");
 });

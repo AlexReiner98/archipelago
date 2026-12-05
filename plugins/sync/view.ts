@@ -17,6 +17,7 @@ import type { Json } from "../../spec/common.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { sheet } from "../../spec/style.ts";
+import { addUi, MARKS, TOP } from "../../sdk/ui.ts";
 import type { Peer } from "./index.ts";
 import type { Report } from "./run.ts";
 
@@ -68,6 +69,7 @@ export function lineOf(s: Status | undefined, now: number): string | undefined {
 const STYLE = sheet(`
 .sy { position:relative; color:var(--dim); white-space:nowrap; }
 .sy > summary { cursor:pointer; list-style:none; }
+.sy > summary.ui-top-item { cursor:pointer; }
 .sy > summary::-webkit-details-marker { display:none; }
 .sy[open] > summary { color:var(--fg); }
 .sy .pop { position:absolute; right:0; top:calc(100% + 6px); z-index:20; min-width:22em; max-width:34em; max-height:60vh; overflow:auto; white-space:normal;
@@ -83,6 +85,7 @@ const syncView: Plugin = {
   about: "Shows which map this one syncs with, when it last did, and what both had changed.",
   inject: ["action.invoke", "slot.fill"],
   apply(ctx: Context) {
+    addUi(ctx);
     const invoke = ctx.get<ActionInvoke>("action.invoke");
     const ask = () =>
       invoke
@@ -105,8 +108,9 @@ const syncView: Plugin = {
       }, []);
       const line = lineOf(status, now);
       if (!line || !status) return null;
-      return html`<details class="sy">
-        <summary title="What this map syncs with: npm run map -- sync">${line}</summary>
+      const conflicts = status.peers.some((p) => (runOf(p)?.conflicts.length ?? 0) > 0);
+      return html`<details class=${`sy ${TOP.end}`}>
+        <summary class=${`ui-top-item ${conflicts ? "bad" : "done"}`} title="What this map syncs with: npm run map -- sync">${MARKS[conflicts ? "bad" : "done"]()}<span class="ui-top-words">${line.replace(/^⇄ /, "Synced with ")}</span></summary>
         <div class="pop">
           ${status.peers.map((p) => {
             const run = runOf(p);

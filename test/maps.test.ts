@@ -475,12 +475,12 @@ test("the MCP proxy connected to current opens a session on the map the switch m
 test("the header says whether its map is the current one", () => {
   const a = { map: "live", commit: "abc1234", checkout: "/home/me/code/archipelago", port: 5300 };
   assert.deepEqual(lineOf({ ...a, switch: { current: "live" } }), {
-    text: "live · current · abc1234 · archipelago",
+    text: "live · current",
     title: "Map live on port 5300\nThe current map: every session connected to “current” reports here\nCommit abc1234\nCode from /home/me/code/archipelago",
     current: true,
   });
   const other = lineOf({ ...a, map: "try", switch: { current: "live" } })!;
-  assert.equal(other.text, "try · abc1234 · archipelago");
+  assert.equal(other.text, "try · not current");
   assert.equal(other.current, false);
   assert.match(other.title, /Not the current map: sessions connected to “current” report to live \(npm run map -- use try/);
   assert.match(lineOf({ ...a, switch: {} })!.title, /No map is current/);
@@ -498,14 +498,14 @@ test("a folder connected to a map by name holds the map's name, never a port", (
   assert.match(JSON.stringify(wanted(repo, { hook: "http://127.0.0.1:5181/hook", mcp: "http://127.0.0.1:5181/mcp", command: "c" }).mcp), /5181/);
 });
 
-test("the header says map, commit and checkout", () => {
+test("the header says the map in words, commit and checkout on hover", () => {
   assert.deepEqual(lineOf({ map: "live", commit: "abc1234", checkout: "/home/me/code/archipelago", port: 5300 }), {
-    text: "live · abc1234 · archipelago",
+    text: "live",
     title: "Map live on port 5300\nCommit abc1234\nCode from /home/me/code/archipelago",
   });
-  assert.equal(lineOf({ commit: "abc1234+", port: 5180 })?.text, ":5180 · abc1234+");
+  assert.equal(lineOf({ commit: "abc1234+", port: 5180 })?.text, ":5180");
   assert.match(lineOf({ commit: "abc1234+", port: 5180 })!.title, /changes not committed/);
-  assert.equal(lineOf({ map: "dev", checkout: "C:\\Users\\me\\code\\archipelago\\" })?.text, "dev · archipelago");
+  assert.equal(lineOf({ map: "dev", checkout: "C:\\Users\\me\\code\\archipelago\\" })?.text, "dev");
   assert.equal(lineOf({}), undefined);
 });
 
