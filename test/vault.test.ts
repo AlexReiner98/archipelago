@@ -437,19 +437,22 @@ test("the root key from the system's key store: Windows keeps it as a DPAPI blob
   }
 });
 
-test("the page: the header says encrypted, and the Plugins view where the keys are, warning while there is no recovery copy", () => {
+test("the page: the top bar says no recovery copy until one is written, then encrypted; the vault's page says where the keys are", () => {
   const s: Status = { map: "v1", atRest: true, root: "windows", rootPlace: "Windows, under your sign-in (DPAPI)", version: 1, stores: [{ store: "graph.sqlite", plugin: "graph" }] };
-  assert.equal(lineOf(s)!.text, "encrypted");
+  assert.deepEqual([lineOf(s)!.text, lineOf(s)!.tone], ["No recovery copy", "todo"]);
   assert.match(lineOf(s)!.title, /DPAPI/);
+  const kept = lineOf({ ...s, recovery: "2026-12-03T10:00:00.000Z" })!;
+  assert.deepEqual([kept.text, kept.tone], ["Encrypted", "done"]);
+  assert.match(kept.title, /recovery copy written 2026-12-03/);
   assert.equal(lineOf(undefined), undefined);
-  assert.equal(lineOf({ ...s, atRest: false, root: "memory" })!.text, "in memory");
+  assert.deepEqual([lineOf({ ...s, atRest: false, root: "memory" })!.text, lineOf({ ...s, atRest: false, root: "memory" })!.tone], ["In memory", "off"]);
   const rows = rowsOf(s);
   assert.equal(rows.find((r) => r.label === "Recovery")!.warn, true);
   assert.match(rows.find((r) => r.label === "Stores")!.text, /graph\.sqlite \(graph\)/);
   assert.equal(rowsOf({ ...s, recovery: "2026-12-03T10:00:00.000Z" }).find((r) => r.label === "Recovery")!.warn, undefined);
   // A map kept in clear: the header says so, and the Plugins view gives the command that moves it.
   const clear: Status = { ...s, atRest: false, root: "memory", migrate: "npm run vault -- migrate --data /home/me/maps/m" };
-  assert.equal(lineOf(clear)!.text, "in clear");
+  assert.deepEqual([lineOf(clear)!.text, lineOf(clear)!.tone], ["In clear", "bad"]);
   assert.match(lineOf(clear)!.title, /npm run vault -- migrate --data \/home\/me\/maps\/m/);
   const row = rowsOf(clear).find((r) => r.label === "In clear")!;
   assert.equal(row.warn, true);

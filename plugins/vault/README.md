@@ -45,7 +45,8 @@ key is. `npm run vault -- recovery --data <map folder> --out <file>` writes
 the data key wrapped under a secret the person keeps (scrypt, at least 12
 characters), outside the map; `npm run vault -- restore --file <file>`
 keeps it on another machine under that machine's root key. A new map says
-so on its first start, and the Plugins view warns until a copy is written.
+so on its first start, and the top bar says "No recovery copy" until a copy
+is written.
 
 ## Moving a map kept in clear
 
@@ -75,10 +76,12 @@ exchange's journal is written as sealed records (records.ts).
 
 `vault-status.keys` (status.ts, its own entry: the vault starts before the
 action plugin) says where the keys are, never a key. The page
-([view.ts](view.ts)) shows "Encrypted", ticked, at the end of the top bar ("In clear" when a
-map waits to be moved, in the failed colour) and a section
-"Keys" in the Plugins view: the root key's place, the data key's version,
-each store and its plugin, and whether a recovery copy was written. A map
-kept in clear shows "🔓 in clear", and the command that moves it.
+([view.ts](view.ts)) shows a fact at the end of the top bar: "Encrypted",
+ticked; "No recovery copy", tinted, until one is written; "In clear", in the
+failed colour, when a map waits to be moved. A click opens the vault's page
+in the Plugins view, where a section "Keys" (a fill of `docs.page`) says the
+root key's place, the data key's version, each store and its plugin,
+whether a recovery copy was written and how to write one, and for a map in
+clear the command that moves it.
 
 Tests: `test/vault.test.ts`, `test/migrate.test.ts`. Node only, but view.ts.
