@@ -390,3 +390,32 @@ test("the quarantine is in the map's database: a held set comes back after a res
 test("the old SQLite key is refused with words, not run on an empty quarantine", async () => {
   await assert.rejects(async () => schema.apply({} as never, { db: "schema.sqlite" } as never), /config\.db was the SQLite file/);
 });
+
+test("an old quarantine moves in from SQLite: sets keep their numbers, the next is numbered after, and the records come too", async () => {
+  const { openStore } = await import("../runtime/sqlite.ts");
+  const { openStore: openPg } = await import("../runtime/store.ts");
+  const { fromSqlite } = await import("../plugins/schema/move.ts");
+  const { Quarantine } = await import("../plugins/schema/quarantine.ts");
+  const old = openStore(":memory:");
+  old.exec(`CREATE TABLE quarantine (n INTEGER PRIMARY KEY AUTOINCREMENT, state TEXT NOT NULL, body TEXT NOT NULL);
+    CREATE TABLE record (type TEXT PRIMARY KEY, made INTEGER NOT NULL DEFAULT 0, misses INTEGER NOT NULL DEFAULT 0, last_made TEXT, last_miss TEXT);
+    CREATE TABLE known (type TEXT PRIMARY KEY, plugin TEXT NOT NULL, base TEXT, at TEXT NOT NULL);`);
+  const body = (state: string) => JSON.stringify({ at: "2026-12-01T09:00:00Z", state, change: { header: {}, facts: [["+", "x", "type", "bug"]] }, problems: [] });
+  old.prepare("INSERT INTO quarantine (n, state, body) VALUES (?, ?, ?)").run(4, "dropped", body("dropped"));
+  old.prepare("INSERT INTO quarantine (n, state, body) VALUES (?, ?, ?)").run(7, "held", body("held"));
+  old.prepare("INSERT INTO record (type, made, misses) VALUES ('bug', 3, 1)").run();
+  old.prepare("INSERT INTO known (type, plugin, base, at) VALUES ('bug', 'work', 'work', '2026-12-01T09:00:00Z')").run();
+  const sql = await openPg("schema");
+  try {
+    await fromSqlite(old, sql);
+    const q = await Quarantine.open(sql);
+    assert.deepEqual((await q.list(undefined)).items.map((h) => [h.id, h.state]), [["q7", "held"], ["q4", "dropped"]]);
+    assert.equal((await q.hold({ header: {}, facts: [] } as never, [])).id, "q8");
+    assert.deepEqual((await q.record()).map((r) => [r.type, r.made, r.misses]), [["bug", 3, 1]]);
+    assert.deepEqual((await q.known()).map((k) => k.plugin), ["work"]);
+    await assert.rejects(fromSqlite(old, sql), /already holds sets/);
+  } finally {
+    old.close();
+    await sql.close();
+  }
+});

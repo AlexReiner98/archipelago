@@ -155,6 +155,8 @@ words; a map moves with `npm run vault -- migrate`. Each row that is about
 an item (a pair, a merge) has it in `item`, for row-level security; a peer's
 `item` is null. Two servers opening one map at once keep one id: the first
 written. Encryption at rest is the database's.
+An old `sync.sqlite` moves in with `fromSqlite(old, sql)` ([move.ts](move.ts)),
+which `npm run vault -- migrate` runs: the map keeps its sync id.
 
 ## On the page
 

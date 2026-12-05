@@ -27,7 +27,8 @@ Provides `exchange.append`, `exchange.read` and `exchange.watch`
   `importJournal(file, store, codec?)` ([journal.ts](journal.ts)) moves one
   into an empty record, streamed, 500 events a transaction; sealed lines
   open with `recordCodec` and the key the map's vault kept for
-  `exchange.jsonl`. `npm run vault -- migrate` is where it runs.
+  `exchange.jsonl`. `npm run vault -- migrate` runs it through
+  `fromFile(path, key, sql)` ([move.ts](move.ts)).
 - Watchers hear events appended through this server. A second server
   serving the same map has its own: hearing each other's needs a
   notification from the database (LISTEN and NOTIFY), which the store

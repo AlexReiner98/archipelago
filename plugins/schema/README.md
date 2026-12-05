@@ -17,6 +17,10 @@ their `item` is null). Releasing or dropping a set settles it in one
 transaction, only while it is held, so two servers acting on one set at
 once can't both win.
 
+An old `schema.sqlite` moves in with `fromSqlite(old, sql)`
+([move.ts](move.ts)), which `npm run vault -- migrate` runs: held sets keep
+their numbers.
+
 | Action | Does |
 |---|---|
 | `schema.quarantined` `{ state?, limit?, after? }` | Held sets newest first, with header, facts and problems; writes nothing |

@@ -459,3 +459,32 @@ test("the sync store is in the map's database: two servers opening one map keep 
 test("the old SQLite key is refused with words, not run as a new map with a new id", async () => {
   await assert.rejects(async () => sync.apply({} as never, { db: "sync.sqlite" } as never), /config\.db was the SQLite file/);
 });
+
+test("an old sync store moves in from SQLite: the map keeps its id, its peers, pairs and merges", async () => {
+  const { openStore } = await import("../runtime/sqlite.ts");
+  const { map: mapAt } = await import("../runtime/store.ts");
+  const { fromSqlite } = await import("../plugins/sync/move.ts");
+  const { SyncStore } = await import("../plugins/sync/index.ts");
+  const old = openStore(":memory:");
+  old.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE peers (id TEXT PRIMARY KEY, name TEXT NOT NULL, cursor TEXT, synced TEXT, report TEXT);
+    CREATE TABLE pairs (peer TEXT NOT NULL, mine TEXT NOT NULL, theirs TEXT NOT NULL, PRIMARY KEY (peer, mine));
+    CREATE TABLE merged (id TEXT PRIMARY KEY, keep TEXT NOT NULL);
+    INSERT INTO meta VALUES ('id', 'old-map-id');
+    INSERT INTO peers VALUES ('peer', 'hosted', 'c3', '2026-12-01T09:00:00Z', '{"in":1}');
+    INSERT INTO pairs VALUES ('peer', 'a', 'A');
+    INSERT INTO merged VALUES ('d', 'k');`);
+  const at = mapAt();
+  const sql = await at("sync");
+  try {
+    await fromSqlite(old, sql);
+    const s = await SyncStore.open(sql);
+    assert.equal(s.id, "old-map-id");
+    assert.deepEqual(await s.peers(), [{ id: "peer", name: "hosted", cursor: "c3", synced: "2026-12-01T09:00:00Z", report: { in: 1 } }]);
+    assert.deepEqual((await s.pairs("peer", undefined, 10)).items, [["a", "A"]]);
+    assert.deepEqual((await s.merged(undefined, 10)).items, [["d", "k"]]);
+  } finally {
+    old.close();
+    await sql.close();
+  }
+});

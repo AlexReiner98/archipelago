@@ -229,3 +229,19 @@ test("an old journal moves in: lines from before ids were written get them, a ru
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("fromFile moves an old journal into the exchange's store, for npm run vault -- migrate", async () => {
+  const { openStore } = await import("../runtime/store.ts");
+  const { fromFile } = await import("../plugins/exchange/move.ts");
+  const dir = mkdtempSync(join(tmpdir(), "exchange-"));
+  const sql = await openStore("exchange");
+  try {
+    const file = join(dir, "exchange.jsonl");
+    writeFileSync(file, JSON.stringify(begin("r", "2026-11-24T09:00:00Z", "R")) + String.fromCharCode(10));
+    assert.equal(await fromFile(file, undefined, sql), 1);
+    assert.deepEqual((await (await ExchangeStore.open(sql)).runs()).items.map((r) => r.title), ["R"]);
+  } finally {
+    await sql.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
