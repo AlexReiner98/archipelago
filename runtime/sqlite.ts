@@ -1,6 +1,10 @@
 /**
  * The one module every SQLite store opens through, so the library under it
- * can be swapped (spec/vault.md, "Decided" 8). It wraps
+ * can be swapped (spec/vault.md, "Decided" 8). Since the map's stores moved
+ * to Postgres (runtime/store.ts, 5 Dec 2026) it serves two things only: the
+ * vault's own keys (`vault.sqlite`, kept apart from the map's database so a
+ * forgotten key is zeroed at once and no backup of the map holds one), and
+ * reading a map's SQLite files while `npm run vault -- migrate` moves them. It wraps
  * `better-sqlite3-multiple-ciphers`: SQLite built with SQLite3MultipleCiphers,
  * prebuilt for Windows, macOS and Linux, so nothing is compiled.
  *

@@ -9,16 +9,19 @@
  * (destroy keys for real; given only to history, the provider of
  * `history.forget`, which is step 3).
  *
- * With `config.data` it keeps `vault.sqlite` there, encrypted with its own
- * store key, and the chain in keys.ts: the root key in the system's key
- * store, the map's data key wrapped by it in the keys folder. Without it,
- * everything is in memory: keys made now, gone when it stops.
+ * With `config.data` it keeps the chain in keys.ts (the root key in the
+ * system's key store, the map's data key wrapped by it in the keys folder),
+ * and opens the map's database encrypted at rest: the database key, derived
+ * from the data key, is given to runtime/store.ts for the database's folder
+ * (`<data>/postgres`), which it opens on the encrypting filesystem
+ * (pgfs.ts) while the vault runs. The item keys stay apart from that
+ * database, in `vault.sqlite` (encrypted with its own store key), so no
+ * backup of the map holds one and a forget reaches every copy. Without
+ * `config.data`, everything is in memory: keys made now, gone when it stops.
  *
- * A data folder kept in clear (a map written before this edition, no
- * `vault.json`) is served as it is, until it is moved (`npm run vault --
- * migrate`, migrate.ts): each store's key is empty, so each store stays
- * plain, the journal isn't sealed, and `about` says how to move it, which
- * the page shows. Node only.
+ * A data folder whose map is still in SQLite files and whose database is
+ * empty is refused, with the command that moves it (`npm run vault --
+ * migrate`, migrate.ts): served as it is, it would look empty. Node only.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -31,7 +34,10 @@ import { aad, CODES, isDigest, isSealed } from "../../spec/vault.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { inTransaction, openStore, type Db } from "../../runtime/sqlite.ts";
 import { digestOf, itemKeyAad, open, seal, storeKey, unwrap, wrap } from "./crypto.ts";
-import { clearStores, keysDir, migrateLine, openChain, rootKey, type RootPlace } from "./keys.ts";
+import * as stores from "../../runtime/store.ts";
+import { dbKey } from "./db.ts";
+import { keysDir, migrateLine, OLD_STORES, openChain, rootKey, type RootPlace } from "./keys.ts";
+import { EncryptedFs, folderState } from "./pgfs.ts";
 
 export interface VaultConfig {
   /** The map's data folder: `vault.json` and `vault.sqlite` are kept there. None: in memory. */
@@ -40,6 +46,21 @@ export interface VaultConfig {
   keys?: string;
   /** A root key as 64 hex digits, from a host's own key service. None: ARCHIPELAGO_ROOT_KEY, else the system's key store. */
   root?: string;
+  /** The map's database folder, encrypted at rest with the database key. Default `<data>/postgres`, as app/tree.ts gives the graph. */
+  database?: string;
+}
+
+/** The folder a map's database is in, inside its data folder. */
+export const DATABASE = "postgres";
+
+/**
+ * Why a data folder's map can't be served yet: it is kept in SQLite files
+ * (its graph among them) and its database is empty. Undefined when it can.
+ */
+export function unmovedMap(data: string, database = join(data, DATABASE)): string | undefined {
+  if (!existsSync(join(data, "graph.sqlite")) || folderState(database) !== "empty") return undefined;
+  const files = OLD_STORES.filter((s) => existsSync(join(data, s)));
+  return `vault: this map is kept in SQLite files (${files.join(", ")}), from before its Postgres database. Move it, with the server stopped: ${migrateLine(data)}`;
 }
 
 const by = { plugin: "vault" };
@@ -199,27 +220,34 @@ const vault: Plugin<VaultConfig> = {
     let root: RootPlace;
     let version = K;
     let keyFile: string | undefined;
-    /** A map kept in clear: the command that moves it, shown until it is run. */
-    const clear = config.data ? clearStores(config.data) : [];
-    const migrate = clear.length ? migrateLine(config.data!) : undefined;
-    if (migrate) {
-      map = randomUUID();
-      dataKey = randomBytes(32);
-      root = "memory";
-      console.log(`vault: this map is kept in clear (${clear.join(", ")}), written before encryption at rest. Encrypt it, with the server stopped: ${migrate}`);
-    } else if (config.data) {
+    if (config.data) {
+      // A map still in SQLite files: served from an empty database it would look empty, so it waits to be moved.
+      const unmoved = unmovedMap(config.data);
+      if (unmoved) throw new Error(unmoved);
       const keys = config.keys ?? keysDir();
       const chain = openChain({ data: config.data, keys, root: rootKey({ keys, ...(config.root !== undefined ? { given: config.root } : {}) }) });
       ({ map, dataKey, root, version } = chain);
       keyFile = join(keys, `${map}.json`);
       if (chain.made) console.log(`vault: a new map, encrypted at rest; its data key is in ${keys}. Keep a recovery copy: npm run vault -- recovery --data ${config.data} --out <a file outside the map>`);
+      // The map's database opens with its key, in the folder app/tree.ts gives it: runtime/store.ts takes it while the vault runs.
+      const dir = config.database ?? join(config.data, DATABASE);
+      const unlock = (stores as { unlock?: (dir: string, fs: () => unknown) => () => void }).unlock;
+      if (unlock) {
+        const key = dbKey(dataKey, map);
+        ctx.effect(() => {
+          const off = unlock(dir, () => new EncryptedFs(dir, key));
+          return () => {
+            off();
+            key.fill(0);
+          };
+        });
+      }
     } else {
       map = randomUUID();
       dataKey = randomBytes(32);
       root = "memory";
     }
-    // In clear, nothing is sealed: the item keys are in memory, and no vault.sqlite is written beside the plain stores.
-    const keys = new Keys(map, dataKey, config.data && !migrate ? join(config.data, "vault.sqlite") : undefined);
+    const keys = new Keys(map, dataKey, config.data ? join(config.data, "vault.sqlite") : undefined);
     ctx.effect(() => () => {
       keys.close();
       dataKey.fill(0);
@@ -227,8 +255,6 @@ const vault: Plugin<VaultConfig> = {
 
     ctx.provide<VaultStore>("vault.store", (caller: Caller) => ({
       async key(store: string) {
-        // A map in clear: no key, so the store stays as it is (at-rest.ts keyOf).
-        if (migrate) return { store, key: "", version: 0 };
         return keys.store(store, caller.plugin);
       },
       async about(): Promise<VaultAbout> {
@@ -236,7 +262,7 @@ const vault: Plugin<VaultConfig> = {
         try {
           if (keyFile && existsSync(keyFile)) recovery = (JSON.parse(readFileSync(keyFile, "utf8")) as { recovery?: string }).recovery;
         } catch {}
-        return { map, atRest: !!config.data && !migrate, root, version, stores: keys.stores(), ...(recovery ? { recovery } : {}), ...(migrate ? { migrate } : {}) };
+        return { map, atRest: !!config.data, root, version, stores: keys.stores(), ...(recovery ? { recovery } : {}) };
       },
     }));
 

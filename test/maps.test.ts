@@ -139,7 +139,7 @@ test("two servers for different maps run at once, on free ports nobody gave them
   // Each map's data is in the home: deleting the checkout takes no map with it.
   for (const s of [a.served, b.served]) {
     assert.equal(s.data, join(home, "maps", s.map));
-    assert.ok(existsSync(join(s.data, "graph.sqlite")));
+    assert.ok(existsSync(join(s.data, "postgres", "PG_VERSION")), "the map's database is in its data folder");
     const r = relative(root, s.data);
     assert.ok(r.startsWith("..") || isAbsolute(r), `${s.data} is inside the checkout`);
     assert.equal(s.checkout, root);

@@ -204,15 +204,15 @@ export async function freePort(home = homeOf(), from = PORTS_FROM, pid = process
   throw new Error(`no three free ports in a row between ${from} and ${PORTS_TO}`);
 }
 
-/** Whether a data folder holds a map yet. */
-export const hasMap = (dir: string) => existsSync(join(dir, "graph.sqlite"));
+/** Whether a data folder holds a map yet: its database (plugins/vault, `postgres/`), or SQLite files not yet moved into one. */
+export const hasMap = (dir: string) => existsSync(join(dir, "postgres", "PG_VERSION")) || existsSync(join(dir, "graph.sqlite"));
 
 /** Where `--from` copies from: a map by name (a copy), else a data folder (an older server's, moved in: `takeover`). */
 export function sourceOf(from: string, home = homeOf()): { dir: string; takeover: boolean } {
   if (MAP_NAME.test(from) && hasMap(mapDir(from, home))) return { dir: mapDir(from, home), takeover: false };
   const dir = resolve(from);
   if (hasMap(dir)) return { dir, takeover: true };
-  throw new Error(`nothing to copy from: no map named ${from}, and no graph.sqlite in ${dir}`);
+  throw new Error(`nothing to copy from: no map named ${from}, and no map's database (postgres/) or graph.sqlite in ${dir}`);
 }
 
 /** What a server keeps of its own beside its map: what its writers wrote into folders (connect, lean), and live's moves. */
@@ -256,6 +256,13 @@ function copyMap(from: string, to: string): void {
     const src = openStore(db, { readOnly: true, ...(key ? { key } : {}) });
     copyStore(src, join(to, name));
     src.close();
+  }
+  // The map's database, encrypted at rest with its key (plugins/vault/pgfs.ts): copied as it is, so the copy opens with the same key.
+  // A server writing it while it is copied can leave the copy torn: a copy of a busy map is best made from a backup (npm run vault -- backup).
+  const database = join(from, "postgres");
+  if (existsSync(join(database, "PG_VERSION"))) {
+    rmSync(join(to, "postgres"), { recursive: true, force: true });
+    cpSync(database, join(to, "postgres"), { recursive: true, filter: (f) => !/postmaster\.pid$/.test(f) });
   }
   const journal = join(from, "exchange.jsonl");
   if (existsSync(journal)) {
