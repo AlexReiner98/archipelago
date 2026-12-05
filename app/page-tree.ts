@@ -47,6 +47,8 @@ export function pageTree(): Entry[] {
     // In the header and the Plugins view: whether the map is encrypted at rest, and where its keys are (plugins/vault).
     { id: "vault", plugin: "plugins/vault/view.ts" },
     { id: "sync", plugin: "plugins/sync/view.ts" },
+    // In the header on a shared map: who is signed in; nobody signed in is sent to sign in (plugins/signin).
+    { id: "signin", plugin: "plugins/signin/view.ts" },
     // Examples to copy, off until turned on (plugins/examples): a panel, and a frame of your own.
     { id: "today", plugin: "plugins/examples/today.ts", disabled: true },
     { id: "column", plugin: "plugins/examples/column.ts", disabled: true },

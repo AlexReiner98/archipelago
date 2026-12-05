@@ -4,7 +4,8 @@
  * kernel: a plugin like any other, and its server closes when it unloads.
  *
  * - `GET /caps`: the keys served, and which method of each the client keeps
- *   a copy of, for the reads that are synchronous (`agent.tree.nodes`).
+ *   a copy of, for the reads that are synchronous (`agent.tree.nodes`); on
+ *   a shared map no one signed in to on this browser, `signin`, where to.
  * - `POST /call` `{ key, method, args }`: calls it, answers `{ value }` or
  *   `{ error, refusal? }`.
  * - `GET /events`: an event stream; its first message names the stream.
@@ -15,9 +16,12 @@
  *   so does the stream closing.
  *
  * Every call is made from this plugin's context, intercepted with
- * `config.actor`: whoever is at the page acts as that person. There is no
- * sign-in yet; the server listens on 127.0.0.1 and the runtime's guard
- * refuses another Host, and an Origin not in `config.origins`.
+ * `config.actor`: whoever is at the page acts as that person. The server
+ * listens on 127.0.0.1 and the runtime's guard refuses another Host, and an
+ * Origin not in `config.origins`. Each call runs in its actor's scope
+ * (`Context.enter`), so every capability and action it reaches, a key served
+ * with `bridge.serve` included, and the calls they make, are for that actor:
+ * `caller.as`, what its database transaction sets as `app.actor`.
  *
  * A script or agent calling `/call` says who it is with `actor`
  * (`{ id, kind: "agent" }`, `agentActor`): the call is made as that agent,
@@ -38,6 +42,12 @@
  * `/watch`, which runs as that person too, and only on a stream that person
  * opened; `/unwatch` likewise. Set it only where every request reaches the
  * bridge through that host, which must replace the header on what it passes on.
+ *
+ * Real sign-in (plugins/signin) comes through `bridge.signin`: a plugin hands
+ * the bridge a gate that says who a request is (a session it keeps) and
+ * answers the paths under `/signin`. With a gate, a request the host's header
+ * doesn't name is the gate's to name; one it names no one for is refused
+ * with `signin: "signin"`, where the person signs in.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Actor, Dispose } from "../../spec/common.ts";
@@ -65,6 +75,24 @@ export const KEYS = [
 
 /** Reads a client keeps a copy of, refreshed when the key's `watch` fires. */
 export const SYNC: Record<string, string> = { "agent.tree": "nodes", "action.list": "list", "types.read": "all", "types.mark": "marks" };
+
+/** `bridge.signin`'s key: how a sign-in plugin tells the bridge who each request is. */
+export const SIGNIN = "bridge.signin";
+
+/** A sign-in plugin's gate (plugins/signin): who a request is, and its own pages. */
+export interface SignInGate {
+  /** The signed-in person a request is, why it can't be used, or undefined when no one has signed in. */
+  who(req: IncomingMessage): Promise<Actor | { error: string } | undefined>;
+  /** Answers a request under `/signin` (its pages and callbacks); `path` is the request's path. */
+  handle(req: IncomingMessage, res: ServerResponse, path: string): Promise<void>;
+}
+
+/** `bridge.signin`: one gate at a time, until its plugin unloads or the Dispose. */
+export interface BridgeSignIn {
+  use(gate: SignInGate): Dispose;
+  /** Closes every stream a person opened, with its watches: they were signed out or removed. */
+  end(person: string): void;
+}
 
 /** `bridge.serve`'s key: how a plugin from elsewhere has the bridge serve a key of its own. */
 export const SERVE = "bridge.serve";
@@ -158,6 +186,39 @@ const bridge: Plugin<BridgeConfig> = {
     const streams = new Map<string, { res: ServerResponse; watches: Map<number, Dispose>; person?: string }>();
     // Keys served besides the core's, each by the plugin that handed it over (bridge.serve).
     const more = new Map<string, { cap: Record<string, unknown>; sync?: string }>();
+    // The sign-in gate, when a sign-in plugin gave one (bridge.signin).
+    let gate: SignInGate | undefined;
+    ctx.provide(SIGNIN, (_caller, from): BridgeSignIn => ({
+      use: (g) =>
+        from.effect(() => {
+          if (gate) throw new Error("bridge: a sign-in gate is in use already");
+          gate = g;
+          return () => {
+            if (gate === g) gate = undefined;
+          };
+        }),
+      end: (person) => {
+        for (const [id, s] of [...streams]) {
+          if (s.person !== person) continue;
+          s.res.end();
+          close(id);
+        }
+      },
+    }));
+    /**
+     * Who a request acts as: the person the host in front names, else the one
+     * signed in at the gate; undefined on a map no one signs in to (the page's
+     * `actor` stands).
+     */
+    const personOf = async (req: IncomingMessage): Promise<Actor | { error: string; signin?: string } | undefined> => {
+      const named = personActor(req, config.personHeader);
+      if (named && !("error" in named)) return named;
+      if (!gate) return named;
+      const signed = await gate.who(req);
+      return signed ?? { error: "Sign in first: this map is shared, and no one is signed in on this browser.", signin: "signin" };
+    };
+    /** The context a call is made from: as `who`, else as the page's actor. */
+    const callAs = (who: Actor | undefined): Context => (who ? ctx.intercept({ [META.actor]: who }) : as);
     ctx.provide(SERVE, (_caller, from): BridgeServe => ({
       serve: (key, cap, sync) => {
         if ((KEYS as readonly string[]).includes(key) || more.has(key)) throw new Error(`${key} is served already`);
@@ -202,32 +263,39 @@ const bridge: Plugin<BridgeConfig> = {
         res.setHeader("access-control-allow-headers", "content-type");
       }
       if (req.method === "OPTIONS") return res.writeHead(204).end();
-      const path = (req.url ?? "/").split("?")[0];
+      const path = (req.url ?? "/").split("?")[0] ?? "/";
       try {
         if (req.method === "GET" && path === "/caps") {
           const sync = { ...SYNC };
           for (const [k, m] of more) if (m.sync) sync[k] = m.sync;
-          return send(res, 200, { keys: [...KEYS, ...more.keys()], sync });
+          // A shared map no one on this browser signed in to: the page is told where to.
+          const person = gate ? await personOf(req) : undefined;
+          const signin = person && "signin" in person ? person.signin : undefined;
+          return send(res, 200, { keys: [...KEYS, ...more.keys()], sync, ...(signin ? { signin } : {}) });
         }
         if (req.method === "GET" && path === "/events") {
           const id = streamId();
           res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
-          const person = personActor(req, config.personHeader);
+          const person = await personOf(req);
           streams.set(id, { res, watches: new Map(), ...(person && !("error" in person) ? { person: person.id } : {}) });
           push(res, { stream: id });
           req.on("close", () => close(id));
           return;
         }
+        if (path === "/signin" || path.startsWith("/signin/")) {
+          if (!gate) return send(res, 404, { error: "no one signs in to this map" });
+          return await gate.handle(req, res, path);
+        }
         if (req.method !== "POST") return send(res, 404, { error: "not found" });
         const msg = await body(req);
         if (path === "/call") {
-          const person = personActor(req, config.personHeader);
-          if (person && "error" in person) return send(res, 200, { error: person.error });
+          const person = await personOf(req);
+          if (person && "error" in person) return send(res, 200, person);
           const who = agentActor(msg.actor);
           if (who && "error" in who) return send(res, 200, { error: who.error });
-          const at = who ?? person;
+          const from = callAs(who ?? person);
           try {
-            const value = await method(msg.key, msg.method, at ? ctx.intercept({ [META.actor]: at }) : as)(...(msg.args ?? []));
+            const value = await from.enter(() => method(msg.key, msg.method, from)(...(msg.args ?? [])));
             return send(res, 200, { value: value ?? null });
           } catch (err) {
             const refusal = (err as { refusal?: unknown }).refusal;
@@ -236,8 +304,8 @@ const bridge: Plugin<BridgeConfig> = {
         }
         if (path === "/plugin" || path === "/plugin/add" || path === "/plugin/drop" || path === "/answer") {
           if (!remote) return send(res, 404, { error: "this map takes no plugins at a distance (bridge config.plugins)" });
-          const person = personActor(req, config.personHeader);
-          if (person && "error" in person) return send(res, 200, { error: person.error });
+          const person = await personOf(req);
+          if (person && "error" in person) return send(res, 200, person);
           if (!streams.has(msg.stream)) return send(res, 404, { error: "no such stream" });
           try {
             if (path === "/plugin") await remote.connect(msg.stream, msg.id);
@@ -255,19 +323,20 @@ const bridge: Plugin<BridgeConfig> = {
           if (msg.method !== "watch") return send(res, 200, { error: "/watch calls a key's watch only; anything else goes through /call" });
           const args: unknown = msg.args ?? [];
           if (!Array.isArray(args)) return send(res, 200, { error: "args: a list" });
-          const person = personActor(req, config.personHeader);
-          if (person && "error" in person) return send(res, 200, { error: person.error });
+          const person = await personOf(req);
+          if (person && "error" in person) return send(res, 200, person);
           const s = streams.get(msg.stream);
           if (!s || (person && s.person !== person.id)) return send(res, 404, { error: "no such stream" });
-          const fn = method(msg.key, "watch", person ? ctx.intercept({ [META.actor]: person }) : as);
+          const from = callAs(person);
+          const fn = method(msg.key, "watch", from);
           s.watches.get(msg.id)?.();
-          const dispose = fn(...args, (...a: unknown[]) => push(s.res, { watch: msg.id, args: a })) as Dispose;
+          const dispose = from.enter(() => fn(...args, (...a: unknown[]) => push(s.res, { watch: msg.id, args: a }))) as Dispose;
           s.watches.set(msg.id, dispose);
           return send(res, 200, { ok: true });
         }
         if (path === "/unwatch") {
-          const person = personActor(req, config.personHeader);
-          if (person && "error" in person) return send(res, 200, { error: person.error });
+          const person = await personOf(req);
+          if (person && "error" in person) return send(res, 200, person);
           const s = streams.get(msg.stream);
           if (s && person && s.person !== person.id) return send(res, 404, { error: "no such stream" });
           const d = s?.watches.get(msg.id);

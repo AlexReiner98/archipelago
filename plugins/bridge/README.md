@@ -15,8 +15,11 @@ by calling it. Plugins in the page inject them as if they ran there.
   loads (`GET /caps`), so a key served later is there on its next load.
 
 - Calls are made from the server plugin's context intercepted with
-  `config.actor`: whoever is at the page acts as that person. There is no
-  sign-in yet; it listens on 127.0.0.1, and the runtime's guard
+  `config.actor`: whoever is at the page acts as that person. Each call
+  runs in its actor's scope, so every capability and action it reaches (a
+  key served with `bridge.serve` too), and the calls they make, are for that
+  actor: `caller.as`, the database's `app.actor` (spec/agent.md, "Who a call
+  is for"; `test/identity.test.ts`). It listens on 127.0.0.1, and the runtime's guard
   ([runtime/guard.ts](../../runtime/guard.ts)) refuses another Host and an
   Origin not in `config.origins` (`config.hosts` adds Host values).
 - A script or agent calling `POST /call` says who it is with `actor`,
@@ -36,6 +39,14 @@ by calling it. Plugins in the page inject them as if they ran there.
   person too and runs as them, and only on a stream that person opened
   (`GET /events` with the same header); `/unwatch` likewise. Tested in
   `test/bridge.test.ts`.
+- **Sign-in.** A sign-in plugin ([signin](../signin/README.md)) hands the
+  bridge a gate with `bridge.signin` (this plugin's key, not a spec
+  contract): `use({ who(req), handle(req, res, path) })`, one at a time, and
+  `end(person)`, which closes every stream that person opened. With a gate,
+  a request the host's header doesn't name is the gate's to name (a session
+  cookie); one it names no one for is refused, `{ error, signin: "signin" }`,
+  and `GET /caps` answers `signin` too, so the page goes there instead of
+  loading. Paths under `/signin` are the gate's own pages.
 - A watch takes its callback last; its calls come down the stream.
   `POST /watch` calls a key's `watch` and nothing else (`method: "watch"`,
   `args` a list): every other method goes through `/call`. The

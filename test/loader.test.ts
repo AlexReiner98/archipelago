@@ -155,8 +155,8 @@ test("an entry's intercept reaches providers as the actor and run, updated in pl
   ask();
   assert.equal(applies, 1, "no reload for a new intercept");
   assert.deepEqual(seen, [
-    { plugin: "asker", actor, run: undefined, position: [1, 0] },
-    { plugin: "asker", actor, run: "e_run2", position: [1, 0] },
+    { plugin: "asker", actor, run: undefined, as: "e_owner", position: [1, 0] },
+    { plugin: "asker", actor, run: "e_run2", as: "e_owner", position: [1, 0] },
   ]);
 });
 

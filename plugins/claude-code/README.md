@@ -173,7 +173,8 @@ After a restart the transcript is read from its start, and the loads the
 exchange already holds are skipped.
 
 The run is the session id; each run has its own context, intercepted with
-the agent as actor and the run, and its hooks are handled one at a time in
+the agent as actor and the run, so everything a call of the run reaches is
+for that agent, however deep (spec/agent.md, "Who a call is for"), and its hooks are handled one at a time in
 the order they came. Long tool inputs and results are cut at 4000
 characters per string before they're recorded. The reply comes from the
 hook, or from the transcript's last assistant text.

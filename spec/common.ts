@@ -36,6 +36,9 @@ export interface Caller {
    * Who is acting through that context, set by interception (Cordis
    * `ctx.intercept`) where a person or agent comes in: sign-in for a
    * person's page, the harness adapter for a run. Absent: the plugin itself.
+   * The runtime also tells a provider `as`, who the call is for all the way
+   * down (the actor of the call it is made in), for the database's
+   * `app.actor`: runtime/core.ts `Called`, spec/agent.md "Who a call is for".
    */
   actor?: Actor;
   /** The run the call belongs to, set the same way. */

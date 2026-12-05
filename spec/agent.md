@@ -119,6 +119,16 @@ The adapter makes one child context per run, intercepted with the agent as
 actor and the run's id, and calls `agent.run` from it. Every call in that
 context belongs to the run without saying so.
 
+**Who a call is for.** A call made through such a context carries its actor
+down: every capability and action it reaches, and the calls they make,
+however deep and across awaits, are told the same actor as `caller.as` (the
+runtime's caller, runtime/core.ts `Called`): the value the call's database
+transaction sets as `app.actor`. A plugin's own context names no one, so
+background work it starts in its own context (`ctx.enter`) is its own,
+`plugin:<id>`. `caller.actor` keeps its meaning: who the calling context
+itself names. Not frozen in the spec yet: a candidate for edition 17 with
+the share plugin (issue #99).
+
 ```
 begin(run) → reach({places: ["session_start"]}) → …
   reach({places: ["tool:Edit", "file:spec/agent.ts"], input}) → Answer

@@ -7,6 +7,7 @@
  */
 import type { PluginFolders } from "../plugins/claude-code/registry.ts";
 import type { Hot } from "../plugins/serving/index.ts";
+import type { SignInConfig } from "../plugins/signin/index.ts";
 import { join } from "node:path";
 import type { Entry } from "../runtime/loader.ts";
 import { localOrigins } from "../runtime/guard.ts";
@@ -67,6 +68,8 @@ export interface TreeOptions {
   serving?: { root?: string; map?: string; commit?: string; folders?: PluginFolders; hot?: () => Hot };
   /** The map's keys (plugins/vault): the folder its data key is kept in, outside every data folder (default `<home>/keys`), and a root key a host gives (64 hex digits; default the system's key store, or ARCHIPELAGO_ROOT_KEY). */
   vault?: { keys?: string; root?: string };
+  /** Sign-in for a shared map (plugins/signin): the host's identity provider, passkeys, owners. Absent, no one signs in: the person at the page is the owner. */
+  signin?: Omit<SignInConfig, "store">;
 }
 
 /** What the page server is given, so that it answers the same as the adapter and the bridge. */
@@ -78,7 +81,7 @@ export function pageAccess({ port: PAGE, origins = [], hosts = [] }: Pick<TreeOp
  * The server's config tree. A host that runs the server its own way (more
  * plugins, another front) starts from this tree and adds to it.
  */
-export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], checkout, serving = {}, vault = {} }: TreeOptions): Entry[] {
+export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], checkout, serving = {}, vault = {}, signin }: TreeOptions): Entry[] {
   // The app's own origin is the page's: the adapter and the bridge answer it, and a host's in front.
   const access = pageAccess({ port: PAGE, origins, hosts });
   // A map served by name: the folders connected to it report by that name, so they follow it to any port (plugins/connect).
@@ -160,6 +163,8 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
         onListen: (p: number) => console.log(`bridge on http://127.0.0.1:${p}`),
       },
     },
+    // Sign-in for a shared map, its store in the map's database: who each call at the bridge is (plugins/signin).
+    ...(signin ? [{ id: "signin", plugin: "plugins/signin/index.ts", config: { ...signin, store: { dir: join(data, "postgres") } } }] : []),
     // The record of scoped reads, for the page. Never graph.scoped itself.
     { id: "graph-scope-serve", plugin: "plugins/graph-scope/serve.ts" },
   ];
