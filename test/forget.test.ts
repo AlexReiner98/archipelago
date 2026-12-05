@@ -160,10 +160,10 @@ test("forget: the item's content, its links' and the chosen reasons are gone fro
     // Before: the graph holds the content in clear inside its encrypted pages; nothing is in clear on disk.
     assert.ok(holds(SECRET).includes("graph.sqlite"), "the decryption reads the pages: the graph holds the title before");
     // The journal's sealed forms of w1's title, and the wrapped key, as their bytes sit in the stores.
-    const j0 = new Journal(join(data, "history.sqlite"), { key: keyOf["history.sqlite"], sealed: true });
-    const sealedTitle = j0.get("c1")!.facts.find((f) => f[2] === "title")![3] as unknown as { $c: string };
-    const sealedWhy = j0.get("c1")!.header.reason as unknown as { $c: string };
-    j0.close();
+    const j0 = await Journal.open({ dir: data }, { sealed: true });
+    const sealedTitle = (await j0.get("c1"))!.facts.find((f) => f[2] === "title")![3] as unknown as { $c: string };
+    const sealedWhy = (await j0.get("c1"))!.header.reason as unknown as { $c: string };
+    await j0.close();
     assert.ok(holds(sealedTitle.$c).includes("history.sqlite"));
     const vdb = openStore(join(data, "vault.sqlite"), { key: keyOf["vault.sqlite"]!, readOnly: true });
     const wrapped = (vdb.prepare("SELECT wrapped FROM keys WHERE id = 'w1'").get() as { wrapped: string }).wrapped;
@@ -265,18 +265,18 @@ test("forget: a crash between its set and its keys is finished on the next start
     fields.forgotten = true;
     g.prepare("UPDATE items SET fields = ? WHERE id = 'w1'").run(JSON.stringify(fields));
     g.close();
-    const j = new Journal(join(data, "history.sqlite"), { key: hk, sealed: true });
-    const c1 = j.get("c1")!;
+    const j = await Journal.open({ dir: data }, { sealed: true });
+    const c1 = (await j.get("c1"))!;
     const title = c1.facts.find((f) => f[2] === "title")![3];
-    j.record({
+    await j.record({
       id: "c2",
       seq: 2,
       committed: new Date().toISOString(),
       header: { ...c1.header, action: FORGET, reason: "forget it" },
       facts: [["-", "w1", "title", title], ["+", "w1", "forgotten", true]],
     });
-    j.forgetting("w1", ["c1"]);
-    j.close();
+    await j.forgetting("w1", ["c1"]);
+    await j.close();
     // The graph's seq and kept sets as the commit left them.
     const g2 = openStore(join(data, "graph.sqlite"), { key: gk });
     g2.prepare("INSERT INTO changes (seq, body) VALUES (2, ?)").run(JSON.stringify({ id: "c2", seq: 2, committed: new Date().toISOString(), header: { ...c1.header, action: FORGET, reason: "forget it" }, facts: [["-", "w1", "title", SECRET], ["+", "w1", "forgotten", true]] }));
@@ -296,9 +296,9 @@ test("forget: a crash between its set and its keys is finished on the next start
     await again.stop();
     for (const s of ["graph.sqlite", "history.sqlite"]) assert.ok(!pages(join(data, s), keyFor(data, keys, root, s)).includes(SECRET), `${s} after resume`);
     // Nothing left pending.
-    const j2 = new Journal(join(data, "history.sqlite"), { key: hk, sealed: true });
-    assert.deepEqual(j2.pendingForgets(), []);
-    j2.close();
+    const j2 = await Journal.open({ dir: data }, { sealed: true });
+    assert.deepEqual(await j2.pendingForgets(), []);
+    await j2.close();
   } finally {
     clean(home);
   }
@@ -313,17 +313,17 @@ test("forget: a pending forget whose set never committed is dropped on start, an
     const h = await setup(data, keys, root);
     await h.ok(h.write([["+", "w1", "type", "work"], ["+", "w1", "title", SECRET], ["+", "w1", "status", "todo"]]));
     await h.stop();
-    const j = new Journal(join(data, "history.sqlite"), { key: keyFor(data, keys, root, "history.sqlite"), sealed: true });
-    j.forgetting("w1", []);
-    j.close();
+    const j = await Journal.open({ dir: data }, { sealed: true });
+    await j.forgetting("w1", []);
+    await j.close();
     const again = await setup(data, keys, root);
     assert.deepEqual(await again.rt.root.get<VaultForgotten>("vault.forgotten").has(["w1"]), []);
     const [w1] = await again.read.get(["w1"]);
     assert.equal(w1!.fields.title, SECRET);
     await again.stop();
-    const j2 = new Journal(join(data, "history.sqlite"), { key: keyFor(data, keys, root, "history.sqlite"), sealed: true });
-    assert.deepEqual(j2.pendingForgets(), []);
-    j2.close();
+    const j2 = await Journal.open({ dir: data }, { sealed: true });
+    assert.deepEqual(await j2.pendingForgets(), []);
+    await j2.close();
   } finally {
     clean(home);
   }

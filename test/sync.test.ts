@@ -310,7 +310,7 @@ test("history.verify: the log rebuilds the tables; a log begun late rebuilds the
   await a.write(make("y", "Y"));
   const v = await a.invoke("history.verify", {});
   assert.ok(v.ok);
-  if (v.ok) assert.deepEqual(v.output, { complete: true, begins: 1, now: 4, sets: 4, items: 1, differ: 0, examples: [] });
+  if (v.ok) assert.deepEqual(v.output, { chain: { holds: true, checked: 4, signed: 0, unsigned: 4 }, complete: true, begins: 1, now: 4, sets: 4, items: 1, differ: 0, examples: [] });
 
   const c = await map("late", { history: false, graphKeep: 1 });
   await c.write(make("early", "Before the journal"));
@@ -333,7 +333,7 @@ test("sets made before the journal was on the chain are taken into the log from 
   await c.addHistory();
   const v = await c.invoke("history.verify", {});
   assert.ok(v.ok);
-  if (v.ok) assert.deepEqual(v.output, { complete: true, begins: 1, now: 1, sets: 1, items: 1, differ: 0, examples: [] });
+  if (v.ok) assert.deepEqual(v.output, { chain: { holds: true, checked: 1, signed: 0, unsigned: 1 }, complete: true, begins: 1, now: 1, sets: 1, items: 1, differ: 0, examples: [] });
   await c.stop();
 });
 

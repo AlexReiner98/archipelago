@@ -219,25 +219,25 @@ test("at rest: no store in the data folder holds content in clear, nor the root 
     assert.ok(!files(keys).some((f) => f.bytes.includes(root)));
 
     // The journal itself: title, note, figures and reasons sealed; type, status and ids clear; a retraction is its assertion's bytes.
-    const j = new Journal(join(data, "history.sqlite"), { key: keyFor(data, keys, root, "history.sqlite"), sealed: true });
+    const j = await Journal.open({ dir: data }, { sealed: true });
     try {
-      const first = j.get(made.change!)!;
+      const first = (await j.get(made.change!))!;
       const value = (f: string) => first.facts.find((x) => x[2] === f)![3];
       assert.equal(value("type"), "work");
       assert.equal(value("status"), "todo");
       for (const f of ["title", "tokens_used", "note"]) assert.ok(isSealed(value(f)), `${f} is sealed`);
       assert.ok(isSealed(first.header.reason) && isSealed(first.header.authority.basis));
       assert.equal(first.header.actor.id, "agent:test");
-      const second = j.since({ after: String(first.seq) }).items.find((e) => e.facts.some((f) => f[1] === "w1"))!;
+      const second = (await j.since({ after: String(first.seq) })).items.find((e) => e.facts.some((f) => f[1] === "w1"))!;
       assert.deepEqual(second.facts[0]![3], value("title"), "the retraction carries the very sealed form of its assertion");
       assert.deepEqual(first.inverse.find((f) => f[2] === "title")![3], value("title"));
-      assert.equal(j.db.prepare("SELECT value FROM meta WHERE key = 'layout'").get() !== undefined, true);
-      assert.equal((j.db.prepare("SELECT value FROM meta WHERE key = 'layout'").get() as { value: string }).value, SEALED_LAYOUT);
+      const [layout] = await j.sql.query<{ value: string }>(`SELECT value FROM ${j.tables.meta} WHERE key = 'layout'`);
+      assert.equal(layout?.value, SEALED_LAYOUT);
     } finally {
-      j.close();
+      await j.close();
     }
     // A sealed journal never opens as one in clear.
-    assert.throws(() => new Journal(join(data, "history.sqlite"), { key: keyFor(data, keys, root, "history.sqlite") }), /layout 2/);
+    await assert.rejects(Journal.open({ dir: data }), /layout 2/);
   } finally {
     clean(home);
   }

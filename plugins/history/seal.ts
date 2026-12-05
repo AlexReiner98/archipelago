@@ -108,7 +108,7 @@ export class Sealer {
     });
 
     // In order: a retraction takes the form its field holds at that point, in this set or the journal.
-    const stored = this.journal.sealedOf(c.facts.filter(([op]) => op === "-").map(([, id, field]) => [id, field] as const));
+    const stored = await this.journal.sealedOf(c.facts.filter(([op]) => op === "-").map(([, id, field]) => [id, field] as const));
     const now = new Map<string, Sealed | null>();
     const facts: Fact[] = c.facts.map(([op, id, field, value], i) => {
       const k = keyOf(id, field);
@@ -147,7 +147,7 @@ export class Sealer {
    * sealed fresh where its kind says so.
    */
   async sealItems(items: [string, Fields][]): Promise<[string, Fields][]> {
-    const stored = this.journal.sealedOf(items.flatMap(([id, f]) => Object.keys(f).map((field) => [id, field] as const)));
+    const stored = await this.journal.sealedOf(items.flatMap(([id, f]) => Object.keys(f).map((field) => [id, field] as const)));
     const fresh: { item: number; field: string; place: Place & { value: Json } }[] = [];
     const out: [string, Fields][] = items.map(([id, f], n) => {
       const fields: Fields = {};
