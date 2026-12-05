@@ -1,0 +1,92 @@
+/**
+ * runtime/store.ts: a map's stores in one Postgres database, a schema
+ * each; numbered migrations; transactions all or nothing.
+ */
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { map, migrate, openStore } from "../runtime/store.ts";
+
+test("a store is a schema: its tables are its own, and two in-memory maps never meet", async () => {
+  const a = map();
+  const b = map();
+  const [ga, ha, gb] = await Promise.all([a("graph"), a("history"), b("graph")]);
+  try {
+    for (const s of [ga, ha, gb]) await s.exec(`CREATE TABLE ${s.t("notes")} (v text)`);
+    await ga.query(`INSERT INTO ${ga.t("notes")} (v) VALUES ($1)`, ["map a, graph"]);
+    assert.deepEqual(await ha.query(`SELECT v FROM ${ha.t("notes")}`), [], "another store of the same map has its own table");
+    assert.deepEqual(await gb.query(`SELECT v FROM ${gb.t("notes")}`), [], "the same store of another map is apart");
+    assert.notEqual(ga.schema, gb.schema);
+  } finally {
+    await Promise.all([ga.close(), ha.close(), gb.close()]);
+  }
+});
+
+test("a store's name is refused unless it is a plain lowercase name", async () => {
+  await assert.rejects(openStore("Graph"), /lowercase letters/);
+  await assert.rejects(openStore('x"; DROP SCHEMA public; --'), /lowercase letters/);
+  await assert.rejects(openStore("graph", { url: "postgres://me@example.org/x", dir: "/home/me/map" }), /not both/);
+});
+
+test("migrations: each step once, in order, recorded; a store newer than the steps is refused", async () => {
+  const s = await openStore("notes");
+  try {
+    const steps = [`CREATE TABLE {t:notes} (v text)`, `ALTER TABLE {t:notes} ADD COLUMN n integer NOT NULL DEFAULT 0`];
+    assert.equal(await migrate(s, steps.slice(0, 1)), 1);
+    await s.query(`INSERT INTO ${s.t("notes")} (v) VALUES ('kept')`);
+    assert.equal(await migrate(s, steps), 2, "the next step runs on what is there");
+    assert.equal(await migrate(s, steps), 2, "running again changes nothing");
+    assert.deepEqual(await s.query(`SELECT v, n FROM ${s.t("notes")}`), [{ v: "kept", n: 0 }]);
+    assert.deepEqual((await s.query<{ n: number }>(`SELECT n FROM ${s.t("migrations")} ORDER BY n`)).map((r) => r.n), [1, 2]);
+    await assert.rejects(migrate(s, steps.slice(0, 1)), /layout 2; this version knows 1/);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a failing migration step leaves the store at the last one that passed", async () => {
+  const s = await openStore("notes");
+  try {
+    await assert.rejects(migrate(s, [`CREATE TABLE {t:notes} (v text)`, `CREATE TABLE {t:notes} (v text)`]));
+    assert.deepEqual((await s.query<{ n: number }>(`SELECT n FROM ${s.t("migrations")}`)).map((r) => r.n), [1]);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a transaction is all or nothing", async () => {
+  const s = await openStore("notes");
+  try {
+    await migrate(s, [`CREATE TABLE {t:notes} (v text PRIMARY KEY)`]);
+    await assert.rejects(
+      s.tx(async (q) => {
+        await q.query(`INSERT INTO ${s.t("notes")} (v) VALUES ('a')`);
+        await q.query(`INSERT INTO ${s.t("notes")} (v) VALUES ('a')`);
+      }),
+    );
+    assert.deepEqual(await s.query(`SELECT v FROM ${s.t("notes")}`), []);
+    assert.equal(await s.tx(async (q) => (await q.query<{ v: string }>(`INSERT INTO ${s.t("notes")} (v) VALUES ('b') RETURNING v`))[0]!.v), "b");
+  } finally {
+    await s.close();
+  }
+});
+
+test("a map in a folder: its stores share one database, and it is there after every store closes", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "store-"));
+  try {
+    const m = map({ dir });
+    const [g, h] = await Promise.all([m("graph"), m("history")]);
+    await migrate(g, [`CREATE TABLE {t:notes} (v text)`]);
+    await g.query(`INSERT INTO ${g.t("notes")} (v) VALUES ('kept')`);
+    assert.deepEqual(await h.query(`SELECT v FROM ${g.t("notes")}`), [{ v: "kept" }], "one database: a store can be read across, by whoever is given both");
+    await g.close();
+    await h.close();
+    const again = await openStore("graph", { dir });
+    assert.deepEqual(await again.query(`SELECT v FROM ${again.t("notes")}`), [{ v: "kept" }]);
+    await again.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

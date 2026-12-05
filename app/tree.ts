@@ -88,7 +88,7 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     // The map's keys: every store below is encrypted at rest with its own, and the journal's content sealed per item (spec/vault.md).
     { id: "vault", plugin: "plugins/vault/index.ts", config: { data, ...vault } },
     { id: "vault-status", plugin: "plugins/vault/status.ts" },
-    { id: "graph", plugin: "plugins/graph/at-rest.ts", config: { db: join(data, "graph.sqlite") } },
+    { id: "graph", plugin: "plugins/graph/at-rest.ts", config: { store: { dir: join(data, "postgres") } } },
     // Reads of granted types only, each recorded: nothing is granted here, so each is refused (plugins/graph-scope).
     { id: "graph-scope", plugin: "plugins/graph-scope/index.ts" },
     { id: "action", plugin: "plugins/action/index.ts" },

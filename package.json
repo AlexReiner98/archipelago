@@ -30,11 +30,14 @@
   },
   "devDependencies": {
     "@types/node": "24.19.1",
+    "@types/pg": "^8.23.1",
     "htm": "^3.1.1",
     "preact": "11.1.1",
     "typescript": "5.9.3"
   },
   "dependencies": {
-    "better-sqlite3-multiple-ciphers": "13.2.0"
+    "@electric-sql/pglite": "^0.6.1",
+    "better-sqlite3-multiple-ciphers": "13.2.0",
+    "pg": "^8.23.1"
   }
 }

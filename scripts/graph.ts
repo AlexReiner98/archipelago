@@ -1,31 +1,28 @@
 /**
- * Moves a graph in and out of a store by the interchange format (change
- * sets as JSON Lines, plugins/graph/interchange.ts). Stop the server first
- * when writing to the store it uses.
+ * Moves a graph in and out of a map's database by the interchange format
+ * (change sets as JSON Lines, plugins/graph/interchange.ts). Stop the
+ * server first when writing to the database it uses. <db> is the folder a
+ * map's Postgres runs in, or a `postgres://` url.
  *
  *   node scripts/graph.ts export <db> [out.jsonl]     what the store holds, as change sets,
  *                                                    in clear by design (spec/vault.md, "Sync and
- *                                                    export"): a store encrypted at rest opens
- *                                                    with its map's key (--keys, else the keys
- *                                                    folder), and the copy is out of a forget's reach
+ *                                                    export"): the copy is out of a forget's reach
  *   node scripts/graph.ts import <db> <in.jsonl>      apply change sets to the store, in order
  *   node scripts/graph.ts from-json <graph.json> [out.jsonl]
  *                                                    the old JSON graph file, as change sets
  *   node scripts/graph.ts counts <db | graph.json | sets.jsonl>
  *                                                    how many items, by type
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import type { Header } from "../spec/changeset.ts";
 import { Store, applyFacts, type Fields } from "../plugins/graph/store.ts";
 import { exportSets, fromLines, importSets, setsOf, toLines } from "../plugins/graph/interchange.ts";
-import { storeKey } from "../plugins/vault/crypto.ts";
-import { keysDir, openChain, rootKey } from "../plugins/vault/keys.ts";
+import type { Where } from "../runtime/store.ts";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { reason: { type: "string", default: "Moved by the interchange format" }, keys: { type: "string" } },
+  options: { reason: { type: "string", default: "Moved by the interchange format" } },
 });
 const [cmd, a, b] = positionals;
 
@@ -50,36 +47,25 @@ function countsOf(items: Iterable<[string, Fields]>) {
   return { items: n, types: Object.fromEntries(Object.entries(types).sort(([x], [y]) => (x < y ? -1 : 1))) };
 }
 
-/** A store of a map encrypted at rest opens with its key: from the map's folder (vault.json) and the keys folder. */
-function keyOf(db: string): string | undefined {
-  const data = dirname(db);
-  if (!existsSync(join(data, "vault.json"))) return undefined;
-  const keys = values.keys ?? keysDir();
-  const chain = openChain({ data, keys, root: rootKey({ keys, make: false }), create: false });
-  try {
-    return storeKey(chain.dataKey, chain.map, "graph.sqlite").toString("hex");
-  } finally {
-    chain.dataKey.fill(0);
-  }
-}
+/** A map's database: a server's url, or the folder Postgres runs in. */
+const whereOf = (db: string): Where => (/^postgres(ql)?:\/\//.test(db) ? { url: db } : { dir: db });
 
 switch (cmd) {
   case "export": {
-    const key = keyOf(a!);
-    const store = new Store(a!, 1000, { readOnly: true, ...(key ? { key } : {}) });
-    out(toLines(exportSets(store, header("graph.export"))), b);
-    store.close();
+    const store = await Store.open(whereOf(a!), 1000, { readOnly: true });
+    out(toLines(await exportSets(store, header("graph.export"))), b);
+    await store.close();
     // Said where the export is made: the copy is in clear, and a forget can't reach it.
     console.error(
-      `exported in clear, by design: ${b ?? "the output"} is a copy outside the map${key ? ", not encrypted at rest" : ""}, and out of any forget's reach (spec/vault.md, "Sync and export"). Keep it, and delete it, as the content it holds deserves.`,
+      `exported in clear, by design: ${b ?? "the output"} is a copy outside the map, not encrypted at rest, and out of any forget's reach (spec/vault.md, "Sync and export"). Keep it, and delete it, as the content it holds deserves.`,
     );
     break;
   }
   case "import": {
-    const store = new Store(a!);
-    console.log(importSets(store, fromLines(readFileSync(b!, "utf8"))));
-    console.log(store.counts());
-    store.close();
+    const store = await Store.open(whereOf(a!));
+    console.log(await importSets(store, fromLines(readFileSync(b!, "utf8"))));
+    console.log(await store.counts());
+    await store.close();
     break;
   }
   case "from-json": {
@@ -94,9 +80,9 @@ switch (cmd) {
       const items = applyFacts(new Map(), facts);
       console.log(countsOf([...items].filter((e): e is [string, Fields] => e[1] !== null)));
     } else {
-      const store = new Store(a!);
-      console.log(store.counts());
-      store.close();
+      const store = await Store.open(whereOf(a!));
+      console.log(await store.counts());
+      await store.close();
     }
     break;
   }
