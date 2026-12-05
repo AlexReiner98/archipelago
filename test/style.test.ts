@@ -2,13 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { COMMON, type TypeInfo } from "../spec/types.ts";
 import { glyph, read, shape, side, sheet, SHAPES, SIDES, TOKENS, v, VERDICTS, verdictGlyph } from "../spec/style.ts";
-import { css, DARK, DERIVED, LIGHT, MARKS, SPACE, TYPE } from "../plugins/style/tokens.ts";
-import { contrast, palette, THEMED, theme, themeCss } from "../plugins/style/theme.ts";
+import { css, DARK, DERIVED, LIGHT, LOOK, MARKS, SPACE, TYPE } from "../plugins/style/tokens.ts";
+import { contrast, palette, THEMED, theme, themeCss, type Seeds } from "../plugins/style/theme.ts";
+import { SEEDS as FROST } from "../plugins/theme-frost/index.ts";
+import { SEEDS as LAVENDER } from "../plugins/theme-lavender/index.ts";
+import { SEEDS as NIGHT } from "../plugins/theme-night/index.ts";
+import { SEEDS as PRISM } from "../plugins/theme-prism/index.ts";
 
 const work: TypeInfo = { name: "work", base: "work", statuses: { open: ["todo", "doing"], closed: ["done", "dropped"] }, fields: COMMON, trial: false, plugin: "work" };
 
 test("the style sets every token the spec names, and only those", () => {
-  const set = { ...LIGHT, ...DERIVED, ...TYPE, ...SPACE, ...MARKS };
+  const set = { ...LIGHT, ...DERIVED, ...TYPE, ...SPACE, ...LOOK, ...MARKS };
   assert.deepEqual(Object.keys(set).sort(), Object.keys(TOKENS).sort());
   for (const k of Object.keys(DARK)) assert.ok(k in LIGHT, `${k} by night has a day value`);
 });
@@ -49,7 +53,7 @@ test("a theme's colours keep their contrast at every hue, by day and by night", 
       assert.ok(contrast(t.fg!, t.bg!) >= 12, `${accent} ${name}: text`);
       assert.ok(contrast(t.dim!, t.panel!) >= 4.5, `${accent} ${name}: dim words on a panel`);
       assert.ok(contrast(t.pick!, t.bg!) >= 4.5, `${accent} ${name}: the accent`);
-      assert.ok(contrast(t.bg!, t.pick!) >= 4.5, `${accent} ${name}: words on a primary button`);
+      assert.ok(contrast(t["pick-fg"]!, t.pick!) >= 4.5, `${accent} ${name}: words on a primary button`);
     }
   }
 });
@@ -63,4 +67,29 @@ test("a theme sets only its colours, by day, by night and on an element that ask
   assert.doesNotMatch(out, /--text|--space|--held|--glyph/);
   const p = theme("theme-x", "a test theme", { accent: 60 });
   assert.equal(p.id, "theme-x");
+});
+
+const NL = String.fromCharCode(10);
+
+test("a theme may set any token itself, over its seeds: the look for both, colours by day and by night", () => {
+  const out = themeCss({ accent: 60, both: { radius: "16px", glass: "blur(8px)" }, light: { pick: "#111111" }, dark: { surface: "#000000" } });
+  const [day, night] = out.split(NL);
+  assert.ok(day!.includes("--radius:16px;") && day!.includes("--glass:blur(8px);") && day!.includes("--pick:#111111;"));
+  assert.ok(night!.includes("--surface:#000000;") && !night!.includes("--pick:#111111;"));
+  assert.ok(out.includes(`[data-scheme="light"] {`) && out.split(NL)[2]!.includes("--pick:#111111;"));
+});
+
+test("the four themes that come with it keep their words readable, by day and by night", () => {
+  const solid = (c?: string) => !!c && /^#[0-9a-f]{6}$/i.test(c);
+  for (const [name, seeds] of [["frost", FROST], ["prism", PRISM], ["lavender", LAVENDER], ["night", NIGHT]] as [string, Seeds][]) {
+    for (const scheme of ["light", "dark"] as const) {
+      const t = { ...palette(seeds)[scheme], ...seeds[scheme] };
+      const at = `${name} ${scheme}`;
+      assert.ok(contrast(t.fg!, t.bg!) >= 12, `${at}: text`);
+      assert.ok(contrast(t.dim!, t.bg!) >= 4.5, `${at}: dim words`);
+      assert.ok(contrast(t.pick!, t.bg!) >= 4.5, `${at}: the accent`);
+      assert.ok(contrast(t["pick-fg"]!, t.pick!) >= 4.5, `${at}: words on a primary button`);
+      if (solid(t.panel)) assert.ok(contrast(t.dim!, t.panel!) >= 4.5, `${at}: dim words on a panel`);
+    }
+  }
 });

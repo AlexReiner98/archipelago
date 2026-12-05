@@ -3,7 +3,7 @@
 How a view should look, and the check an agent runs before it calls a view
 done. The parts are in [sdk/ui.ts](../sdk/ui.ts); the colours, type and
 space are the style's tokens ([spec/style.md](../spec/style.md)), so a
-view follows any [theme](../plugins/style/README.md#themes).
+view follows any [theme](../plugins/style/README.md#themes), which may change its colours, rounding, depth and what is behind it.
 
 ## The rules
 
@@ -60,7 +60,7 @@ Use these before writing your own. If one doesn't fit, change it in
 | `Button` | `primary` once per screen; `link` for Undo and the like |
 | `Notice` | A message that belongs above the list, such as a sync problem |
 | `Page` | The whole view: it scrolls, centres a readable column, and keeps a `Foot` flush on the bottom edge and clear of buttons. Every view starts with one |
-| `Progress`, `Foot` | How far along the list is, in two stages; the bar that says what came of the last action and holds the button that finishes the list |
+| `Progress`, `Gauge`, `Foot` | How far along the list is, in two stages, as a bar or a ring; the bar that says what came of the last action and holds the button that finishes the list |
 
 Call `addUi(ctx)` once in the plugin's `apply`.
 

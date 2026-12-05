@@ -24,9 +24,13 @@ reference for whoever builds a plugin.
 plugin of them. The style's own colours come from seeds too (`SEEDS` in
 tokens.ts: a violet accent over blue-tinted greys). A theme plugin lays
 its colours over these while it is on; type, space, marks, the verdicts'
-colours and the plugins' hues stay the style's. Two come with it, off
-until turned on from their cards in the Plugins view:
-[theme-ember](../theme-ember/README.md) and [theme-sea](../theme-sea/README.md).
+colours and the plugins' hues stay the style's, unless the theme names
+them. Six come with it, off until turned on from their cards in the
+Plugins view: [theme-ember](../theme-ember/README.md) and
+[theme-sea](../theme-sea/README.md) are seeds only;
+[theme-frost](../theme-frost/README.md), [theme-prism](../theme-prism/README.md),
+[theme-lavender](../theme-lavender/README.md) and
+[theme-night](../theme-night/README.md) set tokens of their own.
 
 To make your own, a folder of its own (a card is a folder) with one file:
 
@@ -40,10 +44,17 @@ export default theme("theme-moss", "Moss green over warm greys.", { accent: 140,
 - `tint`: the greys' hue (default: the accent's); `grey`: how tinted they
   are (default 0.012, 0 is neutral).
 - `chroma`: how strong the accent is (default 0.16).
+- `second`: the second accent's hue (default: the accent's, turned 150°).
+- `light`, `dark`: any tokens by day and by night, over what the seeds
+  work out: an exact colour, a near-black `pick`, a gradient `surface`.
+- `both`: tokens for day and night alike: `shadow`, `glass`, `radius`,
+  `radius-control`, type (edition 16).
 
-`palette` works out `bg`, `panel`, `line`, `fg`, `dim`, `lit`, `pick` and
-`say` for day and night at fixed lightness steps, so any hue keeps the
+`palette` works out `bg`, `panel`, `line`, `fg`, `dim`, `lit`, `pick`,
+`say`, `pick-fg` and `accent-2` for day and night at fixed lightness steps, so any hue keeps the
 style's contrast: text on the page and on the primary button at least
-4.5:1, checked for every hue in `test/style.test.ts`. Add its entry to
+4.5:1, checked for every hue in `test/style.test.ts`. A theme that names
+its own colours keeps the same contrast; the test checks the ones that
+come with it. Add its entry to
 `app/page-tree.ts` with `disabled: true` and turn it on from its card.
 Two themes on at once: the later in the tree wins.

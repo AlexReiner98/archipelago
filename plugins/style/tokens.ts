@@ -48,6 +48,7 @@ export const DERIVED: Tokens = {
   control: "var(--panel)",
   "control-fg": "var(--fg)",
   "control-line": "color-mix(in srgb, var(--dim) 70%, var(--line))",
+  surface: "var(--bg)",
 };
 
 /** Colours by night. */
@@ -63,6 +64,9 @@ export const DARK: Tokens = {
   schema: "#8c9bb0",
   harness: "#e0896a",
 };
+
+/** How raised and how see-through things are: flat and solid, until a theme says otherwise. */
+export const LOOK: Tokens = { shadow: "none", glass: "none" };
 
 export const TYPE: Tokens = {
   font: '"Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, sans-serif',
@@ -83,6 +87,7 @@ export const SPACE: Tokens = {
   "space-4": "12px",
   "space-5": "20px",
   radius: "10px",
+  "radius-control": "10px",
   "frame-left": "260px",
   "frame-right": "360px",
 };
@@ -120,7 +125,7 @@ export function css(): string {
   const day = block({ ...LIGHT, ...DERIVED });
   const night = block({ ...LIGHT, ...DARK, ...DERIVED });
   return [
-    `:root { color-scheme:light dark; ${block({ ...TYPE, ...SPACE, ...MARKS })} ${day} }`,
+    `:root { color-scheme:light dark; ${block({ ...TYPE, ...SPACE, ...LOOK, ...MARKS })} ${day} }`,
     `@media (prefers-color-scheme: dark) { :root { ${night} } }`,
     `[data-scheme="light"] { color-scheme:light; ${day} }`,
     `[data-scheme="dark"] { color-scheme:dark; ${night} }`,

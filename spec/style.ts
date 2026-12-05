@@ -107,6 +107,19 @@ export const TOKENS = {
   control: "ButtonFace",
   "control-fg": "ButtonText",
   "control-line": "ButtonBorder",
+  // A theme's look (edition 16).
+  /** What is behind the page: a colour, a gradient or an image. */
+  surface: "Canvas",
+  /** How raised a panel or a picked thing looks: a box-shadow. */
+  shadow: "none",
+  /** The blur behind a see-through panel: a backdrop-filter. */
+  glass: "none",
+  /** The rounding of buttons, tabs and filters. */
+  "radius-control": "3px",
+  /** Text on a pick fill, such as the main button. */
+  "pick-fg": "Canvas",
+  /** A second accent: a chart's second series, a gauge. */
+  "accent-2": "LinkText",
   // Type.
   font: "system-ui, sans-serif",
   mono: "ui-monospace, monospace",
@@ -164,5 +177,5 @@ export function read(name: Token, el?: Element): string {
   return /^".*"$/.test(value) ? value.slice(1, -1) : value;
 }
 
-/** The token vocabulary, edition 6; the frame's widths, edition 7. */
+/** The token vocabulary, edition 6; the frame's widths, edition 7; a theme's look, edition 16. */
 export const terms: Term[] = [{ term: "style", doc: "Tokens as CSS custom properties on the page's root: colours, type, space and marks.", since: 6 }];
