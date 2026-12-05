@@ -1,6 +1,6 @@
 /**
  * The forget, page side: a control on the item page, in its slot
- * `item.actions`. "forget…" reads `history.forgetting` and shows what
+ * `item.actions`. "Forget for good…" reads `history.forgetting` and shows what
  * would go (each field of the item and of its links) and what stays (its
  * id, type, clear fields and links' ends), the change sets whose reason
  * names the item, each to tick so it goes too, and that a copy outside
@@ -18,6 +18,7 @@ import type { Id, Json } from "../../spec/common.ts";
 import type { HereRead } from "../../spec/here.ts";
 import { KEYS } from "../../spec/here.ts";
 import type { SlotFill } from "../../spec/slot.ts";
+import { addUi, Button } from "../../sdk/ui.ts";
 import { sheet } from "../../spec/style.ts";
 import { FORGET } from "../../spec/vault.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
@@ -103,7 +104,7 @@ const forgetView: Plugin = {
         if (!r.ok) return setSaid(r.refused.code === "action.unknown" ? "This map keeps no keys to forget with." : r.refused.message);
         setPlan(r.output as unknown as Plan);
       };
-      if (!plan) return html`<button class="ip-btn" title="Forget what this item says, for good" onClick=${open}>forget…</button>${said && html`<span class="fg-dim">${said}</span>`}`;
+      if (!plan) return html`<${Button} onClick=${open}>Forget for good…</${Button}>${said && html`<span class="fg-dim">${said}</span>`}`;
 
       const more = async () => {
         const r = await invoke.invoke<Json>({ action: "history.forgetting", input: { item: row.id, after: plan.mentions.next! }, authority: as, reason: "to see more reasons that name it" });
@@ -125,7 +126,7 @@ const forgetView: Plugin = {
         setSaid(`Forgotten: ${lines.goes.length ? lines.goes.join("; ") : "its mark"}${picked.size ? `, and the reasons of ${picked.size} change(s)` : ""}.`);
       };
       return html`<div class="fg">
-        <div class="fg-row"><strong>Forget “${title}”</strong><button class="ip-x" style="margin-left:auto" title="Close" onClick=${close}>×</button></div>
+        <div class="fg-row"><strong>Forget “${title}”</strong><span style="margin-left:auto"><${Button} link onClick=${close}>Close</${Button}></span></div>
         <div class="fg-two">
           <div class="fg-side goes"><div class="fg-dim">Goes, for good</div><ul class="fg-say">${lines.goes.map((l) => html`<li>${l}</li>`)}${!lines.goes.length && html`<li class="fg-dim">nothing sealed: only its mark</li>`}</ul></div>
           <div class="fg-side stays"><div class="fg-dim">Stays</div><ul class="fg-say"><li>its id, ${row.id}</li>${lines.stays.map((l) => html`<li>${l}</li>`)}</ul></div>
@@ -137,19 +138,20 @@ const forgetView: Plugin = {
             <span>${m.reason ?? ""}${m.basis ? html` <span class="fg-dim">(${m.basis})</span>` : ""} <span class="fg-dim">${m.id}</span></span>
           </label>`)}
           ${!plan.mentions.items.length && html`<div class="fg-dim">None among these.</div>`}
-          ${plan.mentions.next && html`<button class="ip-btn" onClick=${more}>read further back</button>`}
+          ${plan.mentions.next && html`<${Button} link onClick=${more}>Read further back</${Button}>`}
         </div>
         <div class="fg-warn">This can't be undone. Copies outside the map are out of its reach: an export, a file an agent was given, a skill or memory file the map wrote, what a peer read before, a backup.</div>
         <input type="text" placeholder="Why (kept, so don't name it)" value=${why} onInput=${(e: Event) => setWhy((e.target as HTMLInputElement).value)} />
         <input type="text" placeholder=${`Type its title to confirm: ${title}`} value=${typed} onInput=${(e: Event) => setTyped((e.target as HTMLInputElement).value)} />
         <div class="fg-row">
-          <button class="ip-btn" disabled=${!confirmed(typed, title)} onClick=${go}>Forget it</button>
-          <button class="ip-btn" onClick=${close}>keep it</button>
+          <${Button} primary disabled=${!confirmed(typed, title)} onClick=${go}>Forget it</${Button}>
+          <${Button} link onClick=${close}>Keep it</${Button}>
         </div>
         ${said && html`<span class="fg-warn">${said}</span>`}
       </div>`;
     };
 
+    addUi(ctx);
     ctx.effect(() => {
       const style = document.createElement("style");
       style.textContent = STYLE;

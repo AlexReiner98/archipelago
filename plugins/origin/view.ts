@@ -2,7 +2,7 @@
  * The origin plugin, page side: "Origin" on the item page, in its slot
  * `item.more`, folded until opened and read only then (`origin.of`). It says
  * who made the item, when and how, and what is known of the run and the call
- * it was told in. "show run" sets the run in focus (`here.run`) and opens the
+ * it was told in. "Show the run" sets the run in focus (`here.run`) and opens the
  * Landscape, where the trail plugin draws it. It shows no prompt, reply or
  * call, and writes nothing.
  *
@@ -16,6 +16,7 @@ import type { Id, Json } from "../../spec/common.ts";
 import type { HereRead, HereSet } from "../../spec/here.ts";
 import { KEYS } from "../../spec/here.ts";
 import type { SlotFill } from "../../spec/slot.ts";
+import { addUi, Button, MARKS } from "../../sdk/ui.ts";
 import { sheet } from "../../spec/style.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import type { Origin } from "./index.ts";
@@ -81,7 +82,7 @@ const view: Plugin = {
           <div title=${call ? `${call.place} · ${call.time}` : undefined}>${words(said)}</div>
           ${run && html`<div class="or-run">
             <span class="or-dim">run</span><code title=${run}>${run}</code>
-            <button class="ip-btn" title="Draw this run beside the map, on the Landscape" onClick=${show}>show run</button>
+            <${Button} onClick=${show}>Show the run</${Button}>
           </div>`}
           ${said.edited && html`<div class="or-dim">${said.state === "copied" ? "It has been edited here since it was copied." : "It has been edited since it was made, so it may not say what it first did."}</div>`}
           ${made && html`<div class="or-dim">${limit(said)}</div>`}
@@ -96,10 +97,11 @@ const view: Plugin = {
       useEffect(() => setOpen(false), [id]);
       if (!id) return null;
       return html`
-        <button class="ip-label ip-fold" aria-expanded=${open} title=${open ? "Fold the origin" : "Show where this item came from"} onClick=${() => setOpen(!open)}>Origin ${open ? "▾" : "▸"}</button>
+        <button class="ip-label ip-fold" aria-expanded=${open} title=${open ? "Fold the origin" : "Show where this item came from"} onClick=${() => setOpen(!open)}>Origin ${MARKS.fold()}</button>
         ${open && html`<${Answer} key=${id} id=${id} />`}`;
     };
 
+    addUi(ctx);
     ctx.effect(() => {
       const style = document.createElement("style");
       style.textContent = STYLE;

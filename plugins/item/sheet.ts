@@ -16,7 +16,9 @@ export const STYLE = sheet(`
 .ip-marks { display:flex; flex-wrap:wrap; gap:var(--space-1); padding:0 var(--space-5) var(--space-2); }
 .ip-chip { font-size:var(--text-s); border:1px solid var(--line); border-radius:999px; padding:var(--space-1) var(--space-3); white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
 .ip-label { margin-top:var(--space-4); padding:var(--space-4) var(--space-5) var(--space-2); border-top:1px solid var(--line); color:var(--dim); font-size:var(--text-s); text-transform:uppercase; letter-spacing:.06em; }
-.ip-fold { display:block; width:100%; text-align:left; font-family:inherit; background:none; border:0; cursor:pointer; }
+.ip-fold { display:flex; gap:var(--space-2); align-items:center; width:100%; text-align:left; font-family:inherit; background:none; border-left:0; border-right:0; border-bottom:0; cursor:pointer; }
+.ip-fold svg { width:12px; height:12px; transition:transform .15s ease-out; }
+.ip-fold[aria-expanded="true"] svg { transform:rotate(90deg); }
 .ip-fold:hover { color:var(--fg); }
 .ip-note { margin:var(--space-1) var(--space-5) var(--space-2); }
 .ip-note p { margin:0 0 var(--space-2); }
@@ -59,7 +61,7 @@ export const STYLE = sheet(`
 .ip-undo { font:inherit; font-size:var(--text-s); background:none; border:0; color:var(--pick); padding:0; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
 .ip-undo:hover { color:var(--fg); }
 .ip-dim { color:var(--dim); }
-.ip-foot { display:flex; gap:var(--space-2); align-items:center; padding:var(--space-5) var(--space-5) 0; }
+.ip-foot { display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:center; padding:var(--space-5) var(--space-5) 0; }
 .ip-btn { font:inherit; background:var(--bg); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:var(--space-2) var(--space-4); cursor:pointer; }
 .ip-btn:hover { border-color:var(--fg); }
 `);

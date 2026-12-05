@@ -30,6 +30,7 @@ import type { Context, Plugin } from "../../runtime/core.ts";
 import { markGlyph, markShape, onStyle, read, side, type MarkShape } from "../../spec/style.ts";
 import { parts } from "./parts.ts";
 import { lines, marks, neighbours, type Wire } from "./read.ts";
+import { addUi, Button, MARKS } from "../../sdk/ui.ts";
 import { STYLE } from "./sheet.ts";
 
 export { shown } from "./read.ts";
@@ -98,7 +99,7 @@ const item: Plugin = {
     const Fold = ({ label, children }: { label: string; children?: unknown }) => {
       const [open, setOpen] = useState(false);
       return html`
-        <button class="ip-label ip-fold" aria-expanded=${open} title=${open ? `Fold the ${label.toLowerCase()}` : `Show the ${label.toLowerCase()}`} onClick=${() => setOpen(!open)}>${label} ${open ? "▾" : "▸"}</button>
+        <button class="ip-label ip-fold" aria-expanded=${open} title=${open ? `Fold the ${label.toLowerCase()}` : `Show the ${label.toLowerCase()}`} onClick=${() => setOpen(!open)}>${label} ${MARKS.fold()}</button>
         ${open && children}`;
     };
 
@@ -109,7 +110,7 @@ const item: Plugin = {
       useEffect(() => onStyle(() => restyle((n) => n + 1)), []);
       if (!id) return null;
       const row = idx.item(id);
-      const close = html`<button class="ip-x" title="Close" onClick=${() => set.set(KEYS.item, undefined)}>×</button>`;
+      const close = html`<${Button} link onClick=${() => set.set(KEYS.item, undefined)}>Close</${Button}>`;
       if (!row) return html`<div class="ip"><div class="ip-head"><span class="t ip-dim">${id} isn't on the map now.</span>${close}</div></div>`;
       const t = idx.type(row.type);
       const wires = idx.linksOf(id);
@@ -135,14 +136,15 @@ const item: Plugin = {
             <${P.History} id=${id} tick=${seen} lines=${lines} />
           <//>
           <div class="ip-foot">
-            <button class="ip-btn" onClick=${() => set.set(QUERY, `in:${id}`)} title="Draw this and its parts">inside</button>
-            <button class="ip-btn" onClick=${() => set.set(QUERY, `near:${id}`)} title="Draw this and what it is linked to">around</button>
+            <${Button} onClick=${() => set.set(QUERY, `in:${id}`)}>Draw its parts</${Button}>
+            <${Button} onClick=${() => set.set(QUERY, `near:${id}`)}>Draw what it's tied to</${Button}>
             <span class="ip-dim" style="margin-left:auto; font-size:var(--text-xs)">${id}</span>
           </div>
         </div>
       `;
     };
 
+    addUi(ctx);
     ctx.effect(() => {
       const style = document.createElement("style");
       style.textContent = STYLE;

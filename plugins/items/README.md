@@ -90,7 +90,7 @@ undo. The Then view's "by change" shows its steps in order
 It answers `{ keep, drop, moved, removed, took, left }`. An `id` field
 elsewhere that names drop is not changed: links are the map's ties.
 
-On the page ([view.ts](view.ts)): "merge…" on the item page, in its slot
+On the page ([view.ts](view.ts)): "Merge with another…" on the item page, in its slot
 `item.actions`, finds the item's twin among items of its type by a word
 of its title; picking one shows both, which stays and which goes, the
 links that move or go and each field that differs, worked out by the same

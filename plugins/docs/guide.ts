@@ -24,6 +24,7 @@ import htm from "htm";
 import type { HereDeclare, HereRead, HereSet } from "../../spec/here.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
+import { MARKS } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { chapter, external, plain, resolve, type Section } from "./markdown.ts";
 import { Blocks, Text, type LinkView } from "./prose.ts";
@@ -87,7 +88,9 @@ const SHEET = sheet(`
 .gd-sec > h3 { margin:0; font-size:var(--text-l); }
 .gd-sec > h3 button { font:inherit; color:var(--fg); background:none; border:0; padding:0; cursor:pointer; text-align:left; }
 .gd-sec > h3 button:hover { color:var(--pick); }
-.gd-sec > h3 span { color:var(--dim); display:inline-block; width:1.2em; }
+.gd-sec > h3 span { color:var(--dim); display:inline-flex; width:1.2em; vertical-align:middle; }
+.gd-sec > h3 span svg { width:12px; height:12px; transition:transform .15s ease-out; }
+.gd-sec > h3 button[aria-expanded="true"] span svg { transform:rotate(90deg); }
 .gd-fold { max-height:4lh; overflow:hidden; cursor:pointer; color:var(--dim); -webkit-mask-image:linear-gradient(to bottom, var(--fg) 50%, transparent); mask-image:linear-gradient(to bottom, var(--fg) 50%, transparent); }
 .gd-fold pre { overflow:hidden; }
 .gd-next { margin-top:var(--space-5); padding-top:var(--space-4); border-top:1px solid var(--line); display:flex; justify-content:space-between; gap:var(--space-3); white-space:nowrap; }
@@ -160,7 +163,7 @@ const guidePlugin: Plugin = {
       useEffect(() => void (opened && setOpen(true)), [opened]);
       const head = section.head!;
       return html`<section class="gd-sec">
-        <h3 id=${`gd-${head.id}`}><button onClick=${() => setOpen(!isOpen)}><span>${isOpen ? "▾" : "▸"}</span><${Text} text=${head.text} Link=${Link} /></button></h3>
+        <h3 id=${`gd-${head.id}`}><button aria-expanded=${isOpen} onClick=${() => setOpen(!isOpen)}><span>${MARKS.fold()}</span><${Text} text=${head.text} Link=${Link} /></button></h3>
         ${isOpen
           ? html`<${Blocks} blocks=${section.blocks} Link=${Link} />`
           : section.blocks.length > 0 && html`<div class="gd-fold" onClick=${() => setOpen(true)}><${Blocks} blocks=${section.blocks.slice(0, 2)} Link=${Link} /></div>`}

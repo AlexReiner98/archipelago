@@ -40,7 +40,7 @@ From the top:
   changed (`status todo → doing`, `linked → part of …`). Each has an
   undo, which writes its inverse as a new change; a refusal (a field has
   moved since) shows under it. An undone change is struck through.
-- `inside` and `around` set the query to draw it with its parts or its
+- "Draw its parts" and "Draw what it's tied to" set the query to draw it with its parts or its
   neighbours.
 
 | File | What it is |
