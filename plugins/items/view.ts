@@ -93,7 +93,7 @@ const STYLE = sheet(`
 
 const items: Plugin = {
   id: "items",
-  about: "Merges two items for one thing, from the item page, with a confirm that says what keeps and what goes.",
+  about: "Merge two items that are the same thing, from the item page.",
   category: "data",
   inject: ["find.index", "here.read", "here.set", "slot.fill", "action.invoke"],
   apply(ctx: Context) {
@@ -144,7 +144,7 @@ const items: Plugin = {
       const go = async () => {
         const r = await invoke.invoke({ action: "items.merge", input: { keep: keep.id, drop: drop.id }, authority: { of: "human", basis: "merged on the item page" }, reason: `“${title(drop)}” and “${title(keep)}” are one thing` });
         if (!r.ok) return setSaid(r.refused.message);
-        setSaid(`Merged: “${title(drop)}” went into “${title(keep)}”. Its undo is in the history.`);
+        setSaid(`Merged “${title(drop)}” into “${title(keep)}”. Undo it from the history below.`);
         setOpen(false);
         setOther(undefined);
         if (drop.id === row.id) set.set(KEYS.item, keep.id);
@@ -155,14 +155,14 @@ const items: Plugin = {
         <div class="im-dim">${r.type} · ${String(r.fields.status ?? "")} · ${index.linksOf(r.id).length} links</div>
       </div>`;
       return html`<div class="im">
-        <div class="im-row"><span>Merge two items for one thing</span><span style="margin-left:auto"><${Button} link onClick=${close}>Close</${Button}></span></div>
+        <div class="im-row"><span>Merge two items that are the same thing</span><span style="margin-left:auto"><${Button} link onClick=${close}>Close</${Button}></span></div>
         <div class="im-two"><${Side} r=${keep} role="keep" /><${Side} r=${drop} role="drop" /></div>
         <ul class="im-say">
           ${p.moved.map((l) => html`<li>${ends(l)}: moves to ${name(keep.id)}</li>`)}
           ${p.removed.map((x) => html`<li class="im-dim">${ends(x.id)}: taken away, ${x.why === "self" ? `it would tie ${name(keep.id)} to itself` : `${name(keep.id)} has it already`}</li>`)}
           ${p.took.map((f) => html`<li>${f}: ${name(keep.id)} takes ${name(drop.id)}'s</li>`)}
           ${p.differ.map((d) => html`<li class="im-dim">${d.field}: ${name(keep.id)}'s stays (${JSON.stringify(d.keep).slice(0, 40)}), not ${JSON.stringify(d.drop).slice(0, 40)}</li>`)}
-          <li>${name(drop.id)} goes. An undo of the merge brings it back as it was.</li>
+          <li>${name(drop.id)} goes. Undo brings it back.</li>
         </ul>
         <div class="im-row">
           <${Button} primary onClick=${go}>Merge: keep ${name(keep.id)}</${Button}>

@@ -36,36 +36,34 @@ export type Status = VaultAbout & { rootPlace: string };
 export function lineOf(s: Status | undefined): { text: string; title: string; atRest: boolean; tone: "done" | "todo" | "bad" | "off" } | undefined {
   if (!s) return undefined;
   if (s.migrate) {
-    return { text: "In clear", tone: "bad", title: `This map was written before encryption at rest: its stores are in clear. Move it, with the server stopped:
+    return { text: "Not encrypted", tone: "bad", title: `This map's files are not encrypted. To encrypt them, stop the server and run:
 ${s.migrate}`, atRest: false };
   }
-  if (!s.atRest) return { text: "In memory", tone: "off", title: "This map is kept in memory: nothing is written, so nothing is encrypted at rest.", atRest: false };
-  const keys = `Every store of this map is encrypted at rest, and the journal's content sealed per item.
-Root key: ${s.rootPlace}
-Data key: version ${s.version}`;
-  if (!s.recovery) return { text: "No recovery copy", tone: "todo", title: `${keys}, no recovery copy yet: without one, this map opens only where its key is. Open the keys to write one.`, atRest: true };
-  return { text: "Encrypted", tone: "done", title: `${keys}, recovery copy written ${s.recovery.slice(0, 10)}`, atRest: true };
+  if (!s.atRest) return { text: "In memory", tone: "off", title: "This map is kept in memory only. Nothing is saved.", atRest: false };
+  const keys = `This map's files are encrypted.
+Its key is kept in ${s.rootPlace}.`;
+  if (!s.recovery) return { text: "No recovery copy", tone: "todo", title: `${keys}
+There is no recovery copy of the key yet. Without one, the map opens only where its key is. Click to see how to make one.`, atRest: true };
+  return { text: "Encrypted", tone: "done", title: `${keys}
+Recovery copy made ${s.recovery.slice(0, 10)}.`, atRest: true };
 }
 
 /** The section on the vault's page in the Plugins view: its rows. Pure. */
 export function rowsOf(s: Status): { label: string; text: string; warn?: boolean }[] {
   // A map in clear has no keys yet: only what it is and the command that moves it.
   if (s.migrate) {
-    return [
-      { label: "In clear", text: `written before encryption at rest: every store in clear. Move it once, with the server stopped: ${s.migrate}`, warn: true },
-      { label: "At rest", text: "not yet: once moved, every store is encrypted and the journal's content sealed per item on the next start" },
-    ];
+    return [{ label: "Not encrypted", text: `To encrypt this map's files, stop the server and run: ${s.migrate}`, warn: true }];
   }
   return [
-    { label: "At rest", text: s.atRest ? "every store encrypted (SQLCipher 4 pages, sealed records), content sealed per item in the journal" : "in memory: nothing written" },
-    { label: "Root key", text: s.rootPlace },
-    { label: "Data key", text: `version ${s.version}, in the keys folder beside the root key, never in the map's folder or a backup of it` },
+    { label: "Files", text: s.atRest ? "Encrypted" : "Kept in memory only. Nothing is saved." },
+    { label: "Key", text: `Kept in ${s.rootPlace}. Never in the map's folder or its backups.` },
     {
       label: "Recovery",
-      text: s.recovery ? `a copy written ${s.recovery}` : "no copy yet: without one, this map opens only where its key is. npm run vault -- recovery --data <the map's folder> --out <a file you keep elsewhere>",
+      text: s.recovery
+        ? `Copy made ${s.recovery}`
+        : "No copy yet. Without one, the map opens only where its key is. To make one, run: npm run vault -- recovery --data <the map's folder> --out <a file you keep elsewhere>",
       ...(s.recovery || !s.atRest ? {} : { warn: true }),
     },
-    { label: "Stores", text: s.stores.map((x) => `${x.store} (${x.plugin})`).join(", ") || "none yet" },
     { label: "Vault id", text: s.map },
   ];
 }
@@ -80,7 +78,7 @@ const STYLE = sheet(`
 
 const vaultView: Plugin = {
   id: "vault",
-  about: "Shows whether the map is encrypted at rest, and where its keys are.",
+  about: "Shows whether the map is locked, and where its keys are.",
   category: "data",
   inject: ["action.invoke", "slot.fill", "here.set"],
   apply(ctx: Context) {
@@ -136,7 +134,6 @@ const vaultView: Plugin = {
       if (!s || !(plugin.id === "vault" || plugin.ids?.includes("vault"))) return null;
       return html`<section class="dk-sec vt-keys" data-vault=${s.map}>
         <h4>Keys</h4>
-        <p class="dk-dim">${s.migrate ? "This map is kept in clear." : s.atRest ? "This map is encrypted at rest." : "This map is in memory."}</p>
         ${rowsOf(s).map(
           (r) => html`<div class="vt-row" key=${r.label}><span class="vt-label">${r.label}</span><span class=${r.warn ? "vt-text vt-warn" : "vt-text"}>${r.text}</span></div>`,
         )}

@@ -14,7 +14,7 @@ import { STATE, type ScopeState } from "./index.ts";
 
 const serve: Plugin = {
   id: "graph-scope-serve",
-  about: "Lets the page show the record of scoped reads and what is granted.",
+  about: "Lets the page show which plugin read what.",
   category: "data",
   inject: ["graph.reads", STATE, SERVE],
   apply(ctx: Context) {

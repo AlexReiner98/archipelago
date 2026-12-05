@@ -54,7 +54,7 @@ export type About = Omit<ServingConfig, "sayCurrent" | "hot"> & { hot?: Hot; swi
 
 const serving: Plugin<ServingConfig> = {
   id: "serving",
-  about: "Says which map, commit and checkout this server is.",
+  about: "Says which map and which version of the code this server runs.",
   category: "data",
   inject: ["action.register"],
   apply(ctx: Context, config: ServingConfig = {}) {

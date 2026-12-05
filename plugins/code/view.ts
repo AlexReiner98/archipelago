@@ -63,11 +63,11 @@ const STYLE = sheet(`
 /** The state on the page: what the server says, that the tool is off (nothing answers), or that the server can't be read. */
 type Shown = CodeState | { state: "off" | "unread"; why: string };
 
-const OFF: Shown = { state: "off", why: "The code tool is off on the server. Turn it off and on again with the switch on the code plugin's card, in Plugins." };
+const OFF: Shown = { state: "off", why: "The code tool is off on the server. To start it, turn the code plugin off and on again in Plugins." };
 
 const view: Plugin = {
   id: "code",
-  about: "Shows each script an agent ran with the code tool: its source, calls, limits, and result or error.",
+  about: "Shows each script an agent ran with the code tool, and what came of it.",
   category: "agents",
   inject: ["action.invoke", "action.list", "exchange.watch", "here.declare", "here.read", "here.set", "slot.fill"],
   apply(ctx: Context) {
@@ -179,8 +179,8 @@ const view: Plugin = {
       const TONE: Record<string, Tone> = { done: "done", error: "bad", limit: "bad", running: "check", stopped: "off" };
       return html`<${Page}><div class="cs">
         ${title}
-        <p class="cs-lead">What an agent ran with the code tool: each script's result, its calls, its source and its limits. The tool is <b>${word}</b>${on ? html`, and can call <b title=${`It may call: ${state.allow.join(", ") || "nothing"}`}>${state.tools.join(", ") || "nothing now"}</b>${state.limits ? ` (${took(state.limits.time)}, ${state.limits.calls} calls, ${size(state.limits.output)} returned, on ${state.executor})` : ""}` : ""}.</p>
-        ${on && state.refused.last && html`<${Notice} bad>${state.refused.count} refused. Latest: ${state.refused.last.why}</${Notice}>`}
+        <p class="cs-lead" title=${on && state.limits ? `Each script may take ${took(state.limits.time)}, make ${state.limits.calls} calls and return ${size(state.limits.output)}. It runs on ${state.executor}.` : ""}>Scripts agents ran with the code tool. The tool is <b>${word}</b>${on ? html`, and can call <b title=${`It may call: ${state.allow.join(", ") || "nothing"}`}>${state.tools.join(", ") || "nothing now"}</b>` : ""}.</p>
+        ${on && state.refused.last && html`<${Notice} bad>${state.refused.count} turned away. The latest: ${state.refused.last.why}</${Notice}>`}
         ${!on && html`<p class="cs-lead">${shown.why}</p>`}
         ${on && !list.length && html`<p class="cs-lead">No scripts yet. Each one shows here as it runs.</p>`}
         ${list.length > 0 &&
@@ -199,7 +199,7 @@ const view: Plugin = {
             </${Row}>`,
           )}
         </div>`}
-        ${on && html`<p class="cs-note">The latest ${state.keep} scripts are kept in memory only, so they go when the server restarts or the plugin reloads.</p>`}
+        ${on && html`<p class="cs-note">The latest ${state.keep} scripts are kept until the server restarts.</p>`}
       </div></${Page}>`;
     };
 

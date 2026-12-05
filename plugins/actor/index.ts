@@ -15,7 +15,7 @@ export const ACTOR: BaseDef = {
 
 const actor: Plugin = {
   id: "actor",
-  about: "Actors: the people and agents who work on the map.",
+  about: "The people and agents who work on the map.",
   category: "kinds",
   inject: ["types.define", "types.mark"],
   apply(ctx: Context) {

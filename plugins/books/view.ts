@@ -133,7 +133,7 @@ export function tieOut(charges: Item[], entries: Item[], st: Settings): { entrie
 
 const books: Plugin = {
   id: "books-view",
-  about: "The Books view: review card and bank charges, and the shareholder loan they make.",
+  about: "Review card and bank charges, and see what the company owes you.",
   category: "apps",
   inject: ["graph.read", "graph.watch", "action.invoke", "slot.fill"],
   apply(ctx: Context) {
@@ -508,10 +508,10 @@ const books: Plugin = {
             </tbody>
           </table>
           ${!pending.length
-            ? html`<p class="bk-note">In the books${loan.amount ? `: ${$(loan.amount)} owed to you, ${$(loan.hst)} of HST back` : ", not claimed"}. Its entries are under <${Button} link onClick=${() => setTab("loan")}>Shareholder loan</${Button}>.</p>
+            ? html`<p class="bk-note">In the books${loan.amount ? `: ${$(loan.amount)} owed to you, ${$(loan.hst)} of HST back` : ", not claimed"}. See it under <${Button} link onClick=${() => setTab("loan")}>Shareholder loan</${Button}>.</p>
                 <div class="ui-actions">
                   <${Button} onClick=${takeOut}>Take out of the books</${Button}>
-                  <span class="ui-why">Its entries are reversed, and the answer kept to change.</span>
+                  <span class="ui-why">Its loan lines are reversed. Your answer is kept, so you can change it.</span>
                 </div>`
             : html`
                 ${pending.some((c) => c.fields.review === "prefilled") ? html`<p class="bk-note">Filled in from your rule for ${name}. Check it, then book it.</p>` : null}
@@ -549,14 +549,14 @@ const books: Plugin = {
       const toCheck = data.entries.filter((e) => e.fields.hst_check === true && !e.fields.reversed_by).length;
       return html`<div>
         <h2>Shareholder loan</h2>
-        <p class="bk-lead">What the company owes you for business costs you paid on your own card. No interest, repayable on demand. HST in a cost, once the company was registered, can be claimed back by the company (an input tax credit). A wrong entry is reversed by a new one, never deleted.</p>
+        <p class="bk-lead" title="HST claimed back is an input tax credit. A wrong line is reversed by a new one, never deleted.">What the company owes you for business costs you paid yourself. No interest, and you can be repaid at any time. The company claims back the HST on costs made after it registered.</p>
         <div class="bk-tot">
           <span><b>${$(owed)}</b><span class="bk-dim">owed to you</span></span>
           <span><b>${$(hst)}</b><span class="bk-dim">HST to claim back</span></span>
-          <span><b class=${check.ok ? "bk-ok" : "bk-bad"}>${check.ok ? "✓ ties out" : "✗ doesn't tie out"}</b><span class="bk-dim">${check.ok ? "entries = confirmed charges" : `entries ${$(check.entries)}, confirmed charges ${$(check.charges)}`}</span></span>
-          ${toCheck ? html`<span><b class="bk-bad">${toCheck}</b><span class="bk-dim">receipts' HST not known yet: none claimed on them</span></span>` : null}
+          <span><b class=${check.ok ? "bk-ok" : "bk-bad"}>${check.ok ? "✓ ties out" : "✗ doesn't tie out"}</b><span class="bk-dim">${check.ok ? "the loan matches the confirmed charges" : `loan ${$(check.entries)}, confirmed charges ${$(check.charges)}`}</span></span>
+          ${toCheck ? html`<span><b class="bk-bad">${toCheck}</b><span class="bk-dim">receipts with HST not known yet. None is claimed on them.</span></span>` : null}
         </div>
-        ${!data.entries.length ? html`<p class="bk-dim">No entries yet: confirm charges under Review.</p>` : null}
+        ${!data.entries.length ? html`<p class="bk-dim">Nothing owed yet. Confirm charges under Review.</p>` : null}
         <table>
           <thead><tr><th>Date</th><th>Vendor</th><th>What for</th><th class="n">Owed</th><th class="n">HST</th><th class="n">Cost</th><th>Source</th><th></th></tr></thead>
           <tbody>
@@ -575,7 +575,7 @@ const books: Plugin = {
                 <td>${e.fields.kind === "reversal" || struck
                   ? null
                   : asking === e.id
-                    ? html`<span><input placeholder="Why?" value=${why[e.id] ?? ""} onInput=${(ev: Event) => setWhy({ ...why, [e.id]: (ev.target as HTMLInputElement).value })} /> <button class="go" disabled=${!(why[e.id] ?? "").trim()} onClick=${async () => (await act("books.reverse", { entry: e.id, why: why[e.id]!.trim() }, `reversed an entry in the Books view: ${why[e.id]!.trim()}`, () => "Reversed. Its charge is back under Review, in Needs you: answer it again and confirm it.")) && setAsking(undefined)}>Reverse</button></span>`
+                    ? html`<span><input placeholder="Why?" value=${why[e.id] ?? ""} onInput=${(ev: Event) => setWhy({ ...why, [e.id]: (ev.target as HTMLInputElement).value })} /> <button class="go" disabled=${!(why[e.id] ?? "").trim()} onClick=${async () => (await act("books.reverse", { entry: e.id, why: why[e.id]!.trim() }, `reversed a loan line in the Books view: ${why[e.id]!.trim()}`, () => "Reversed. Its charge is back under Review, in Needs you: answer it again and confirm it.")) && setAsking(undefined)}>Reverse</button></span>`
                     : html`<button class="bk-chip" onClick=${() => setAsking(e.id)}>Reverse…</button>`}</td>
               </tr>`;
             })}
@@ -609,7 +609,8 @@ const books: Plugin = {
       const totals = (t: Json | undefined) => Object.entries((t ?? {}) as Record<string, number>);
       return html`<div>
         <h2>Statements</h2>
-        <p class="bk-lead">Import a statement's text. Its lines are added up and checked against the statement's own totals first: if they don't match to the cent, nothing is imported, and you are told by how much. Get the text from the PDF with <code>python -c "import pypdf,sys; print('\\n'.join(p.extract_text() for p in pypdf.PdfReader(sys.argv[1]).pages))" statement.pdf > statement.txt</code>.</p>
+        <p class="bk-lead">Import a statement's text. If its lines don't add up to the statement's totals, nothing is imported, and you see by how much.</p>
+        <details class="bk-dim"><summary>How to get the text from a PDF</summary><code>python -c "import pypdf,sys; print('\\n'.join(p.extract_text() for p in pypdf.PdfReader(sys.argv[1]).pages))" statement.pdf > statement.txt</code></details>
         <div class="bk-field"><label>The statement's text (a .txt file, or paste it)</label><input type="file" accept=".txt,text/plain" onChange=${readFile} /></div>
         <textarea placeholder="…or paste the statement's text here" value=${text} onInput=${(e: Event) => (setText((e.target as HTMLTextAreaElement).value), setChecked(undefined))}></textarea>
         <div class="bk-form" style="padding-left:0; border:0">
@@ -660,11 +661,11 @@ const books: Plugin = {
             ...(draft.hst !== "" ? { hst_pct: Number(draft.hst) } : {}),
           },
           "kept a vendor rule in the Books view",
-          () => "Kept. Charges imported from now on that match it come pre-filled; those already in stay as they are.",
+          () => "Kept. New charges that match it come filled in. Charges already in stay as they are.",
         );
       return html`<div>
         <h2>Vendor rules</h2>
-        <p class="bk-lead">A rule finds a vendor's charges by words in their description and fills in its usual answer. “Ask each time” is for a vendor that sells you both business and personal things.</p>
+        <p class="bk-lead">A rule finds a vendor's charges by words in their description, and fills in your usual answer. Pick “Ask each time” for a vendor that sells you both business and personal things.</p>
         <table>
           <thead><tr><th>Finds</th><th>Vendor</th><th>Answer</th><th>What for</th><th>Kind</th><th>HST</th><th>Receipts</th><th></th></tr></thead>
           <tbody>
@@ -677,7 +678,7 @@ const books: Plugin = {
                 <td>${s(r.fields.expense)}</td>
                 <td>${typeof r.fields.hst_pct === "number" ? `${r.fields.hst_pct}%` : "not sure"}</td>
                 <td>${s(r.fields.receipt)}</td>
-                <td><button class="bk-chip" onClick=${() => act("books.rule", { id: r.id, pattern: s(r.fields.pattern), business: s(r.fields.business) || "ask", ...(r.fields.business === "part" ? { business_pct: n(r.fields.business_pct) } : {}), retire: true }, "retired a vendor rule in the Books view", () => "Retired: it pre-fills nothing from now on.")}>Retire</button></td>
+                <td><button class="bk-chip" onClick=${() => act("books.rule", { id: r.id, pattern: s(r.fields.pattern), business: s(r.fields.business) || "ask", ...(r.fields.business === "part" ? { business_pct: n(r.fields.business_pct) } : {}), retire: true }, "retired a vendor rule in the Books view", () => "Retired. It fills in nothing from now on.")}>Retire</button></td>
               </tr>`,
             )}
           </tbody>
@@ -703,7 +704,7 @@ const books: Plugin = {
       const [end, setEnd] = useState(s(data.settings?.fields.year_end) || "12-31");
       return html`<div>
         <h2>Company</h2>
-        <p class="bk-lead">The dates the books need. A charge made before incorporation is flagged for the accountant; one made before the GST/HST registration has no HST claimed back. They are kept on the map, so changing them here changes the flags.</p>
+        <p class="bk-lead">The dates the books need. Charges from before incorporation are flagged for the accountant. Charges from before the GST/HST registration claim no HST back.</p>
         <div class="bk-field"><label>Incorporated on</label><input type="date" value=${inc} onInput=${(e: Event) => setInc((e.target as HTMLInputElement).value)} /></div>
         <div class="bk-field"><label>GST/HST registration took effect on</label><input type="date" value=${reg} onInput=${(e: Event) => setReg((e.target as HTMLInputElement).value)} /></div>
         <div class="bk-field"><label>Year end (MM-DD)</label><input value=${end} onInput=${(e: Event) => setEnd((e.target as HTMLInputElement).value)} /></div>

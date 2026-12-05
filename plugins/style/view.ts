@@ -49,7 +49,7 @@ const STYLE = sheet(`
 
 const styleView: Plugin = {
   id: "style-view",
-  about: "The style plugin's page shows every colour, type size and mark, day and night.",
+  about: "Shows every colour, type size and mark, in light and dark.",
   category: "look",
   inject: ["slot.fill"],
   apply(ctx: Context) {

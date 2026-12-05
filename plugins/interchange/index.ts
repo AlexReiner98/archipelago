@@ -23,7 +23,7 @@ const isFact = (f: Json): f is Fact =>
 
 const interchange: Plugin = {
   id: "interchange",
-  about: "Brings in a whole map from elsewhere, as one change that can be undone.",
+  about: "Brings in a whole map from elsewhere, in one change you can undo.",
   category: "data",
   inject: ["action.register"],
   apply(ctx: Context) {

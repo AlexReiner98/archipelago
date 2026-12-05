@@ -90,7 +90,7 @@ const traceOf = (calls: readonly Call[]): Json =>
 
 const code: Plugin<CodeConfig> = {
   id: "code",
-  about: "A trial tool: an agent sends one script that makes several reads of the map and returns only what it needs.",
+  about: "A trial tool: an agent sends one script to read many things from the map at once.",
   category: "agents",
   inject: [HOST, EXECUTOR, "action.register"],
   apply(ctx: Context, config: CodeConfig = {}) {

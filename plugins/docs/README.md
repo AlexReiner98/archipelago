@@ -51,9 +51,9 @@ a link to its page; one row is open at a time.
   irreversible when an effect its own plugin declares for it can't be
   undone; a plugin never marks another's. The list on the plugin's page
   names them when it is off, since its actions aren't registered then.
-  With none, a card says "No outside effects declared", which isn't "none":
-  nothing checks them. A plugin whose module failed to import says its
-  effects can't be read.
+  With none, a card says "It says it does nothing outside the map", which
+  isn't "none": nothing checks it. A plugin whose module failed to import
+  says what it does outside the map is unknown.
 - **Counts that open, live where they can be:** views (each opens its
   tab), parts of views, items of its kinds on the map (each kind opens the
   Map on it, through `find.query`), kinds of link, actions, nodes for
@@ -75,7 +75,7 @@ a link to its page; one row is open at a time.
   | `views` | Ways to look at the map |
   | `kinds` | What the map can hold, and the links between items |
   | `agents` | How agents reach the map, and what it says to them |
-  | `data` | How items are made, checked, traced, kept, brought in and synced |
+  | `data` | Making, checking, keeping and syncing items |
   | `apps` | Work built on the map for one job |
   | `look` | Colours, type and themes |
   | `system` | What the page and the map stand on |
@@ -101,8 +101,8 @@ a link to its page; one row is open at a time.
   named for its folder.
 - **A change that failed** (the loader's swap,
   [spec/loader.md](../../spec/loader.md), or a hot reload whose new version
-  doesn't start): the card says "Kept what ran
-  before", when and why, until a change works. A plugin that didn't unload
+  doesn't start): the card says "Its last change
+  failed, so the one before still runs", when and why, until a change works. A plugin that didn't unload
   cleanly says "Off until a restart" instead of "Failed", and is in Needs
   attention. Both are read from the runtime (`runtime.swaps`), shown on the
   plugin's page, and said by the `plugins` tool. They are in memory, so a
@@ -114,8 +114,9 @@ a link to its page; one row is open at a time.
   forgotten, so failing again is a new time; a docs plugin that reloads
   sees its failures anew.
 - **A plugin's page** opens from its name (`docs.plugin`, a `here` key): what
-  it adds with counts, its actions and what each takes in words, where
-  its nodes speak, the newest run, the plugins it stands on and that use it,
+  it adds with counts, its actions and what each takes in words (folded:
+  they are written for agents), where its nodes speak, the newest run, the
+  plugins it stands on and that use it,
   and its wiring last, folded.
 - **Composable.** A row's end (beside its fold) is the slot `docs.card.head`,
   what it shows opened `docs.card`, a plugin's page `docs.page`, all `many`; each fill gets

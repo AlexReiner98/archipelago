@@ -438,24 +438,23 @@ test("the root key from the system's key store: Windows keeps it as a DPAPI blob
 });
 
 test("the page: the top bar says no recovery copy until one is written, then encrypted; the vault's page says where the keys are", () => {
-  const s: Status = { map: "v1", atRest: true, root: "windows", rootPlace: "Windows, under your sign-in (DPAPI)", version: 1, stores: [{ store: "graph.sqlite", plugin: "graph" }] };
+  const s: Status = { map: "v1", atRest: true, root: "windows", rootPlace: "Windows, under your sign-in", version: 1, stores: [{ store: "graph.sqlite", plugin: "graph" }] };
   assert.deepEqual([lineOf(s)!.text, lineOf(s)!.tone], ["No recovery copy", "todo"]);
-  assert.match(lineOf(s)!.title, /DPAPI/);
+  assert.match(lineOf(s)!.title, /kept in Windows, under your sign-in/);
   const kept = lineOf({ ...s, recovery: "2026-12-03T10:00:00.000Z" })!;
   assert.deepEqual([kept.text, kept.tone], ["Encrypted", "done"]);
-  assert.match(kept.title, /recovery copy written 2026-12-03/);
+  assert.match(kept.title, /Recovery copy made 2026-12-03/);
   assert.equal(lineOf(undefined), undefined);
   assert.deepEqual([lineOf({ ...s, atRest: false, root: "memory" })!.text, lineOf({ ...s, atRest: false, root: "memory" })!.tone], ["In memory", "off"]);
   const rows = rowsOf(s);
   assert.equal(rows.find((r) => r.label === "Recovery")!.warn, true);
-  assert.match(rows.find((r) => r.label === "Stores")!.text, /graph\.sqlite \(graph\)/);
   assert.equal(rowsOf({ ...s, recovery: "2026-12-03T10:00:00.000Z" }).find((r) => r.label === "Recovery")!.warn, undefined);
   // A map kept in clear: the header says so, and the Plugins view gives the command that moves it.
   const clear: Status = { ...s, atRest: false, root: "memory", migrate: "npm run vault -- migrate --data /home/me/maps/m" };
-  assert.deepEqual([lineOf(clear)!.text, lineOf(clear)!.tone], ["In clear", "bad"]);
+  assert.deepEqual([lineOf(clear)!.text, lineOf(clear)!.tone], ["Not encrypted", "bad"]);
   assert.match(lineOf(clear)!.title, /npm run vault -- migrate --data \/home\/me\/maps\/m/);
-  const row = rowsOf(clear).find((r) => r.label === "In clear")!;
+  const row = rowsOf(clear).find((r) => r.label === "Not encrypted")!;
   assert.equal(row.warn, true);
   assert.match(row.text, /migrate --data/);
-  assert.deepEqual(rowsOf(clear).map((r) => r.label), ["In clear", "At rest"], "no keys yet to show");
+  assert.deepEqual(rowsOf(clear).map((r) => r.label), ["Not encrypted"], "no keys yet to show");
 });

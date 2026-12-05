@@ -122,7 +122,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 const view: Plugin = {
   id: "history",
-  about: "What changed on the map between two points in its log, and an item as it was at each.",
+  about: "Compare the map now with how it was before.",
   category: "system",
   inject: ["slot.fill", "here.declare", "here.read", "here.set", "action.invoke"],
   apply(ctx: Context) {
@@ -140,7 +140,7 @@ const view: Plugin = {
       key: BY,
       scope: "page",
       value: { enum: ["item", "change"] },
-      doc: "How the Then view shows what changed: item, each item that differs (the default), or change, each change set with its steps.",
+      doc: "How the Then view shows what changed: item, each item that differs (the default), or change, each change with its steps.",
     });
 
     const read = <O extends Json>(action: string, input: Json) =>
@@ -221,9 +221,9 @@ const view: Plugin = {
           setErr((e as Error).message);
         }
       };
-      if (!sets) return err ? html`<div class="th-err">${err}</div>` : html`<div class="th-empty">Reading the log…</div>`;
+      if (!sets) return err ? html`<div class="th-err">${err}</div>` : html`<div class="th-empty">Reading what changed…</div>`;
       return html`
-        ${!!sets[0] && sets[0].e.seq > from + 1 && html`<div class="th-empty">The sets before ${sets[0].e.id} were folded: By item shows their net change.</div>`}
+        ${!!sets[0] && sets[0].e.seq > from + 1 && html`<div class="th-empty">Changes before ${sets[0].e.id} are left out here. By item shows them.</div>`}
         ${sets.map((s) => html`<${SetRows} key=${s.e.id} e=${s.e} all=${s.steps} names=${names} only=${only} />`)}
         ${err && html`<div class="th-err">${err}</div>`}
         ${next && html`<button class="th-btn th-more" onClick=${() => void more()}>more changes</button>`}
@@ -268,15 +268,22 @@ const view: Plugin = {
       </div>`;
     };
 
-    const Row = ({ d, from, to, only }: { d: Difference; from: number; to: number; only(seq: number): void }) => {
+    const Row = ({ d, from, to, only, titles }: { d: Difference; from: number; to: number; only(seq: number): void; titles: ReadonlyMap<string, string> }) => {
+      // A link is said by its ends' names: "Pick a site part of Plan".
+      const end = (k: string) => {
+        const f = d.fields.find((x) => x.field === k);
+        const v = f?.after ?? f?.before;
+        return typeof v === "string" ? titles.get(v) ?? v : undefined;
+      };
+      const ends = !d.title && end("from") && end("to") ? `${end("from")} ${(d.type ?? "linked to").replace(/_/g, " ")} ${end("to")}` : undefined;
       const [open, setOpen] = useState(false);
       return html`
         <div class=${`th-it ${d.change}`}>
           <button class="th-fold" aria-expanded=${open} title=${open ? "Fold" : "Show the item whole, then and after"} onClick=${() => setOpen(!open)}>${MARKS.fold()}</button>
           <span class=${`th-mk ${d.change}`} title=${d.change}>${MARK[d.change]}</span>
-          <span class="x" title=${d.id} onClick=${() => d.change !== "gone" && openItem(d.id)}>${d.title ?? d.id}</span>
+          <span class="x" title=${d.id} onClick=${() => d.change !== "gone" && openItem(d.id)}>${ends ?? d.title ?? d.id}</span>
           <span class="th-n">${d.type ?? ""}</span>
-          <span class="th-n" title=${`Change sets between that touched it: ${d.changes.join(", ")}`}>
+          <span class="th-n" title=${`Changes to it: ${d.changes.join(", ")}`}>
             ${d.changes.slice(0, 4).map((c) => html`<button class="th-id" title=${`Show ${c} alone, with its steps`} onClick=${() => only(Number(c.slice(1)))}>${c}</button> `)}${d.changes.length > 4 ? "…" : ""}
           </span>
         </div>
@@ -327,26 +334,27 @@ const view: Plugin = {
       };
       const quick = (q: Quick, label: string) => html`<button class="th-btn" onClick=${() => setFrom(pickAt(q, Date.now()))}>${label}</button>`;
       const c = diff ? counts(diff.items) : undefined;
+      const titles = new Map((diff?.items ?? []).flatMap((d) => (d.title ? [[d.id, d.title] as const] : [])));
       return html`<${Page}><div class="th">
         <h2>Then</h2>
-        <p class="th-lead">What changed on the map between two points, read back from the log. Pick where to start; it runs to now unless you say otherwise.</p>
+        <p class="th-lead">What changed on the map since a time you pick.</p>
         <div class="th-pick">
           <label for="th-from">From</label>
-          <span><input id="th-from" class="th-in" value=${from} title="c120, a seq, or a time such as 2026-11-20 or 2026-11-20T14:00" onChange=${(e: Event) => setFrom((e.target as HTMLInputElement).value.trim())} />${quick("hour", "An hour ago")}${quick("today", "Today")}${quick("week", "A week ago")}</span>
+          <span><input id="th-from" class="th-in" value=${from} title="A date such as 2026-11-20, a time such as 2026-11-20T14:00, or a change such as c120" onChange=${(e: Event) => setFrom((e.target as HTMLInputElement).value.trim())} />${quick("hour", "An hour ago")}${quick("today", "Today")}${quick("week", "A week ago")}</span>
           <label for="th-to">To</label>
-          <span><input id="th-to" class="th-in" value=${to} title="now, c120, a seq, or a time" onChange=${(e: Event) => setTo((e.target as HTMLInputElement).value.trim() || "now")} /></span>
+          <span><input id="th-to" class="th-in" value=${to} title="now, a date, a time, or a change such as c120" onChange=${(e: Event) => setTo((e.target as HTMLInputElement).value.trim() || "now")} /></span>
         </div>
         ${err && html`<p class="th-err">${err}</p>`}
-        ${busy && !diff && html`<p class="th-lead">Reading the log…</p>`}
+        ${busy && !diff && html`<p class="th-lead">Reading what changed…</p>`}
         ${diff &&
-        html`<p class="th-lead" title="Both points are read back from the log, which is the truth: the map's tables are its projection">
-          From ${when(diff.from.time)} (c${diff.from.seq}) to ${when(diff.to.time)} (c${diff.to.seq}): <b>${plural(diff.sets, "change set")}</b>, and <b>${plural(diff.total, "item")}</b> differ${c && diff.total ? `: ${c.made} made, ${c.changed} changed, ${c.gone} gone${diff.next ? " in the first page" : ""}` : ""}.
+        html`<p class="th-lead" title=${`From change c${diff.from.seq} to c${diff.to.seq}`}>
+          From ${when(diff.from.time)} to ${when(diff.to.time)}: <b>${plural(diff.sets, "change")}</b>, and <b>${plural(diff.total, "item")}</b> differ${c && diff.total ? `: ${c.made} made, ${c.changed} changed, ${c.gone} gone${diff.next ? " in the first page" : ""}` : ""}.
         </p>`}
-        ${diff && html`<${Filter} label="Show" value=${by} onPick=${(k: By) => set.set(BY, k)} items=${[["item", "By item", diff.total], ["change", "By change set", diff.sets]] as const} />`}
+        ${diff && html`<${Filter} label="Show" value=${by} onPick=${(k: By) => set.set(BY, k)} items=${[["item", "By item", diff.total], ["change", "By change", diff.sets]] as const} />`}
         ${diff && by === "change" && html`<div class="ui-list th-list"><${Sets} key=${`${diff.from.seq}-${diff.to.seq}`} from=${diff.from.seq} to=${diff.to.seq} only=${only} /></div>`}
         ${diff && by === "item" && html`<div class="ui-list th-list">
           ${diff.total === 0 && html`<div class="th-empty">Nothing differs between these two points.</div>`}
-          ${diff.items.map((d) => html`<${Row} key=${d.id} d=${d} from=${diff.from.seq} to=${diff.to.seq} only=${only} />`)}
+          ${diff.items.map((d) => html`<${Row} key=${d.id} d=${d} from=${diff.from.seq} to=${diff.to.seq} only=${only} titles=${titles} />`)}
         </div>`}
         ${by === "item" && diff?.next && html`<button class="th-btn th-more" onClick=${() => void more()}>Show more items</button>`}
       </div></${Page}>`;

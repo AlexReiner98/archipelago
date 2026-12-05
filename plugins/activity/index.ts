@@ -92,7 +92,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 const activity: Plugin = {
   id: "activity",
-  about: "What agents are doing and what they changed, with an undo on each change.",
+  about: "Shows what agents and people changed, with an undo on each change.",
   category: "views",
   inject: ["slot.fill", "slot.read", "here.read", "here.set", "exchange.read", "exchange.watch", "graph.read", "graph.watch", "action.invoke", "bridge.link"],
   apply(ctx: Context) {
@@ -137,7 +137,12 @@ const activity: Plugin = {
     /** The titles not known yet of the items shown, by id: one bounded read. */
     const loadTitles = async () => {
       const want = new Set<string>();
-      for (const c of changes) for (const t of touches(c.facts)) if (!t.title && !titles.has(t.id)) want.add(t.id);
+      for (const c of changes)
+        for (const t of touches(c.facts)) {
+          if (!t.title && !titles.has(t.id)) want.add(t.id);
+          // A link is said by its ends' names.
+          for (const [f, v] of t.fields) if ((f === "from" || f === "to") && typeof v === "string" && !titles.has(v)) want.add(v);
+        }
       const ids = [...want].slice(0, LIMIT_MAX);
       if (!ids.length) return;
       const items = await graph.get(ids);
@@ -209,7 +214,7 @@ const activity: Plugin = {
     const UndoButton = ({ c }: { c: Change }) => {
       const s = standing(c);
       if (!s.button) return html`<span class="av-dim" title=${`undone by ${c.undoneBy}`}>by ${c.undoneBy}</span>`;
-      return html`<button class="av-btn" disabled=${busy.has(c.id)} title=${s.button === "redo" ? `Undo this undo: ${c.header.undoes} stands again` : `Apply the inverse of ${c.id}`} onClick=${(e: Event) => (e.stopPropagation(), void undo(c))}>${s.button}</button>`;
+      return html`<button class="av-btn" disabled=${busy.has(c.id)} title=${s.button === "redo" ? `Bring back ${c.header.undoes}` : `Take back ${c.id}`} onClick=${(e: Event) => (e.stopPropagation(), void undo(c))}>${s.button}</button>`;
     };
     /** Undo in the view: a quiet link, or what undid it. */
     const UndoLink = ({ c }: { c: Change }) => {
@@ -241,8 +246,14 @@ const activity: Plugin = {
       const s = standing(c);
       const err = refused.get(c.id);
       const t = touches(c.facts);
+      const nameOf = (id: string) => t.find((y) => y.id === id)?.title ?? (titles.get(id) || id);
+      /** A link's ends, when the touch is a link: said as "Pick a site part of Plan". */
+      const ends = (x: (typeof t)[number]) => {
+        const from = x.fields.find(([f]) => f === "from")?.[1], to = x.fields.find(([f]) => f === "to")?.[1];
+        return typeof from === "string" && typeof to === "string" ? `${nameOf(from)} ${(x.type ?? "linked to").replace(/_/g, " ")} ${nameOf(to)}` : undefined;
+      };
       const test = attested(c.header);
-      const who = test ? `a test's result: ${test.test} at ${test.version}` : `${c.header.actor.kind} ${c.header.actor.id}, on ${c.header.authority.of}'s say${c.header.authority.basis ? `: ${c.header.authority.basis}` : ""}`;
+      const who = test ? `a test's result: ${test.test} at ${test.version}` : `${c.header.actor.kind} ${c.header.actor.id}, ${c.header.authority.of === "human" ? `told by a person${c.header.authority.basis ? `: ${c.header.authority.basis}` : ""}` : "on its own"}`;
       return html`<div class=${`av-ch ${s.state}`}>
         <div class="av-said">
           <div><b>${c.header.action}</b>${c.header.undoes ? ` undoes ${c.header.undoes}:` : ""} ${c.header.reason}</div>
@@ -256,8 +267,8 @@ const activity: Plugin = {
           ${t.slice(0, 6).map(
             (x) => html`<div class="av-item" key=${x.id}>
               <span class="k">${x.kind === "new" ? "+" : x.kind === "gone" ? "−" : "~"}</span>
-              ${x.kind === "gone" ? html`<span class="i">${x.title ?? (titles.get(x.id) || x.id)}</span>` : html`<${Button} link onClick=${() => openItem(x.id)}><span class="i">${x.title ?? (titles.get(x.id) || x.id)}</span></${Button}>`}
-              <span class="f">${x.fields
+              ${ends(x) ? html`<span class="i">${ends(x)}</span>` : x.kind === "gone" ? html`<span class="i">${x.title ?? (titles.get(x.id) || x.id)}</span>` : html`<${Button} link onClick=${() => openItem(x.id)}><span class="i">${x.title ?? (titles.get(x.id) || x.id)}</span></${Button}>`}
+              <span class="f">${ends(x) ? "" : x.fields
                 .filter(([f]) => f !== "title" || x.kind === "set")
                 .map(([f, v]) => `${f} ${brief(v, 40)}`)
                 .join(" · ")}</span>
@@ -285,7 +296,7 @@ const activity: Plugin = {
         open=${open}
         onToggle=${onToggle}>
         ${g.changes.length ? html`<div class="av-changes">${g.changes.map((c) => html`<${ChangeRows} key=${c.id} c=${c} />`)}</div>` : html`<p class="av-dim">This run changed nothing on the map.</p>`}
-        ${g.key.startsWith("run:") && harnessOn() && html`<div class="av-run-acts"><${Button} onClick=${() => openRun(g.key.slice(4))}>Open in the harness</${Button}></div>`}
+        ${g.key.startsWith("run:") && harnessOn() && html`<div class="av-run-acts"><${Button} onClick=${() => openRun(g.key.slice(4))}>Open its run</${Button}></div>`}
       </${Row}>`;
     };
 
@@ -319,7 +330,7 @@ const activity: Plugin = {
           ["all", "All runs", groups.length],
         ] as const} />
         ${shown.length === 0
-          ? html`<p class="av-lead">Nothing yet. When an agent runs or anyone changes the map, it shows here, each change with its undo.</p>`
+          ? html`<p class="av-lead">Nothing yet. Changes show here as agents and people make them.</p>`
           : html`<div class="ui-list">${shown.map((g) => html`<${GroupRow} key=${g.key} g=${g} now=${store.now} open=${isOpen(g.key)} onToggle=${() => toggle(g)} />`)}</div>`}
         ${store.next && html`<p><${Button} onClick=${() => void more()}>Show older changes</${Button}></p>`}
       </div></${UiPage}>`;
@@ -347,7 +358,7 @@ const activity: Plugin = {
           <span class="go" onClick=${() => set.set(KEYS.view, VIEW)} title=${`${live.length} live, ${open.length} open but quiet`}>
             <span class=${live.length ? "av-open" : ""}>●</span> ${live.length}${newest ? html` · ${runName(newest)}` : " live"}
           </span>
-          <span class=${up === "open" ? "up" : "down"} title=${up === "open" ? "The page reaches the server" : "The page lost the server; it tries again"}>${up === "open" ? "● linked" : "✕ no link"}</span>
+          <span class=${up === "open" ? "up" : "down"} title=${up === "open" ? "The page reaches the server" : "The page lost the server. It keeps trying."}>${up === "open" ? "● connected" : "✕ not connected"}</span>
           <span class="sp"></span>
           ${last &&
           html`<span class="go" onClick=${() => set.set(KEYS.view, VIEW)} title=${`${last.id} · ${last.header.reason}`}>

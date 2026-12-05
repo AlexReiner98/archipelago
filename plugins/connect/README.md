@@ -13,7 +13,7 @@ says so, live, and opens it in the harness view.
 
 ```
 no run ─▶ Field: ○ Nothing on the map yet
-            Connect Claude Code   MCP · Hooks (copy) · ○ waiting
+            Connect Claude Code   Map tools · Reporting (copy) · ○ waiting
 first run begins ─▶ ◐ First run · <its name>  open ─▶ Harness, on that run
 ```
 
@@ -28,10 +28,10 @@ first run begins ─▶ ◐ First run · <its name>  open ─▶ Harness, on tha
 
 ## What is copied
 
-- **MCP**: one line for a terminal, `claude mcp add --scope user --transport
+- **Map tools** (the MCP line): one line for a terminal, `claude mcp add --scope user --transport
   http archipelago <mcp>`, with an `Authorization` header where the server
   takes a token.
-- **Hooks**: a settings file, to merge into `~/.claude/settings.json`:
+- **Reporting** (the hooks): a settings file, to merge into `~/.claude/settings.json`:
   every event Claude Code sends ([claude-code](../claude-code/README.md))
   as a command hook, `command`. Where the server takes a token, its `env`
   sets `ARCHIPELAGO_TOKEN`, which the hook script sends.

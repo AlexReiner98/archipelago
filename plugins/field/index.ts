@@ -130,7 +130,7 @@ const recall = (key: string): Json | undefined => {
 
 const fieldPlugin: Plugin = {
   id: "field",
-  about: "The Landscape view: the whole map as particles, settled by gather, repel, springs, flow and collide.",
+  about: "The Landscape: the whole map drawn as a moving picture.",
   category: "views",
   inject: ["find.index", "here.read", "here.set", "here.declare", "slot.fill", "slot.declare", "slot.read"],
   apply(ctx: Context) {
@@ -174,7 +174,7 @@ const fieldPlugin: Plugin = {
         const links = linkNames.split(" ").filter(Boolean);
         return [
           { key: "start", title: "start", doc: "What is drawn, and where particles start.", dials: START },
-          { key: "find", title: "find", doc: "While the find line has words: what it finds, and how much round it, is all that is laid out.", dials: FIND },
+          { key: "find", title: "find", doc: "While you search, only what it finds, and what is near it, is drawn.", dials: FIND },
           ...BEHAVIOURS.map((b) => ({ key: b.name, title: b.name, doc: b.doc, behaviour: b, dials: b.dials({ links }) })),
           { key: "run", title: "run", doc: "How the run cools and moves.", dials: RUN },
           { key: "draw", title: "draw", doc: "How particles, links and words are drawn.", dials: DRAW },
@@ -352,7 +352,7 @@ const fieldPlugin: Plugin = {
           ${!result.items.length && html`<div class="fl-empty">${index.ready()
             ? html`<div class="fl-none"><div class="fl-say" title="Items come as agents and people add them.">Nothing on the map yet</div><${Slot} name=${EMPTY} /></div>`
             : html`<div class="fl-say">Reading the map…</div>`}</div>`}
-          ${result.items.length > 0 && !laid.items.length && html`<div class="fl-empty"><div class="fl-say" title=${q.trim() ? "Find finds nothing here: change its words." : "The legend hides everything: open its filter."}>Nothing shown</div></div>`}
+          ${result.items.length > 0 && !laid.items.length && html`<div class="fl-empty"><div class="fl-say" title=${q.trim() ? "Your search finds nothing here. Change its words." : "The filter hides everything. Open it to show more."}>Nothing shown</div></div>`}
         </div>
       `;
     };
@@ -415,7 +415,7 @@ const fieldPlugin: Plugin = {
       const g = engineNow?.graph() ?? { n: Math.min(CHECK_MOST, index.run("is:open", CHECK_MOST).items.length) };
       return html`<section class="dk-sec">
         <h4>Behaviours, and the rule they keep</h4>
-        <p class="dk-dim">Each behaviour lowers an energy of its own, and its push is that energy's downhill slope, so the run settles where the pushes balance. Checked by test/field.test.ts on every change, and here on ${engineNow ? `the map in Field (its first ${Math.min(CHECK_MOST, g.n)} of ${g.n} particles)` : `the map's first ${g.n} items`}, with the dials as they are.</p>
+        <p class="dk-dim" title=${`Each behaviour lowers an energy of its own, and pushes down its slope. Checked by test/field.test.ts on every change, and here on ${engineNow ? `the map in Field (its first ${Math.min(CHECK_MOST, g.n)} of ${g.n} particles)` : `the map's first ${g.n} items`}.`}>Each behaviour pushes the picture toward calm, so it settles where the pushes balance. This checks that on your map, with the dials as they are.</p>
         ${BEHAVIOURS.map((b) => {
           const v = verdicts[b.name], on = (S[`on_${b.name}`] ?? (b.on ? 1 : 0)) > 0;
           const says = !v ? "checking…" : v.ok ? "✓ descends" : v.rises ? `✕ rises at step ${v.firstRise} (${v.rises} times)` : `✕ push off its slope by ${Math.round(v.slope * 100)}%`;

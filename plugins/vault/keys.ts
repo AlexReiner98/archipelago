@@ -28,7 +28,7 @@ import { dataKeyAad, unwrap, wrap, type Wrapped } from "./crypto.ts";
 export type RootPlace = "windows" | "macos" | "linux" | "env" | "given" | "memory";
 
 export const ROOT_PLACES: Record<RootPlace, string> = {
-  windows: "Windows, under your sign-in (DPAPI)",
+  windows: "Windows, under your sign-in",
   macos: "the macOS Keychain",
   linux: "the Secret Service",
   env: "ARCHIPELAGO_ROOT_KEY",

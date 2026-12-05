@@ -109,7 +109,7 @@ export function fill(template: string, vars: Record<string, string>): string {
 
 const words: Plugin<WordsConfig> = {
   id: "words",
-  about: "Nodes whose words live on the map, so they can be edited there.",
+  about: "Keeps what the map says to agents as text on the map, so you can edit it.",
   category: "agents",
   inject: ["graph.read", "graph.watch", "agent.node", "action.register", "action.invoke"],
   async apply(ctx: Context, config: WordsConfig = {}) {

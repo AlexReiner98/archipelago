@@ -39,7 +39,7 @@ export function brief(docs: PluginDoc[]): string {
 
 const tool: Plugin = {
   id: "docs-tool",
-  about: "Lets agents read what every running plugin is for and what it adds.",
+  about: "Lets agents read what every plugin is for and what it adds.",
   category: "views",
   inject: [HOST, KEY],
   apply(ctx: Context) {

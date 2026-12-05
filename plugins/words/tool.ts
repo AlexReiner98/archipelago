@@ -23,7 +23,7 @@ const standing = (i: Item) => i.type === TYPE && i.fields.status !== "retired" &
 
 const tool: Plugin = {
   id: "words-tool",
-  about: "Lets agents ask for a map node's whole words, when only its line was said.",
+  about: "Lets agents read the whole of a message when only its first line was given.",
   category: "agents",
   inject: [HOST, HEARD, "graph.read"],
   apply(ctx: Context) {

@@ -82,7 +82,7 @@ const STYLE = sheet(`
 
 const syncView: Plugin = {
   id: "sync",
-  about: "Shows which map this one syncs with, when it last did, and what both had changed.",
+  about: "Shows which map this one syncs with, and when it last did.",
   category: "data",
   inject: ["action.invoke", "slot.fill"],
   apply(ctx: Context) {
@@ -111,18 +111,18 @@ const syncView: Plugin = {
       if (!line || !status) return null;
       const conflicts = status.peers.some((p) => (runOf(p)?.conflicts.length ?? 0) > 0);
       return html`<details class=${`sy ${TOP.end}`}>
-        <summary class=${`ui-top-item ${conflicts ? "bad" : "done"}`} title="What this map syncs with: npm run map -- sync">${MARKS[conflicts ? "bad" : "done"]()}<span class="ui-top-words">${line.replace(/^⇄ /, "Synced with ")}</span></summary>
+        <summary class=${`ui-top-item ${conflicts ? "bad" : "done"}`} title="What this map syncs with">${MARKS[conflicts ? "bad" : "done"]()}<span class="ui-top-words">${line.replace(/^⇄ /, "Synced with ")}</span></summary>
         <div class="pop">
           ${status.peers.map((p) => {
             const run = runOf(p);
             return html`<div class="peer" key=${p.id}>
-              <div><b>${p.name}</b> <span class="d">${p.synced ? ago(p.synced, now) : "never"}${run ? ` · ${run.got} in, ${run.gave} out` : ""}</span></div>
+              <div><b>${p.name}</b> <span class="d">${p.synced ? ago(p.synced, now) : "never"}${run ? ` · ${run.got} changes in, ${run.gave} out` : ""}</span></div>
               ${run?.conflicts.length
-                ? html`<div class="d">Changed on both, the later kept:</div><ul>${run.conflicts.map((c, i) => html`<li key=${i}>${c.what}: ${c.kept}</li>`)}</ul>`
-                : html`<div class="d">Nothing changed on both.</div>`}
+                ? html`<div class="d">Changed on both maps. The later change was kept:</div><ul>${run.conflicts.map((c, i) => html`<li key=${i}>${c.what}: ${c.kept}</li>`)}</ul>`
+                : html`<div class="d">No conflicts.</div>`}
             </div>`;
           })}
-          <div class="hint">Each copy is in Activity under agent:sync/…, with its undo. Sync again: <code>npm run map -- sync ${status.peers[0]?.name ?? "<map|url>"}</code></div>
+          <div class="hint">Each sync is in Activity, where you can undo it. To sync again, run <code>npm run map -- sync ${status.peers[0]?.name ?? "<map|url>"}</code></div>
         </div>
       </details>`;
     };

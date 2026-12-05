@@ -207,8 +207,8 @@ test("declared effects: shown on or off, and only a plugin's own effects mark it
   assert.equal(w.actions.find((a) => a.name === "words.set")!.irreversible, true);
   assert.equal(on.find((d) => d.id === "graph")!.actions.find((a) => a.name === "graph.x")!.irreversible, undefined);
   // None declared is not the same as a module that couldn't be read.
-  assert.equal(effectsMissing(on.find((d) => d.id === "graph")!), "No outside effects declared.");
-  assert.match(effectsMissing(on.find((d) => d.id === "broken")!)!, /can't be read/);
+  assert.equal(effectsMissing(on.find((d) => d.id === "graph")!), "It says it does nothing outside the map.");
+  assert.match(effectsMissing(on.find((d) => d.id === "broken")!)!, /is unknown/);
   // Agents: the line names the action, and the whole entry holds every effect.
   const plugins = tools.find((t) => t.name === "plugins")!;
   assert.match((await plugins.call({}, undefined)).text, /^words \(active\).*; irreversible: words\.set;/m);
@@ -238,9 +238,9 @@ test("cards: each half's effects on the one card, and what undo does in words", 
   ]);
   assert.deepEqual(joined!.effects!.map((x) => x.undo), ["yes", "no"]);
   assert.match(effectsMissing(joined!)!, /there may be more/);
-  assert.equal(effectsMissing(plain!), "No outside effects declared.");
+  assert.equal(effectsMissing(plain!), "It says it does nothing outside the map.");
   assert.equal(effectsMissing(doc({ effects: [e("yes")] })), undefined);
-  assert.deepEqual(countsOf(joined!).find((c) => c.key === "actions")!.items, [{ title: "Make a token (irreversible)" }]);
+  assert.deepEqual(countsOf(joined!).find((c) => c.key === "actions")!.items, [{ title: "Make a token (can't be undone)" }]);
   assert.deepEqual((["yes", "partly", "no"] as const).map((u) => undoTag(e(u))), ["undo takes it back", "undo takes back part", "can't be undone"]);
   assert.ok(matches(joined!, "can't be undone"));
   assert.ok(matches(joined!, "connect-write.x"));
@@ -294,7 +294,7 @@ test("cards: what a plugin adds, as counts, live where they can be, each opening
     { key: "kinds", label: "140+ items", items: [{ title: "work: 40", query: "type:work" }, { title: "branch (a kind of work): 100+", query: "type:branch" }] },
     { key: "links", label: "1 kind of link", items: [{ title: "part_of" }] },
     { key: "actions", label: "1 action", items: [{ title: "Make an item" }] },
-    { key: "says", label: "3 nodes for agents", to: { title: "Context interface", view: "harness" } },
+    { key: "says", label: "3 messages for agents", to: { title: "Context interface", view: "harness" } },
     { key: "run", label: "last run: said 3 times, 1 act", to: { title: "the run", view: "harness", run: "r1" } },
     { key: "used", label: "used by 1 plugin", items: [{ title: "user", plugin: "user" }] },
   ]);
@@ -556,7 +556,7 @@ test("byFolder: a card carries its folder's origin, and the failing half's error
   assert.deepEqual(card!.origin, origin);
   assert.equal(card!.error, "boom");
   assert.equal(card!.failedAt, "2026-11-27T10:00:00Z");
-  assert.deepEqual(failureOf(card!)!.look, ["plugins/w/view.ts:3, where it threw", "the browser's console"]);
+  assert.deepEqual(failureOf(card!)!.look, ["plugins/w/view.ts:3, where it broke", "the browser's console"]);
   assert.deepEqual(card!.stack, ["Error: boom"]);
   assert.equal(failureOf(doc({})), undefined);
 });
@@ -586,7 +586,7 @@ test("a change that failed says what was kept, and a plugin that won't unload sa
   assert.notEqual(digest(rt), was, "the view reads again, though nothing reloaded");
   const kept = card("good");
   assert.equal(kept.state, "active");
-  assert.equal(keptWords(kept, Date.parse(kept.kept!.time) + 120_000), "Kept what ran before, 2 min ago: good didn't import: no such file");
+  assert.equal(keptWords(kept, Date.parse(kept.kept!.time) + 120_000), "Its last change failed 2 min ago, so the one before still runs: good didn't import: no such file");
   assert.equal(stateWords(kept), undefined);
   assert.match(brief([kept]), /its last change failed and what ran before was kept: good didn't import/);
 

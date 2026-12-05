@@ -34,7 +34,7 @@ their new values (∅ cleared).
   (`openAtFirst`). Each other is its one row until a click opens it, so
   the page opens on what is happening now.
 - It meets the harness through `here.run`: a run picked here is the run the
-  harness shows, and "Open in the harness" opens it there. The harness shows what was
+  harness shows, and "Open its run" opens it there. The harness shows what was
   said and done in a run; this shows what it changed. The harness is the
   learning loop's, a plugin folder of its own: without it, a run has no
   such button, and picking one only sets `here.run`. An item opens on the

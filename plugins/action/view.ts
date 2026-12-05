@@ -36,7 +36,7 @@ const STYLE = sheet(`
 
 const view: Plugin = {
   id: "action",
-  about: "Shows the record of refused changes, on each plugin's page.",
+  about: "Shows the changes that were turned away, on each plugin's page.",
   category: "system",
   inject: ["action.refusals", "bridge.link", "slot.fill"],
   apply(ctx: Context) {
@@ -81,7 +81,7 @@ const view: Plugin = {
       const ids = plugin.ids ?? [plugin.id];
       const rows = useRefusals(self ? [{}] : ids.map((by) => ({ by })));
       if (rows === undefined) return null;
-      if (rows === null) return self ? html`<section class="dk-sec ar"><h4>Refused</h4><p class="ar-dim">The record of refusals can't be read now.</p></section>` : null;
+      if (rows === null) return self ? html`<section class="dk-sec ar"><h4>Refused</h4><p class="ar-dim">This list can't be read right now.</p></section>` : null;
       if (!rows.length && !self) return null;
       return html`<section class="dk-sec ar">
         <h4>Refused</h4>
@@ -99,7 +99,7 @@ const view: Plugin = {
               )}
             </table></div>`
           : html`<p class="ar-dim">Nothing refused yet.</p>`}
-        <p class="ar-dim">The newest refusals are kept in memory, so the record starts again when the server restarts.</p>
+        <p class="ar-dim">Kept until the server restarts.</p>
       </section>`;
     };
 

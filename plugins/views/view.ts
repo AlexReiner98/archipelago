@@ -64,7 +64,7 @@ const STYLE = sheet(`
 
 const views_: Plugin<Config> = {
   id: "views",
-  about: "Views: pick one, and the whole page changes to it. Home opens first.",
+  about: "Pick a view, and the whole page changes to it.",
   category: "views",
   inject: ["slot.fill", "slot.read", "slot.arrange", "here.declare", "here.read", "here.set", "find.index", "find.offer"],
   apply(ctx: Context, config: Config = {}) {

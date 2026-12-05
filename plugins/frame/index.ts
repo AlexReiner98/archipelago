@@ -78,7 +78,7 @@ function useRegions(read: SlotRead) {
 
 const frame: Plugin = {
   id: "frame",
-  about: "The page's layout: a top, a bottom, two sides, a center, and a layer over them.",
+  about: "Lays out the page: a top bar, sides, a centre and a bottom bar.",
   category: "system",
   inject: ["slot.fill", "slot.read", "here.read", "here.set", "here.declare"],
   apply(ctx: Context, config: { folded?: string[]; wait?: boolean } = {}) {

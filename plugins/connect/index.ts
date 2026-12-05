@@ -95,7 +95,7 @@ export const proxyScript = () => besideAdapter("proxy.ts");
 
 const connect: Plugin = {
   id: "connect",
-  about: "How Claude Code reaches this map: the MCP line and the hooks, for a person to copy.",
+  about: "Connects Claude Code to this map.",
   category: "agents",
   // Its writer (write.ts) writes the files; a token action is the host's, which says nothing here of what undo does.
   effects: [

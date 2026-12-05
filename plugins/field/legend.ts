@@ -83,8 +83,8 @@ export function Legend({ facets, hide, set, dials, look }: { facets: Facets; hid
   };
   const [open, setOpenTab] = useState<false | "filter" | "dials">(false);
   const tabs = html`
-    <button class=${`ln${open === "filter" ? " on" : ""}`} onClick=${() => setOpenTab(open === "filter" ? false : "filter")} aria-expanded=${open === "filter"} title="Every type, status, kind and link, each a switch">filter ${fd(open === "filter", true)}</button>
-    <button class=${`ln${open === "dials" ? " on" : ""}`} onClick=${() => setOpenTab(open === "dials" ? false : "dials")} aria-expanded=${open === "dials"} title="The layout's dials: how it settles and draws">dials ${fd(open === "dials", true)}</button>
+    <button class=${`ln${open === "filter" ? " on" : ""}`} onClick=${() => setOpenTab(open === "filter" ? false : "filter")} aria-expanded=${open === "filter"} title="Show or hide kinds of item, statuses and links">filter ${fd(open === "filter", true)}</button>
+    <button class=${`ln${open === "dials" ? " on" : ""}`} onClick=${() => setOpenTab(open === "dials" ? false : "dials")} aria-expanded=${open === "dials"} title="How the picture moves and looks">dials ${fd(open === "dials", true)}</button>
   `;
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const any = Object.keys(hide).length > 0;

@@ -77,11 +77,11 @@ exchange's journal is written as sealed records (records.ts).
 `vault-status.keys` (status.ts, its own entry: the vault starts before the
 action plugin) says where the keys are, never a key. The page
 ([view.ts](view.ts)) shows a fact at the end of the top bar: "Encrypted",
-ticked; "No recovery copy", tinted, until one is written; "In clear", in the
-failed colour, when a map waits to be moved. A click opens the vault's page
-in the Plugins view, where a section "Keys" (a fill of `docs.page`) says the
-root key's place, the data key's version, each store and its plugin,
-whether a recovery copy was written and how to write one, and for a map in
-clear the command that moves it.
+ticked; "No recovery copy", tinted, until one is written; "Not encrypted",
+in the failed colour, when a map waits to be moved. A click opens the
+vault's page in the Plugins view, where a section "Keys" (a fill of
+`docs.page`) says where the root key is kept, whether a recovery copy was
+made and how to make one, and for a map in clear the command that moves
+it.
 
 Tests: `test/vault.test.ts`, `test/migrate.test.ts`. Node only, but view.ts.

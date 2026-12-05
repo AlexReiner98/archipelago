@@ -78,7 +78,7 @@ export function read(line: string): Sent | undefined {
 
 const proc: Plugin = {
   id: "code-process",
-  about: "Runs each of the code tool's scripts in a process of its own, with limits. It isn't a security boundary.",
+  about: "Runs each script of the code tool on its own, with limits.",
   category: "agents",
   effects: [
     {

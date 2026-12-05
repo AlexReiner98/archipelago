@@ -105,7 +105,7 @@ const SHEET = sheet(`
 
 const guidePlugin: Plugin = {
   id: "guide",
-  about: "The guide for new people: the repository's own docs, in order, then every plugin's README.",
+  about: "The guide for newcomers: how Archipelago works, then each plugin.",
   category: "views",
   inject: [KEY, "slot.fill", "here.declare", "here.read", "here.set"],
   apply(ctx: Context) {

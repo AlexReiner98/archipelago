@@ -155,7 +155,7 @@ export function parts(d: Deps) {
         ${entries.map((e) => {
           const test = attested(e.header);
           const who = test ? `test at ${test.version.slice(0, 7)}` : e.header.actor.kind === "person" ? e.header.actor.id.replace(/^person:/, "") : e.header.actor.id;
-          const whose = test ? `a test's result · ${test.test} at ${test.version}` : `${e.header.actor.kind} · ${e.header.authority.of === "human" ? `told: ${e.header.authority.basis}` : "own judgment"}`;
+          const whose = test ? `a test's result · ${test.test} at ${test.version}` : `${e.header.actor.kind} · ${e.header.authority.of === "human" ? `told: ${e.header.authority.basis}` : "on its own judgment"}`;
           const undone = !!e.undoneBy;
           return html`
             <div class=${`ip-change${undone ? " undone" : ""}`} key=${e.id}>
@@ -165,7 +165,7 @@ export function parts(d: Deps) {
                 ${e.header.undoes && html`<span class="ip-dim">undo</span>`}
                 ${undone
                   ? html`<span class="ip-dim ip-right" title=${`Undone by ${e.undoneBy}`}>undone</span>`
-                  : html`<button class="ip-undo ip-right" title="Apply its inverse as a new change" onClick=${() => undo(e)}>${e.header.undoes ? "redo" : "undo"}</button>`}
+                  : html`<button class="ip-undo ip-right" title="Take this change back" onClick=${() => undo(e)}>${e.header.undoes ? "redo" : "undo"}</button>`}
               </div>
               <div class="ip-why" title=${e.header.reason}>${e.header.reason}</div>
               ${lines(id, e.facts).map((l) => html`<div class="ip-line"><${LineView} l=${l} /></div>`)}

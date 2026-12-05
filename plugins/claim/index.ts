@@ -132,7 +132,7 @@ const move = (id: Id, field: string, old: Json | undefined, now: Json | undefine
 
 const claim: Plugin<ClaimConfig> = {
   id: "claim",
-  about: "Agents on one repository agree on a shared plan, kept on the map: who holds which file, and what for. A write to a file another live run holds is refused.",
+  about: "Agents in one repository say which files they will change, so they don't collide.",
   category: "agents",
   inject: ["agent.node", "action.register", "action.invoke", "exchange.watch", "graph.read", "graph.watch", "types.define"],
   async apply(ctx: Context, config: ClaimConfig = {}) {
