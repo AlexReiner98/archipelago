@@ -16,26 +16,28 @@ Under it, each item it touched: + made, − removed, ~ fields set, with
 their new values (∅ cleared).
 
 - Runs come from `exchange.read` (50), change sets from the journal's
-  `history.list` (100 a page, "older changes" for the next). Both follow
+  `history.list` (100 a page, "Show older changes" for the next). Both follow
   live: `exchange.watch` for runs, `graph.watch` for changes. Titles of the
   items touched are read by id through `graph.read`.
-- "since" on a change set opens the Then view ([history](../history/README.md))
+- "Changes since" on a change set opens the Then view ([history](../history/README.md))
   from just before it: what changed on the map since, item by item. It sets
   the page key `history.from` and the view; without the history view
   loaded, nothing opens.
 - Undo runs `history.undo` through `action.invoke`, on the person's
-  authority; on an undo the button says redo. A refusal shows under the
+  authority; on an undo the link says Redo. A refusal shows under the
   set, such as `graph.conflict` when a later change moved the same field.
   People write nothing else here.
-- Runs that changed nothing and aren't live are hidden behind "+ N quiet".
+- Built from the shared parts (`sdk/ui.ts`): a `Page`, a `Filter` of
+  "Changed the map" (runs that changed something, and live ones) and "All
+  runs", and each run a `Row` saying Live, Quiet or Ended in words.
 - Open at first: the newest group, every live run, and the run picked
-  (`openAtFirst`). Each other folds to its one line (▸) until a click
-  opens it, so the page opens on what is happening now.
+  (`openAtFirst`). Each other is its one row until a click opens it, so
+  the page opens on what is happening now.
 - It meets the harness through `here.run`: a run picked here is the run the
-  harness shows, and `⇢ harness` opens it there. The harness shows what was
+  harness shows, and "Open in the harness" opens it there. The harness shows what was
   said and done in a run; this shows what it changed. The harness is the
   learning loop's, a plugin folder of its own: without it, a run has no
-  `⇢ harness`, and picking one only sets `here.run`. An item opens on the
+  such button, and picking one only sets `here.run`. An item opens on the
   Map (`here.item`).
 - The connection is the bridge client's own key `bridge.link`
   ([bridge](../bridge/README.md)).
