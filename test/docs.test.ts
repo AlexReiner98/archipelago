@@ -13,7 +13,7 @@ import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader } from "../runtime/loader.ts";
 import docs, { KEY, type DocsRead } from "../plugins/docs/index.ts";
 import tool, { brief } from "../plugins/docs/tool.ts";
-import { ago, byFolder, countsOf, effectsMissing, failureOf, fieldsOf, foundation, keptWords, listsOf, matches, originWords, stateWords, undoTag, usedBy, uses } from "../plugins/docs/cards.ts";
+import { ago, byFolder, countsOf, effectsMissing, failureOf, fieldsOf, foundation, keptWords, listsOf, matches, originWords, stateWords, undoTag, usedBy, uses, shows, statusOf } from "../plugins/docs/cards.ts";
 import { origins } from "../plugins/docs/origin.ts";
 import { activityOf, digest, failureKey, folderOf, irreversibleActions, keyDoc, reference, Seen, shortPath, shownConfig, stackOf, type PluginDoc } from "../plugins/docs/read.ts";
 import type { ExchangeRead, ExchangeWatch } from "../spec/exchange.ts";
@@ -584,4 +584,21 @@ test("a change that failed says what was kept, and a plugin that won't unload sa
   const [joined] = byFolder([{ ...kept, folder: "x" }, { ...stuck, folder: "x" }]);
   assert.ok(joined!.stuck && joined!.kept);
   await loader.apply([]);
+});
+
+test("a plugin's status in one word: what needs the person first, then on or off as its switch reads it", () => {
+  const word = (over: Partial<PluginDoc>) => statusOf(doc(over));
+  assert.deepEqual(word({}), { tone: "done", words: "On" });
+  assert.deepEqual(word({ state: "failed", error: "boom" }), { tone: "bad", words: "Failed" });
+  assert.deepEqual(word({ state: "waiting" }), { tone: "todo", words: "Waiting" });
+  assert.deepEqual(word({ stuck: "Off until a restart" }), { tone: "todo", words: "Restart" });
+  assert.deepEqual(word({ state: "off" }), { tone: "off", words: "Off" });
+  // Two halves, one off: on, as its switch shows it.
+  const half = { id: "p", side: "page", off: true }, other = { id: "p", side: "server", off: false };
+  assert.equal(word({ state: "off", entries: [half, other] }).words, "On");
+  assert.equal(word({ state: "off", entries: [half, { ...other, off: true }] }).words, "Off");
+  assert.ok(shows(doc({ state: "waiting" }), "trouble"));
+  assert.ok(!shows(doc({}), "trouble"));
+  assert.ok(shows(doc({ state: "off" }), "off") && !shows(doc({ state: "off" }), "on"));
+  assert.ok(shows(doc({ state: "off" }), "all"));
 });

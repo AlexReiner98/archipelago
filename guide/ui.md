@@ -55,7 +55,7 @@ Use these before writing your own. If one doesn't fit, change it in
 | `Tabs` | The sections of a view (arrow keys move between them) |
 | `Filter` | Which items of a list to show, with counts |
 | `Status` | Where an item stands, a drawn mark and words: `todo`, `check`, `done`, `bad`, `off` |
-| `Row` | One item of a list, which opens; `flash` marks the one just changed |
+| `Row` | One item of a list, which opens; `flash` marks the one just changed; `wide` when no item has an answer |
 | `Field`, `Choice` | A labelled question (its control gets the label's id), and a few answers all in view |
 | `Button` | `primary` once per screen; `link` for Undo and the like |
 | `Notice` | A message that belongs above the list, such as a sync problem |

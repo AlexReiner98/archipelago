@@ -75,8 +75,11 @@ export const UI_CSS = `
 .ui-row-fold svg { width:12px; height:12px; transition:transform .15s ease-out; }
 .ui-row.open .ui-row-fold svg { transform:rotate(90deg); }
 .ui-row-body { padding:0 var(--space-5) var(--space-5) calc(7.5rem + var(--space-5) + var(--space-5)); }
+.ui-row.wide > .ui-row-head { grid-template-columns:7.5rem minmax(0, 1fr) auto 1rem; }
+.ui-row.wide .ui-row-answer { display:none; }
+.ui-row.wide .ui-row-detail { white-space:normal; }
 @container (max-width: 44rem) {
-  .ui-row-head { grid-template-columns:auto minmax(0, 1fr) auto 1rem; gap:var(--space-4); }
+  .ui-row-head, .ui-row.wide > .ui-row-head { grid-template-columns:auto minmax(0, 1fr) auto 1rem; gap:var(--space-4); }
   .ui-row-answer { display:none; }
   .ui-row-body { padding:0 var(--space-5) var(--space-5); }
 }
@@ -218,17 +221,19 @@ export function Status({ tone, children }: { tone: Tone; children: ComponentChil
  * One thing in a list: its status first, then what it is, what was chosen
  * for it, and its figure on the right. The whole row opens it; what it holds
  * shows inside its frame while open. With no answer the column is left
- * empty: the status already says so. `flash` marks a row that just changed;
- * `onKeyDown` hears keys anywhere in the row while it is open.
+ * empty: the status already says so. In a list whose items have no answer,
+ * `wide` gives its column to the title, and the detail wraps. `flash` marks
+ * a row that just changed; `onKeyDown` hears keys anywhere in the row while
+ * it is open. A click in `aside` (a switch) doesn't open the row.
  */
-export function Row({ status, title, detail, answer, aside, open, flash, onToggle, onKeyDown, children }: { status: ComponentChildren; title: ComponentChildren; detail?: ComponentChildren; answer?: ComponentChildren; aside?: ComponentChildren; open?: boolean; flash?: boolean; onToggle?: () => void; onKeyDown?: (e: KeyboardEvent) => void; children?: ComponentChildren }) {
+export function Row({ status, title, detail, answer, aside, wide, open, flash, onToggle, onKeyDown, children }: { status: ComponentChildren; title: ComponentChildren; detail?: ComponentChildren; answer?: ComponentChildren; aside?: ComponentChildren; wide?: boolean; open?: boolean; flash?: boolean; onToggle?: () => void; onKeyDown?: (e: KeyboardEvent) => void; children?: ComponentChildren }) {
   const key = (e: KeyboardEvent) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onToggle?.());
-  return html`<div class=${`ui-row${open ? " open" : ""}${flash ? " flash" : ""}`} onKeyDown=${open ? onKeyDown : undefined}>
+  return html`<div class=${`ui-row${wide ? " wide" : ""}${open ? " open" : ""}${flash ? " flash" : ""}`} onKeyDown=${open ? onKeyDown : undefined}>
     <div class="ui-row-head" role="button" tabindex="0" aria-expanded=${!!open} onClick=${onToggle} onKeyDown=${key}>
       <span>${status}</span>
       <span><div class="ui-row-title">${title}</div>${detail ? html`<div class="ui-row-detail">${detail}</div>` : null}</span>
       <span class="ui-row-answer">${answer}</span>
-      <span class="ui-row-aside">${aside}</span>
+      <span class="ui-row-aside" onClick=${(e: Event) => e.target !== e.currentTarget && e.stopPropagation()}>${aside}</span>
       <span class="ui-row-fold">${MARKS.fold()}</span>
     </div>
     ${open ? html`<div class="ui-row-body">${children}</div>` : null}

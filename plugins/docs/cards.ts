@@ -13,6 +13,25 @@ import { shortPath, type PluginDoc } from "./read.ts";
 /** Whether a plugin has a problem: it waits for another, or failed. */
 export const troubled = (doc: PluginDoc) => doc.state === "waiting" || doc.state === "failed" || !!doc.error;
 
+/**
+ * Where a plugin stands, in one word, for its row's status: what needs the
+ * person (a restart, a failure, a wait) first and tinted, then on or off.
+ */
+export function statusOf(doc: PluginDoc): { tone: "todo" | "bad" | "done" | "off"; words: string } {
+  if (doc.stuck) return { tone: "todo", words: "Restart" };
+  if (doc.error || doc.state === "failed") return { tone: "bad", words: "Failed" };
+  if (doc.state === "waiting") return { tone: "todo", words: "Waiting" };
+  // As its switch reads it: a card of several entries is on while any is.
+  const off = doc.entries?.length ? doc.entries.every((e) => e.off) : doc.state === "off";
+  if (off) return { tone: "off", words: "Off" };
+  return { tone: "done", words: "On" };
+}
+
+/** Which plugins the view's filter shows. */
+export type Show = "all" | "on" | "off" | "trouble";
+export const shows = (doc: PluginDoc, show: Show): boolean =>
+  show === "all" || (show === "trouble" ? ["todo", "bad"].includes(statusOf(doc).tone) : statusOf(doc).words.toLowerCase() === show);
+
 /** What a plugin's state means to a person, when it isn't simply running. */
 export function stateWords(doc: PluginDoc): string | undefined {
   if (doc.stuck) return doc.stuck;
