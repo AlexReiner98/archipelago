@@ -83,6 +83,7 @@ const STYLE = sheet(`
 const syncView: Plugin = {
   id: "sync",
   about: "Shows which map this one syncs with, when it last did, and what both had changed.",
+  category: "data",
   inject: ["action.invoke", "slot.fill"],
   apply(ctx: Context) {
     addUi(ctx);

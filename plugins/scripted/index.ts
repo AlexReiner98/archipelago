@@ -68,6 +68,7 @@ export interface ScriptedPlay {
 const scripted: Plugin = {
   id: "scripted",
   about: "Plays a run with no model: a script, or a recorded run again.",
+  category: "agents",
   inject: ["agent.run", "exchange.read"],
   apply(ctx: Context) {
     const read = ctx.get<ExchangeRead>("exchange.read");

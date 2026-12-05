@@ -79,6 +79,7 @@ function useRegions(read: SlotRead) {
 const frame: Plugin = {
   id: "frame",
   about: "The page's layout: a top, a bottom, two sides, a center, and a layer over them.",
+  category: "system",
   inject: ["slot.fill", "slot.read", "here.read", "here.set", "here.declare"],
   apply(ctx: Context, config: { folded?: string[]; wait?: boolean } = {}) {
     // Until a view is first picked, a waiting frame shows nothing in the center (center.ts).

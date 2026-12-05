@@ -310,6 +310,7 @@ export function summary(p: Parsed): Json {
 const books: Plugin = {
   id: "books",
   about: "Bookkeeping for a small company: statements checked against their totals, charges reviewed, and a shareholder loan.",
+  category: "apps",
   inject: ["action.register", "graph.read", "types.define"],
   apply(ctx: Context) {
     const register = ctx.get<ActionRegister>("action.register");

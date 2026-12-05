@@ -51,6 +51,7 @@ export async function record(graph: GraphRead, call: ActionContext, type: string
 const page: Plugin = {
   id: "page",
   about: "Turns the page's plugins on and off, as a change that can be undone.",
+  category: "system",
   inject: ["types.define", "graph.read", "action.register"],
   apply(ctx: Context) {
     ctx.get<TypesDefine>("types.define").flavour(PAGE);

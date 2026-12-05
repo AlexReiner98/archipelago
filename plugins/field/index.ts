@@ -131,6 +131,7 @@ const recall = (key: string): Json | undefined => {
 const fieldPlugin: Plugin = {
   id: "field",
   about: "The Landscape view: the whole map as particles, settled by gather, repel, springs, flow and collide.",
+  category: "views",
   inject: ["find.index", "here.read", "here.set", "here.declare", "slot.fill", "slot.declare", "slot.read"],
   apply(ctx: Context) {
     addUi(ctx);

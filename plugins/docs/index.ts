@@ -102,6 +102,7 @@ async function logOf(file: string | undefined, started: number): Promise<string>
 const docs: Plugin<DocsConfig> = {
   id: "docs",
   about: "Shows every running plugin: what it is for and what it adds.",
+  category: "views",
   inject: ["action.list", "agent.tree", "types.read", "graph.read", "graph.watch", "exchange.read", "exchange.watch", "loader.tree"],
   apply(ctx: Context, config: DocsConfig = {}) {
     const actions = ctx.get<ActionList>("action.list");

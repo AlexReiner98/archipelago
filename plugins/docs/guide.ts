@@ -106,6 +106,7 @@ const SHEET = sheet(`
 const guidePlugin: Plugin = {
   id: "guide",
   about: "The guide for new people: the repository's own docs, in order, then every plugin's README.",
+  category: "views",
   inject: [KEY, "slot.fill", "here.declare", "here.read", "here.set"],
   apply(ctx: Context) {
     const server = ctx.get<DocsRead>(KEY);

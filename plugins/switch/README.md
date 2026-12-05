@@ -13,7 +13,7 @@ switch ─▶ switch.set ─▶ page item (as page.set writes it) ─▶ page fo
 |---|---|---|
 | [server.ts](server.ts) | server | `switch.set`, the flavour `server`, and following it. Injects `types.define`, `graph.read`, `graph.watch`, `action.register`, `loader.tree`, `loader.entries` |
 | [view.ts](view.ts) | page | The switch: a fill of `docs.card.head`; the kinds without a plugin: a fill of `docs.list`. Injects `action.invoke`, `slot.fill` |
-| [ties.ts](ties.ts) | both | What stands on what between cards, what stops, what is needed, what a card leaves without a type, and which untyped kinds are no card's (`orphans`) |
+| [ties.ts](ties.ts) | both | What stops when a card goes off, what a card leaves without a type, and which untyped kinds are no card's (`orphans`); what stands on what and what is needed come from the docs plugin's cards.ts, which lists only what can be turned off |
 
 - **`switch.set`** takes `{ page?, server?, on }`: entry ids of each
   runtime's config tree, and `on` (`null`: as the template has it). The

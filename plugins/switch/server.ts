@@ -75,6 +75,7 @@ export interface SwitchInput {
 const sw: Plugin<SwitchConfig> = {
   id: "switch",
   about: "Turns a plugin on or off, on the page and the server, as a change that can be undone.",
+  category: "system",
   inject: ["types.define", "graph.read", "graph.watch", "action.register", "loader.tree", "loader.entries"],
   apply(ctx: Context, config: SwitchConfig = {}) {
     const more = config.locked ?? [];

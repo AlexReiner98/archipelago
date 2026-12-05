@@ -32,6 +32,7 @@ export function taskWords(task: Item, hubs: Item[]): string {
 const hub: Plugin = {
   id: "hub",
   about: "Finds the larger work an agent's task is part of.",
+  category: "agents",
   inject: ["agent.facts", "agent.node", "graph.read"],
   apply(ctx: Context) {
     const graph = ctx.get<GraphRead>("graph.read");

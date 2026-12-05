@@ -45,6 +45,7 @@ const STYLE = sheet(`
 const view: Plugin = {
   id: "origin",
   about: "On the item page: who made an item, and the run and call it was told in.",
+  category: "data",
   inject: ["find.index", "here.read", "here.set", "slot.fill", "action.invoke"],
   apply(ctx: Context) {
     const index = ctx.get<FindIndex>("find.index");

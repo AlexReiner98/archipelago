@@ -73,6 +73,7 @@ const STYLE = sheet(`
 const vaultView: Plugin = {
   id: "vault",
   about: "Shows whether the map is encrypted at rest, and where its keys are.",
+  category: "data",
   inject: ["action.invoke", "slot.fill"],
   apply(ctx: Context) {
     addUi(ctx);

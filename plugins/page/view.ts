@@ -14,6 +14,7 @@ import { overlay, TYPE, type Changes } from "./overlay.ts";
 const page: Plugin = {
   id: "page",
   about: "Turns the page's plugins on and off, as a change that can be undone.",
+  category: "system",
   inject: ["find.index", "loader.tree", "loader.entries"],
   apply(ctx: Context) {
     const index = ctx.get<FindIndex>("find.index");

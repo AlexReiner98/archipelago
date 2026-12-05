@@ -27,6 +27,7 @@ export interface RendererConfig {
 const renderer: Plugin<RendererConfig> = {
   id: "renderer",
   about: "Draws the page's views.",
+  category: "system",
   inject: ["here.read"],
   apply(ctx: Context, config: RendererConfig = {}) {
     const here = ctx.get<HereRead>("here.read");

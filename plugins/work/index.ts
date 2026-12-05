@@ -24,6 +24,7 @@ export const WORK: BaseDef = {
 const work: Plugin = {
   id: "work",
   about: "Work items: tasks and steps, with their status.",
+  category: "kinds",
   inject: ["types.define", "types.mark"],
   apply(ctx: Context) {
     ctx.get<TypesDefine>("types.define").base(WORK);

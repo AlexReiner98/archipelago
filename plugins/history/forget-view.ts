@@ -74,6 +74,7 @@ const STYLE = sheet(`
 const forgetView: Plugin = {
   id: "forget",
   about: "Forgets an item from its page: what goes, what stays, which reasons go with it, confirmed by its title. Never undone.",
+  category: "system",
   inject: ["find.index", "here.read", "slot.fill", "action.invoke"],
   apply(ctx: Context) {
     const index = ctx.get<FindIndex>("find.index");

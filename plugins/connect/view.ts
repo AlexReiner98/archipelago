@@ -90,6 +90,7 @@ const hidden = (text: string, token: string | undefined) => text.replaceAll(TOKE
 const connectView: Plugin = {
   id: "connect",
   about: "The first moments of a new map: connect Claude Code, then see the first run land.",
+  category: "agents",
   effects: [
     { does: "Asks the host for an access token, and shows it once.", starts: "When you press Make a token, on a map whose host makes tokens for the page.", undo: "no" },
   ],

@@ -18,6 +18,7 @@ export const LINKS: LinkDef[] = [
 const links: Plugin = {
   id: "links",
   about: "The kinds of link between items: part of, depends on, waits on, bears on, about, supersedes.",
+  category: "kinds",
   inject: ["types.define", "types.acyclic"],
   apply(ctx: Context) {
     const define = ctx.get<TypesDefine>("types.define");

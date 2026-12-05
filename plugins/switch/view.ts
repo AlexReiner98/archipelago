@@ -66,6 +66,7 @@ const SHEET = sheet(`
 const sw: Plugin = {
   id: "switch",
   about: "Turns a plugin on or off, on the page and the server, as a change that can be undone.",
+  category: "system",
   inject: ["action.invoke", "slot.fill"],
   apply(ctx: Context) {
     addUi(ctx);

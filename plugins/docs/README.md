@@ -59,10 +59,30 @@ a link to its page; one row is open at a time.
   Map on it, through `find.query`), kinds of link, actions, nodes for
   agents (opens the context interface), what it did in the newest run (opens the
   run in the context interface, through `here.run`), and how many plugins use it.
-- **Lists:** needs attention (waiting or failed) first, only when there
-  are any; then features; then the foundation, the plugins that provide
-  one of the spec's interfaces. Each by name. A plugin added from outside
-  this repository (the fiber's `source` isn't under its root) is tagged.
+- **Only what a person can turn on or off** (`listed`): a plugin with a
+  switch that the view, its switch and undo don't stand on (`needed`, from
+  `ROOTS`). The rest (the graph, the bridge, the frame, the history…) is
+  left out while it runs; one that fails or waits is listed, since that
+  needs the person. Its page still opens from the links in other rows.
+- **Lists by category:** needs attention (waiting, failed, off until a
+  restart) first, only when there are any; then one list per category, in
+  `CATEGORIES` order, each by name. Each plugin declares its category
+  (`category` on the plugin, beside `about`; a theme made with `theme()` is
+  "look"), and a test holds every plugin in this repository to one of them:
+
+  | Category | What is in it |
+  |---|---|
+  | `views` | Ways to look at the map |
+  | `kinds` | What the map can hold, and the links between items |
+  | `agents` | How agents reach the map, and what it says to them |
+  | `data` | How items are made, checked, traced, kept, brought in and synced |
+  | `apps` | Work built on the map for one job |
+  | `look` | Colours, type and themes |
+  | `system` | What the page and the map stand on |
+
+  A plugin that declares none, or one not listed, shows under "Other". A
+  plugin added from outside this repository (the fiber's `source` isn't
+  under its root) is tagged.
 - **Where it came from**, in one quiet line in an opened row: "This
   repository at 3f2a1c9, changed 2 days ago", or "Outside: my-plugins
   v1.2.0, changed today", and "edited …, not committed" when its folder has

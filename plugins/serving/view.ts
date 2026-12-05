@@ -113,6 +113,7 @@ const STYLE = sheet(`
 const servingView: Plugin<{ hot?: PageHot } | undefined> = {
   id: "serving",
   about: "Shows which map, commit and checkout the page is talking to.",
+  category: "data",
   inject: ["action.invoke", "slot.fill"],
   apply(ctx: Context, config) {
     addUi(ctx);

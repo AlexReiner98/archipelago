@@ -56,6 +56,7 @@ const frameFile = fileURLToPath(new URL("./frame.ts", import.meta.url));
 const boxServer: Plugin<BoxServerConfig> = {
   id: "box-server",
   about: "Serves plugins' own views from an origin of their own, sealed off from the page.",
+  category: "system",
   async apply(ctx: Context, config: BoxServerConfig) {
     const folders = new Map(Object.entries(config.folders ?? {}).map(([name, dir]) => [name, resolve(dir)]));
     const policy = boxPolicy(config.ancestors ?? []);

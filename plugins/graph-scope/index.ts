@@ -61,6 +61,7 @@ const refused = (message: string) => new Refused({ code: TYPE_NOT_GRANTED, messa
 const graphScope: Plugin<GraphScopeConfig> = {
   id: "graph-scope",
   about: "Lets a plugin read only the types granted to it, and records each of those reads.",
+  category: "data",
   inject: ["graph.read"],
   apply(ctx: Context, config: GraphScopeConfig = {}) {
     const graph = ctx.get<GraphRead>("graph.read");

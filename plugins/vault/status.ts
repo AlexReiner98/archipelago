@@ -18,6 +18,7 @@ export const STATUS = "vault-status.keys";
 const status: Plugin = {
   id: "vault-status",
   about: "Says where the map's keys are: never a key.",
+  category: "data",
   inject: ["vault.store", "action.register"],
   apply(ctx: Context) {
     const vault = ctx.get<VaultStore>("vault.store");

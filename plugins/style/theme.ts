@@ -57,6 +57,7 @@ export function theme(id: string, about: string, seeds: Seeds): Plugin {
   return {
     id,
     about,
+    category: "look",
     apply(ctx: Context) {
       if (typeof document === "undefined") return;
       ctx.effect(() => {

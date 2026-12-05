@@ -6,22 +6,9 @@
  * card that stands on it, and the ones that stand on those.
  */
 import type { EntryDoc, PluginDoc } from "../docs/read.ts";
+import { needed, ROOTS, standsOn } from "../docs/cards.ts";
 
-/**
- * What the Plugins view and its switch stand on, besides themselves: the
- * view (docs), the switch, the page following its item (page), undo
- * (history), and the frame that draws the regions views show in (frame).
- * Turning one of these, or anything they stand on, off here would stop the
- * switch that turns it back on.
- */
-export const ROOTS = ["docs", "switch", "page", "history", "frame"];
-
-/** The cards `doc` stands on, by name: those it uses, and those whose slots it fills. */
-export function standsOn(doc: PluginDoc, all: PluginDoc[]): string[] {
-  const owner = new Map(all.flatMap((d) => (d.slots?.declares ?? []).map((s) => [s.name, d.id] as const)));
-  const slots = (doc.slots?.fills ?? []).map((f) => owner.get(f.slot)).filter((x): x is string => !!x);
-  return [...new Set([...(doc.uses ?? []), ...slots])].filter((x) => x !== doc.id);
-}
+export { needed, ROOTS, standsOn };
 
 const isOff = (d: PluginDoc) => !!d.entries?.length && d.entries.every((e) => e.off);
 
@@ -39,19 +26,6 @@ export function stops(id: string, all: PluginDoc[]): string[] {
     edge = next;
   }
   return [...out].sort();
-}
-
-/** The cards the switch can't turn off: the roots, and all they stand on. */
-export function needed(all: PluginDoc[], roots = ROOTS): Set<string> {
-  const by = new Map(all.map((d) => [d.id, d]));
-  const out = new Set<string>();
-  const walk = (id: string) => {
-    if (out.has(id) || !by.has(id)) return;
-    out.add(id);
-    for (const x of standsOn(by.get(id)!, all)) walk(x);
-  };
-  roots.forEach(walk);
-  return out;
 }
 
 /** What `switch.set` takes to turn a card on or off: its entries, by the runtime each is in. */

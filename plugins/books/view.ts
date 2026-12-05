@@ -134,6 +134,7 @@ export function tieOut(charges: Item[], entries: Item[], st: Settings): { entrie
 const books: Plugin = {
   id: "books-view",
   about: "The Books view: review card and bank charges, and the shareholder loan they make.",
+  category: "apps",
   inject: ["graph.read", "graph.watch", "action.invoke", "slot.fill"],
   apply(ctx: Context) {
     const graph = ctx.get<GraphRead>("graph.read");

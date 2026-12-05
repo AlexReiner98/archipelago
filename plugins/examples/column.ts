@@ -26,6 +26,7 @@ html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:
 const column: Plugin = {
   id: "column",
   about: "An example to copy: a page layout of your own.",
+  category: "views",
   inject: ["slot.fill", "slot.read"],
   apply(ctx: Context) {
     const read = ctx.get<SlotRead>("slot.read");

@@ -73,6 +73,7 @@ const excludeOf = (folder: string) =>
 const connectWrite: Plugin<ConnectWriteConfig> = {
   id: "connect-write",
   about: "Writes each connected folder's Claude Code settings, and takes them out when it is disconnected.",
+  category: "agents",
   effects: [
     {
       does: "Writes this map's hooks and MCP server into each connected folder's Claude Code settings, and their lines into its Git exclude file, or takes them out.",

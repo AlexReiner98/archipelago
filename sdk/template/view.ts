@@ -15,6 +15,7 @@ const SHOWN = 100;
 const plugin: Plugin = {
   id: "my-plugin",
   about: "Shows the plants, and when each was last watered.",
+  category: "apps",
   inject: ["action.invoke", "graph.read", "graph.watch", "slot.fill"],
   apply(ctx: Context) {
     const graph = ctx.get<GraphRead>("graph.read");

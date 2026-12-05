@@ -68,6 +68,7 @@ const OFF: Shown = { state: "off", why: "The code tool is off on the server. Tur
 const view: Plugin = {
   id: "code",
   about: "Shows each script an agent ran with the code tool: its source, calls, limits, and result or error.",
+  category: "agents",
   inject: ["action.invoke", "action.list", "exchange.watch", "here.declare", "here.read", "here.set", "slot.fill"],
   apply(ctx: Context) {
     const invoke = ctx.get<ActionInvoke>("action.invoke");

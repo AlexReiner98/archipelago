@@ -13,7 +13,7 @@ import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader } from "../runtime/loader.ts";
 import docs, { KEY, type DocsRead } from "../plugins/docs/index.ts";
 import tool, { brief } from "../plugins/docs/tool.ts";
-import { ago, byFolder, countsOf, effectsMissing, failureOf, fieldsOf, foundation, keptWords, listsOf, matches, originWords, stateWords, undoTag, usedBy, uses, shows, statusOf } from "../plugins/docs/cards.ts";
+import { ago, byFolder, countsOf, effectsMissing, failureOf, fieldsOf, CATEGORIES, foundation, keptWords, listed, listsOf, matches, originWords, stateWords, undoTag, usedBy, uses, shows, statusOf } from "../plugins/docs/cards.ts";
 import { origins } from "../plugins/docs/origin.ts";
 import { activityOf, digest, failureKey, folderOf, irreversibleActions, keyDoc, reference, Seen, shortPath, shownConfig, stackOf, type PluginDoc } from "../plugins/docs/read.ts";
 import type { ExchangeRead, ExchangeWatch } from "../spec/exchange.ts";
@@ -311,22 +311,42 @@ test("cards: what a plugin adds, as counts, live where they can be, each opening
   assert.ok(!matches(p, "tool:bash"));
 });
 
-test("lists: problems first and only when there are any, then features, then the foundation, each by name", () => {
+test("lists: problems first and only when there are any, then one per category in order, each by name, the undeclared under Other", () => {
   const all = [
-    doc({ id: "map" }),
-    doc({ id: "w", state: "waiting" }),
-    doc({ id: "graph", provides: [key("graph.read", "graph")] }),
-    doc({ id: "docs", provides: [key("docs.read")] }),
-    doc({ id: "action", provides: [key("action.list", "action")] }),
+    doc({ id: "map", category: "views" }),
+    doc({ id: "w", state: "waiting", category: "views" }),
+    doc({ id: "graph", category: "system", provides: [key("graph.read", "graph")] }),
+    doc({ id: "docs", category: "views", provides: [key("docs.read")] }),
+    doc({ id: "theme-x", category: "look" }),
+    doc({ id: "odd", category: "nowhere" }),
+    doc({ id: "bare" }),
   ];
   assert.ok(foundation(all[2]!));
   assert.ok(!foundation(all[3]!));
   assert.deepEqual(listsOf(all).map((l) => [l.title, l.docs.map((d) => d.id)]), [
     ["Needs attention", ["w"]],
-    ["Features", ["docs", "map"]],
-    ["Foundation", ["action", "graph"]],
+    ["Views", ["docs", "map"]],
+    ["Look", ["theme-x"]],
+    ["System", ["graph"]],
+    ["Other", ["bare", "odd"]],
   ]);
-  assert.deepEqual(listsOf([doc({})]).map((l) => l.title), ["Features"]);
+  assert.deepEqual(listsOf([doc({})]).map((l) => l.title), ["Other"]);
+});
+
+test("listed: only what a person can turn on or off, and whatever needs them; what the view stands on is left out", () => {
+  const on = (id: string) => [{ id, side: "page", off: false }];
+  const all = [
+    doc({ id: "docs", entries: on("docs"), uses: ["graph"] }),
+    doc({ id: "graph", entries: on("graph") }),
+    doc({ id: "books", entries: on("books"), uses: ["graph"] }),
+    doc({ id: "bare" }),
+    doc({ id: "broken", state: "failed", error: "boom" }),
+    doc({ id: "history", state: "waiting", entries: on("history") }),
+  ];
+  assert.deepEqual(listed(all).map((d) => d.id), ["books", "broken", "history"]);
+});
+
+test("a state in words, when it isn't simply running", () => {
   assert.equal(stateWords(doc({})), undefined);
   assert.equal(stateWords(doc({ state: "waiting" })), "Waiting for another plugin to load.");
   assert.equal(stateWords(doc({ state: "off" })), "Turned off.");
@@ -601,4 +621,25 @@ test("a plugin's status in one word: what needs the person first, then on or off
   assert.ok(!shows(doc({}), "trouble"));
   assert.ok(shows(doc({ state: "off" }), "off") && !shows(doc({ state: "off" }), "on"));
   assert.ok(shows(doc({ state: "off" }), "all"));
+});
+
+test("every plugin in this repository declares where it is listed: one of the categories", async () => {
+  const root = new URL("../plugins/", import.meta.url);
+  const known = new Set<string>(CATEGORIES.map((c) => c.key));
+  const wrong: string[] = [];
+  let plugins = 0;
+  for (const dir of await readdir(root)) {
+    for (const file of await readdir(new URL(`${dir}/`, root)).catch(() => [] as string[])) {
+      if (!file.endsWith(".ts")) continue;
+      const src = (await readFile(new URL(`${dir}/${file}`, root), "utf8")).replace(/\r\n/g, "\n");
+      for (const m of src.matchAll(/^ {2}id: "([a-z-]+)",\n {2}about: [^\n]*\n(?: {2}category: "([a-z]+)",\n)?/gm)) {
+        plugins++;
+        if (!m[2] || !known.has(m[2])) wrong.push(`${dir}/${file} (${m[1]}): ${m[2] ?? "none"}`);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
+  assert.ok(plugins >= 40);
+  const { theme } = await import("../plugins/style/theme.ts");
+  assert.equal(theme("theme-x", "A test theme.", { accent: 10 }).category, "look");
 });

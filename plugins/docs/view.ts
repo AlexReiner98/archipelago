@@ -2,14 +2,17 @@
  * The docs plugin, page side: the Plugins view, read only. Like other apps'
  * plugin lists: one card per plugin as a person sees it (the plugins in one
  * folder are one), drawn as a row of the shared list (sdk/ui.ts): its status
- * in a word, its name and the line it declares (`about`), its switch; opened,
- * counts of
- * what it adds, live where they can be (items of each kind on the map, what
- * it did in the newest run), each opening its list. Problems come first,
- * and only when there are any; then the features, then the foundation (the
- * plugins that provide the spec's interfaces). Each card also shows what its
- * plugin declares it does outside the map (spec/effect.md), on or off. A plugin's name opens its own
- * page (page.ts), where the wiring is too, folded.
+ * in a word, its name and the line it declares (`about`), its switch;
+ * opened, counts of what it adds, live where they can be (items of each kind
+ * on the map, what it did in the newest run), each opening its list, and
+ * what it declares it does outside the map (spec/effect.md).
+ *
+ * It lists the plugins a person can turn on or off (`listed`): what the view
+ * and its switch stand on is left out while it runs. Problems come first,
+ * and only when there are any; then one list per category the plugins
+ * declare (`CATEGORIES`). A plugin's name opens its own page (page.ts),
+ * where the wiring is too, folded. Every plugin's page still opens from the
+ * links in another's row.
  *
  * The server's plugins come through `docs.read` (the bridge), the page's own
  * are read from the page's runtime the same way (read.ts).
@@ -35,7 +38,7 @@ import type { SlotDeclare, SlotFill, SlotRead } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
 import { addUi, Button, Filter, Page as UiPage, Row, Status } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
-import { byFolder, countsOf, effectsMissing, failureOf, keptWords, LABEL, listsOf, matches, originWords, shows, stateWords, statusOf, troubled, undoTag, type Count, type Named, type Show } from "./cards.ts";
+import { byFolder, countsOf, listed, effectsMissing, failureOf, keptWords, LABEL, listsOf, matches, originWords, shows, stateWords, statusOf, troubled, undoTag, type Count, type Named, type Show } from "./cards.ts";
 import { sections } from "./page.ts";
 import { digest, failures, KEY, reference, Seen, type DocsRead, type Origin as Came, type PluginDoc } from "./read.ts";
 
@@ -104,6 +107,7 @@ const SHEET = sheet(`
 const view: Plugin = {
   id: "docs",
   about: "Shows every running plugin: what it is for and what it adds.",
+  category: "views",
   inject: [KEY, "slot.declare", "slot.fill", "slot.read", "here.declare", "here.read", "here.set", "loader.tree"],
   apply(ctx: Context) {
     const server = ctx.get<DocsRead>(KEY);
@@ -292,12 +296,13 @@ const view: Plugin = {
       const [q, setQ] = useState("");
       const [show, setShow] = useState<Show>("all");
       const [row, setRow] = useState<string | undefined>(undefined);
-      const lists = useMemo(() => listsOf(docs.filter((d) => shows(d, show) && matches(d, q))), [docs, q, show]);
-      const count = (s: Show) => docs.filter((d) => shows(d, s)).length;
+      const mine = useMemo(() => listed(docs), [docs]);
+      const lists = useMemo(() => listsOf(mine.filter((d) => shows(d, show) && matches(d, q))), [mine, q, show]);
+      const count = (s: Show) => mine.filter((d) => shows(d, s)).length;
       const trouble = count("trouble");
       const filters: [Show, string, number][] = [
         ...(trouble ? [["trouble", "Needs you", trouble] as [Show, string, number]] : []),
-        ["all", "All", docs.length],
+        ["all", "All", mine.length],
         ["on", "On", count("on")],
         ["off", "Off", count("off")],
       ];
@@ -306,11 +311,11 @@ const view: Plugin = {
       return html`<${UiPage}>
         <div class="dk">
           <h2>Plugins</h2>
-          <p class="dk-intro">${docs.length ? "What each plugin on this map is for and what it adds, read from it as it runs. Turn one on or off with its switch; open a row for what it does outside the map." : "Reading the plugins…"}</p>
-          <div class="dk-bar">
+          <p class="dk-intro">${docs.length ? "The plugins you can turn on or off, by what they are for, each read from itself as it runs. Open a row for what it adds and what it does outside the map." : "Reading the plugins…"}</p>
+          ${docs.length > 0 && html`<div class="dk-bar">
             <${Filter} label="Show" items=${filters} value=${show} onPick=${setShow} />
             <input aria-label="Find a plugin" placeholder="Find a plugin, or what it does" value=${q} onInput=${(e: any) => setQ(e.currentTarget.value)} />
-          </div>
+          </div>`}
           ${docs.length > 0 && !lists.length && html`<div class="ui-list"><p class="dk-empty">No plugin ${q ? `matches “${q}”` : "here"}${show === "all" ? "" : ` among those ${show === "trouble" ? "that need you" : show}`}. ${[q && "Clear the search", show !== "all" && "show all"].filter(Boolean).join(" or ")}.</p></div>`}
           ${lists.map(
             (l) => html`<section key=${l.key} class=${`dk-list ${l.key}`}>

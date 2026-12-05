@@ -94,6 +94,7 @@ const STYLE = sheet(`
 const items: Plugin = {
   id: "items",
   about: "Merges two items for one thing, from the item page, with a confirm that says what keeps and what goes.",
+  category: "data",
   inject: ["find.index", "here.read", "here.set", "slot.fill", "action.invoke"],
   apply(ctx: Context) {
     const index = ctx.get<FindIndex>("find.index");

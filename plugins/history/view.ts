@@ -123,6 +123,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const view: Plugin = {
   id: "history",
   about: "What changed on the map between two points in its log, and an item as it was at each.",
+  category: "system",
   inject: ["slot.fill", "here.declare", "here.read", "here.set", "action.invoke"],
   apply(ctx: Context) {
     const here = ctx.get<HereRead>("here.read");
