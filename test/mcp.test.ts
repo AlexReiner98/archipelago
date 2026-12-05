@@ -633,3 +633,33 @@ test("a read of the map that fails is reported, and the next change of types rea
     await s.close();
   }
 });
+
+test("get and query read the map as the run's agent, not as the mcp plugin", async () => {
+  // Stands before the graph and notes who each of mcp's get calls is for (`caller.as`, the database's app.actor).
+  const told: string[] = [];
+  const witness: Plugin = {
+    id: "witness",
+    inject: ["graph.read", "graph.watch"],
+    apply(ctx: Context) {
+      const read = ctx.get<GraphRead>("graph.read");
+      ctx.provide<GraphRead>("graph.read", (caller) => (caller.plugin !== "mcp" ? read : { ...read, get: (ids) => (told.push(caller.as), read.get(ids)) }));
+      ctx.provide<GraphWatch>("graph.watch", () => ctx.get<GraphWatch>("graph.watch"));
+    },
+  };
+  const s = await setup([witness]);
+  try {
+    const made = await s.invoke().invoke({ action: "items.create", input: { type: "work", title: "Paint the shed" }, authority: { of: "human", basis: "test" }, reason: "a thing to find" });
+    assert.ok(made.ok);
+    const id = (made.output as { id: string }).id;
+    await ticks();
+    told.length = 0;
+    const got = await s.call("get", { ids: [id] });
+    assert.equal(got.json.items[0].title, "Paint the shed");
+    const found = await s.call("query", { find: "shed" });
+    assert.deepEqual(found.json.items.map((i: { id: string }) => i.id), [id]);
+    assert.ok(told.length >= 2);
+    assert.deepEqual([...new Set(told)], [AGENT.id]);
+  } finally {
+    await s.close();
+  }
+});

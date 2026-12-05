@@ -6,7 +6,9 @@ adapter would, so a test or a plugin drives a whole run and reads what was
 said, refused and judged. Injects `agent.run` and `exchange.read`; provides
 its own `scripted.play`. Playing is in [script.ts](script.ts), apart from
 the runtime, so a test can play from any context that injects `agent.run`
-with `playAs`, without loading the plugin.
+with `playAs`, without loading the plugin. A run's context names its agent,
+so everything the run reaches is for that agent (`caller.as`, spec/agent.md
+"Who a call is for"; `test/identity.test.ts`).
 
 ## A script
 

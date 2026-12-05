@@ -122,7 +122,7 @@ test("a key not injected is refused, and a key not provided is inactive", async 
   assert.match(String(errors[0]), /was not injected/);
 });
 
-test("the provider is told who calls: plugin, actor and run, position", async () => {
+test("the provider is told who calls: plugin, actor and run, as, position", async () => {
   const rt = new Runtime();
   const seen: Caller[] = [];
   rt.root.plugin({
@@ -142,8 +142,8 @@ test("the provider is told who calls: plugin, actor and run, position", async ()
   });
   await rt.settle();
   assert.deepEqual(seen, [
-    { plugin: "asker", actor: undefined, run: undefined, position: [1] },
-    { plugin: "asker", actor: { id: "e_agent", kind: "agent" }, run: "e_run1", position: [1] },
+    { plugin: "asker", actor: undefined, run: undefined, as: "plugin:asker", position: [1] },
+    { plugin: "asker", actor: { id: "e_agent", kind: "agent" }, run: "e_run1", as: "e_agent", position: [1] },
   ]);
 });
 

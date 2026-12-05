@@ -15,8 +15,11 @@ by calling it. Plugins in the page inject them as if they ran there.
   loads (`GET /caps`), so a key served later is there on its next load.
 
 - Calls are made from the server plugin's context intercepted with
-  `config.actor`: whoever is at the page acts as that person. There is no
-  sign-in yet; it listens on 127.0.0.1, and the runtime's guard
+  `config.actor`: whoever is at the page acts as that person. Each call
+  runs in its actor's scope, so every capability and action it reaches (a
+  key served with `bridge.serve` too), and the calls they make, are for that
+  actor: `caller.as`, the database's `app.actor` (spec/agent.md, "Who a call
+  is for"; `test/identity.test.ts`). It listens on 127.0.0.1, and the runtime's guard
   ([runtime/guard.ts](../../runtime/guard.ts)) refuses another Host and an
   Origin not in `config.origins` (`config.hosts` adds Host values).
 - A script or agent calling `POST /call` says who it is with `actor`,
