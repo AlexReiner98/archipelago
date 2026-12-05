@@ -120,6 +120,9 @@ export const TOKENS = {
   "pick-fg": "Canvas",
   /** A second accent: a chart's second series, a gauge. */
   "accent-2": "LinkText",
+  /** The fill of the option chosen in a filter, and its words. */
+  chosen: "ButtonFace",
+  "chosen-fg": "ButtonText",
   // Type.
   font: "system-ui, sans-serif",
   mono: "ui-monospace, monospace",

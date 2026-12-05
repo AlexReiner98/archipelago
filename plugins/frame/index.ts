@@ -28,14 +28,16 @@ import { FOLDED, foldedOf, foldRegion, isRail } from "./fold.ts";
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
 const STYLE = sheet(`
-html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:var(--text)/var(--leading) var(--font); }
+html, body { margin:0; height:100%; }
+html { background:var(--bg); }
+body { background:var(--surface) fixed; color:var(--fg); font:var(--text)/var(--leading) var(--font); }
 #app { height:100%; }
 .fr { display:grid; height:100%; grid-template-rows:auto minmax(0,1fr) auto; grid-template-columns:auto minmax(0,1fr) auto;
   grid-template-areas:"top top top" "left center right" "bottom bottom bottom"; }
 .fr-top { grid-area:top; display:flex; align-items:baseline; gap:var(--space-5); padding:var(--space-3) var(--space-4) 0; border-bottom:1px solid var(--line); white-space:nowrap; }
 .fr-top > * { min-width:0; }
 .fr-bottom { grid-area:bottom; display:flex; align-items:center; gap:var(--space-5); padding:var(--space-2) var(--space-4); border-top:1px solid var(--line); color:var(--dim); font-size:var(--text-s); }
-.fr-left, .fr-right { min-height:0; position:relative; display:flex; flex-direction:column; background:var(--panel); }
+.fr-left, .fr-right { min-height:0; position:relative; display:flex; flex-direction:column; background:var(--panel); backdrop-filter:var(--glass); -webkit-backdrop-filter:var(--glass); }
 .fr-left { grid-area:left; width:min(var(--frame-left), 28vw); border-right:1px solid var(--line); }
 .fr-right { grid-area:right; width:min(var(--frame-right), 32vw); border-left:1px solid var(--line); }
 .fr-part { flex:1 1 0; min-height:0; overflow:auto; display:flex; flex-direction:column; }

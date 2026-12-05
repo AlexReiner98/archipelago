@@ -49,9 +49,13 @@ export default theme("theme-moss", "Moss green over warm greys.", { accent: 140,
   work out: an exact colour, a near-black `pick`, a gradient `surface`.
 - `both`: tokens for day and night alike: `shadow`, `glass`, `radius`,
   `radius-control`, type (edition 16).
+- `chosen`, `chosen-fg`: the option chosen in a filter, a fill (a colour
+  or a gradient) and its words.
 
 `palette` works out `bg`, `panel`, `line`, `fg`, `dim`, `lit`, `pick`,
-`say`, `pick-fg` and `accent-2` for day and night at fixed lightness steps, so any hue keeps the
+`say`, `pick-fg`, `accent-2`, `surface`, `chosen` and `chosen-fg` for day
+and night (and a theme writes the plain look, no shadow or blur, unless it
+names its own, so two themes on at once never mix) at fixed lightness steps, so any hue keeps the
 style's contrast: text on the page and on the primary button at least
 4.5:1, checked for every hue in `test/style.test.ts`. A theme that names
 its own colours keeps the same contrast; the test checks the ones that

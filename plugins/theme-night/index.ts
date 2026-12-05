@@ -12,6 +12,7 @@ export const SEEDS: Seeds = {
   both: {
     radius: "12px",
     "radius-control": "8px",
+    bold: "650",
   },
   light: {
     bg: "#f5f5f6",
@@ -36,6 +37,7 @@ export const SEEDS: Seeds = {
     say: "#ff6a1f",
     "pick-fg": "#160800",
     "accent-2": "#5b8def",
+    chosen: "#26262a",
   },
 };
 

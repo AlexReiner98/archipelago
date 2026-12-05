@@ -1,7 +1,8 @@
 /**
  * Frost: pale frosted-grey panels over a soft grey, raised a little, with a
  * near-black main button. Neutral greys, no accent hue: the picked thing is
- * told by being dark and raised. By night the same, inverted.
+ * told by being dark and raised, and the option chosen in a filter by a
+ * lit, raised pill. By night the same, inverted.
  */
 import { theme, type Seeds } from "../style/theme.ts";
 
@@ -28,6 +29,7 @@ export const SEEDS: Seeds = {
     say: "#1f2024",
     "pick-fg": "#ffffff",
     "accent-2": "#3f9f6c",
+    chosen: "linear-gradient(180deg, #ffffff 0%, #eef0f2 100%)",
     shadow: "inset 0 1px 0 rgb(255 255 255 / .85), 0 8px 24px rgb(20 22 26 / .08)",
   },
   dark: {
@@ -42,6 +44,7 @@ export const SEEDS: Seeds = {
     say: "#f1f1f3",
     "pick-fg": "#141416",
     "accent-2": "#5cc58f",
+    chosen: "linear-gradient(180deg, #3b3d42 0%, #2d2f33 100%)",
     shadow: "inset 0 1px 0 rgb(255 255 255 / .06), 0 10px 28px rgb(0 0 0 / .35)",
   },
 };

@@ -39,7 +39,13 @@ export type Seeds = {
 };
 
 /** The colour tokens a theme sets. */
-export const THEMED = ["bg", "panel", "line", "fg", "dim", "lit", "pick", "say", "pick-fg", "accent-2"] as const;
+export const THEMED = ["bg", "panel", "line", "fg", "dim", "lit", "pick", "say", "pick-fg", "accent-2", "surface", "chosen", "chosen-fg"] as const;
+
+/**
+ * The look a theme sets when it names none, so two themes on at once never
+ * mix: whatever the later one leaves out is the style's, not the other's.
+ */
+export const PLAIN_LOOK: Tokens = { shadow: "none", glass: "none", radius: "10px", "radius-control": "10px" };
 
 const lin = (c: number) => (c >= 0.0031308 ? 1.055 * Math.pow(c, 1 / 2.4) - 0.055 : 12.92 * c);
 
@@ -84,8 +90,8 @@ export function palette({ accent, tint = accent, chroma = 0.16, grey = 0.012, se
   const g = (l: number, k = 1) => oklch(l, grey * k, tint);
   const a = (l: number, k = 1) => oklch(l, chroma * k, accent);
   const b = (l: number) => oklch(l, chroma, second % 360);
-  const light: Tokens = { bg: g(0.982, 0.5), panel: "#ffffff", line: g(0.925), fg: g(0.24, 1.5), dim: g(0.5, 1.6), lit: a(0.93, 0.35), pick: a(0.53), say: a(0.53), "pick-fg": "#ffffff", "accent-2": b(0.6) };
-  const dark: Tokens = { bg: g(0.17), panel: g(0.205, 1.2), line: g(0.29, 1.3), fg: g(0.94, 0.6), dim: g(0.7, 1.4), lit: a(0.36, 0.4), pick: a(0.72), say: a(0.72), "pick-fg": g(0.17), "accent-2": b(0.75) };
+  const light: Tokens = { bg: g(0.982, 0.5), panel: "#ffffff", line: g(0.925), fg: g(0.24, 1.5), dim: g(0.5, 1.6), lit: a(0.93, 0.35), pick: a(0.53), say: a(0.53), "pick-fg": "#ffffff", "accent-2": b(0.6), surface: "var(--bg)", chosen: "var(--panel)", "chosen-fg": "var(--fg)" };
+  const dark: Tokens = { bg: g(0.17), panel: g(0.205, 1.2), line: g(0.29, 1.3), fg: g(0.94, 0.6), dim: g(0.7, 1.4), lit: a(0.36, 0.4), pick: a(0.72), say: a(0.72), "pick-fg": g(0.17), "accent-2": b(0.75), surface: "var(--bg)", chosen: "var(--panel)", "chosen-fg": "var(--fg)" };
   return { light, dark };
 }
 
@@ -100,7 +106,7 @@ export function themeCss(seeds: Seeds): string {
   const light = { ...made.light, ...seeds.light };
   const dark = { ...made.dark, ...seeds.dark };
   return [
-    `:root { ${block({ ...seeds.both, ...light })} }`,
+    `:root { ${block({ ...PLAIN_LOOK, ...seeds.both, ...light })} }`,
     `@media (prefers-color-scheme: dark) { :root { ${block(dark)} } }`,
     `[data-scheme="light"] { ${block(light)} }`,
     `[data-scheme="dark"] { ${block(dark)} }`,

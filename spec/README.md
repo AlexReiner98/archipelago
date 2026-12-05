@@ -40,7 +40,8 @@ context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 ([agent](agent.md)), and the read side of profiles ([profile](profile.md)).
 Edition 16, proposed and not accepted yet (#95), adds six style tokens
 so a theme can change more than colour: `surface`, `shadow`, `glass`,
-`radius-control`, `pick-fg` and `accent-2` ([style](style.md)).
+`radius-control`, `pick-fg`, `accent-2`, `chosen` and `chosen-fg`
+([style](style.md)).
 Edition 15, proposed and not accepted yet, seals content per item so an
 item can be forgotten while the log stays add-only: the journal keeps each
 content value sealed with its item's key, a retraction names the sealed

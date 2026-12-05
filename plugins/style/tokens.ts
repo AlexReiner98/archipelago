@@ -49,6 +49,8 @@ export const DERIVED: Tokens = {
   "control-fg": "var(--fg)",
   "control-line": "color-mix(in srgb, var(--dim) 70%, var(--line))",
   surface: "var(--bg)",
+  chosen: "var(--panel)",
+  "chosen-fg": "var(--fg)",
 };
 
 /** Colours by night. */

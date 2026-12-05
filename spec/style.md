@@ -31,7 +31,7 @@ and font, and the page still reads.
 | Words' sources | `owner` `learned` `schema` `harness` (edition 9: what the harness gave the agent, not the map) |
 | Plugins | `hue-1` … `hue-6` |
 | Controls | `control` `control-fg` `control-line` |
-| Look | `surface` (what is behind the page: a colour, a gradient or an image), `shadow` (how raised a panel is), `glass` (the blur behind a see-through panel), `radius-control` (the rounding of buttons, tabs and filters), `pick-fg` (text on a `pick` fill), `accent-2` (a second accent): edition 16 |
+| Look | `surface` (what is behind the page: a colour, a gradient or an image), `shadow` (how raised a panel is), `glass` (the blur behind a see-through panel), `radius-control` (the rounding of buttons, tabs and filters), `pick-fg` (text on a `pick` fill), `accent-2` (a second accent), `chosen` and `chosen-fg` (the option chosen in a filter, and its words): edition 16 |
 | Type | `font` `mono` `text-xs` `text-s` `text-m` `text` `text-l` `leading` `bold` |
 | Space | `space-1` … `space-5` `radius` |
 | Frame | `frame-left` `frame-right`: the widths of those regions (edition 7, [frame](frame.md)) |

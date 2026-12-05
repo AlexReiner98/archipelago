@@ -26,7 +26,7 @@ import type { Context } from "../runtime/core.ts";
 export type Tone = "todo" | "check" | "done" | "bad" | "off";
 
 export const UI_CSS = `
-.ui-page { height:100%; overflow:hidden auto; background:var(--surface); container-type:inline-size; scroll-padding-bottom:6rem; font-variant-numeric:tabular-nums; }
+.ui-page { height:100%; overflow:hidden auto; container-type:inline-size; scroll-padding-bottom:6rem; font-variant-numeric:tabular-nums; }
 .ui-col { max-width:68rem; margin:0 auto; padding:var(--space-4) var(--space-5) var(--space-5); box-sizing:border-box; }
 .ui-col:has(.ui-foot) { padding-bottom:0; }
 .ui-tabs { display:flex; gap:var(--space-5); border-bottom:1px solid var(--line); margin:0 0 var(--space-5); }
@@ -37,8 +37,9 @@ export const UI_CSS = `
 .ui-filter { display:inline-flex; gap:var(--space-1); padding:var(--space-1); border-radius:calc(var(--radius-control) + 2px); background:color-mix(in srgb, var(--line) 45%, transparent); margin:0 0 var(--space-4); }
 .ui-filter button { font:inherit; font-size:var(--text-m); background:none; border:0; border-radius:calc(var(--radius-control) - 1px); color:var(--dim); padding:var(--space-2) var(--space-4); cursor:pointer; }
 .ui-filter button:hover { color:var(--fg); }
-.ui-filter button[aria-checked="true"] { background:var(--panel); color:var(--fg); box-shadow:0 1px 2px color-mix(in srgb, var(--fg) 18%, transparent), var(--shadow); }
+.ui-filter button[aria-checked="true"] { background:var(--chosen); color:var(--chosen-fg); box-shadow:0 1px 2px color-mix(in srgb, var(--fg) 18%, transparent), var(--shadow); }
 .ui-count { margin-left:var(--space-2); color:var(--dim); font-variant-numeric:tabular-nums; }
+.ui-filter button[aria-checked="true"] .ui-count { color:inherit; opacity:.75; }
 
 .ui-status { display:inline-flex; align-items:center; gap:var(--space-2); font-size:var(--text-m); white-space:nowrap; line-height:1; }
 .ui-status svg { width:12px; height:12px; flex:none; }

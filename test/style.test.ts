@@ -9,6 +9,7 @@ import { SEEDS as LAVENDER } from "../plugins/theme-lavender/index.ts";
 import { SEEDS as NIGHT } from "../plugins/theme-night/index.ts";
 import { SEEDS as PRISM } from "../plugins/theme-prism/index.ts";
 
+const NL = String.fromCharCode(10);
 const work: TypeInfo = { name: "work", base: "work", statuses: { open: ["todo", "doing"], closed: ["done", "dropped"] }, fields: COMMON, trial: false, plugin: "work" };
 
 test("the style sets every token the spec names, and only those", () => {
@@ -58,18 +59,16 @@ test("a theme's colours keep their contrast at every hue, by day and by night", 
   }
 });
 
-test("a theme sets only its colours, by day, by night and on an element that asks", () => {
+test("a theme sets its colours and the plain look, by day, by night and on an element that asks, and nothing else", () => {
   const out = themeCss({ accent: 60 });
   const { light, dark } = palette({ accent: 60 });
-  assert.ok(out.startsWith(`:root { --bg:${light.bg};`));
+  assert.ok(out.startsWith(":root { --shadow:none;") && out.split(NL)[0]!.includes(`--bg:${light.bg};`), "two themes on at once never mix: each names its whole look");
   assert.ok(out.includes(`@media (prefers-color-scheme: dark) { :root { --bg:${dark.bg};`));
   assert.ok(out.includes(`[data-scheme="dark"] { --bg:${dark.bg};`));
   assert.doesNotMatch(out, /--text|--space|--held|--glyph/);
   const p = theme("theme-x", "a test theme", { accent: 60 });
   assert.equal(p.id, "theme-x");
 });
-
-const NL = String.fromCharCode(10);
 
 test("a theme may set any token itself, over its seeds: the look for both, colours by day and by night", () => {
   const out = themeCss({ accent: 60, both: { radius: "16px", glass: "blur(8px)" }, light: { pick: "#111111" }, dark: { surface: "#000000" } });
@@ -90,6 +89,7 @@ test("the four themes that come with it keep their words readable, by day and by
       assert.ok(contrast(t.pick!, t.bg!) >= 4.5, `${at}: the accent`);
       assert.ok(contrast(t["pick-fg"]!, t.pick!) >= 4.5, `${at}: words on a primary button`);
       if (solid(t.panel)) assert.ok(contrast(t.dim!, t.panel!) >= 4.5, `${at}: dim words on a panel`);
+      if (solid(t.chosen) && solid(t["chosen-fg"])) assert.ok(contrast(t["chosen-fg"]!, t.chosen!) >= 4.5, `${at}: words on the chosen option`);
     }
   }
 });
