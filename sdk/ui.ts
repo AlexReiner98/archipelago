@@ -39,7 +39,9 @@ export const UI_CSS = `
 
 .ui-status { display:inline-flex; align-items:center; gap:var(--space-2); font-size:var(--text-m); white-space:nowrap; line-height:1; }
 .ui-status svg { width:12px; height:12px; flex:none; }
-.ui-status.todo { color:var(--pick); background:color-mix(in srgb, var(--pick) 13%, transparent); border-radius:var(--radius); padding:var(--space-2) var(--space-3); font-weight:var(--bold); }
+.ui-status.todo, .ui-missing { color:color-mix(in srgb, var(--pick) 72%, var(--fg)); background:color-mix(in srgb, var(--pick) 10%, transparent); border-radius:var(--radius); }
+.ui-status.todo { padding:var(--space-2) var(--space-3); font-weight:var(--bold); }
+.ui-missing { padding:0 var(--space-2); }
 .ui-status.bad { color:var(--failed); background:color-mix(in srgb, var(--failed) 12%, transparent); border-radius:var(--radius); padding:var(--space-2) var(--space-3); font-weight:var(--bold); }
 .ui-status.check { color:var(--fg); padding:var(--space-2) 0; }
 .ui-status.check svg { color:var(--pick); }

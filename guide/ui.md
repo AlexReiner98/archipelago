@@ -22,8 +22,9 @@ space are the style's tokens ([spec/style.md](../spec/style.md)).
    ones in `sdk/ui.ts`, never characters such as ✓ or ●.
 5. **Show what was chosen.** After an answer, the row says it in plain
    words ("50% business · studio supplies"), so nobody has to open it to
-   find out. Mark what is still missing ("tax?"), so it doesn't read as a
-   fact. While an answer is being written, the row shows it.
+   find out. Mark what is still missing ("tax?") with `ui-missing`, the
+   look of a tag that needs the person, not of a link, so it doesn't read
+   as a fact. While an answer is being written, the row shows it.
 6. **One primary button on the screen**: the next thing to do. Everything
    else is a plain button or a link.
 7. **Forms are labelled rows**: the question on the left, the control on
@@ -39,8 +40,10 @@ space are the style's tokens ([spec/style.md](../spec/style.md)).
    status already says. Empty, loading and error states each say what to
    do next.
 10. **After an action, say what happened, where the person is looking**:
-    in the `Foot`, with **Undo**, and move the person on (the next item
-    opens). An action that can be undone needs no "are you sure" step.
+    in the `Foot`, with **Undo**, and move the person on: the next item
+    opens in view, with the focus in it. Anything done can also be taken
+    back later, from the item itself. A view with a `Foot` gives its
+    scroller `scroll-padding-bottom`, so the foot never hides a button. An action that can be undone needs no "are you sure" step.
 
 ## The parts
 

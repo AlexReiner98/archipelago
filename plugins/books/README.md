@@ -53,7 +53,9 @@ HST that can be claimed back split out.
    went to the loan, **Undo** takes it back, and the next vendor that needs
    you opens. Tick **Fill this in for … next charges** and it becomes the
    vendor's rule. Vendors a rule filled in completely wait under **To
-   book**, and the foot books them all at once.
+   book**, and the foot books them all at once. A vendor in the books opens
+   to **Take out of the books**: its entries are reversed and its answer
+   kept, to change and book again.
 4. **Shareholder loan**: the entries, what is owed, the HST to claim back,
    and the check that the entries tie out to the confirmed charges. **Reverse…**
    takes a wrong one back.
@@ -107,6 +109,7 @@ Actions, each one change set that `history.undo` takes back:
 | `books.answer` | Answers charges; `remember` keeps the answer as the vendor's rule. A business answer needs what it was for. `book: true` also puts them in the books in the same change, under `books.confirm`'s rules, so one undo takes both back. |
 | `books.rule` | Makes, changes or retires a vendor rule (one per pattern). |
 | `books.confirm` | Puts answered charges in the books: a loan entry for each business charge on the owner's card. A business charge made once the company is registered for HST needs the tax its receipt shows (0 when none). All or none. |
+| `books.unbook` | Takes charges back out of the books: each one's entry is reversed (never deleted) and the charge goes back to answered, its answer kept. All or none. |
 | `books.reverse` | Takes an entry back with a new one of opposite amounts, and sends its charge back to be answered again. |
 
 ## Its rules

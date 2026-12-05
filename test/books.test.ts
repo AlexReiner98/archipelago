@@ -428,5 +428,20 @@ test("books: an answer can go in the books in the same change, with the receipt'
   // Not business needs no tax, and writes no entry.
   const grocer = byVendor(cs, "FICTIONAL GROCER").map((c) => c.id);
   assert.deepEqual((await m.ok("books.answer", { charges: grocer, business: "no", book: true })).output, { answered: 1, booked: { entries: 0, total: 0, hst: 0 } });
+
+  // Taken back out later: its entry is reversed, never deleted, and the answer is kept to change.
+  await m.ok("books.answer", { charges: domains, business: "yes", what_for: "Domain names", hst_pct: 13, book: true });
+  assert.equal((await m.no("books.unbook", { charges: [...domains, ...hosting], why: "Wrong vendor" })).code, "books.not_booked");
+  const out = await m.ok("books.unbook", { charges: [...domains, ...grocer], why: "Answered the wrong vendor" });
+  assert.deepEqual(out.output, { charges: 2, reversed: 1, total: 1340 });
+  const back = await m.get(domains[0]!);
+  assert.deepEqual([back.fields.review, back.fields.what_for, back.fields.entry], ["answered", "Domain names", undefined]);
+  assert.equal((await m.get(grocer[0]!)).fields.review, "answered");
+  const entries = await m.of(T.entry);
+  assert.deepEqual(entries.map((e) => e.fields.amount).sort(), [-1340, 1340].sort());
+  // Undo of the take-out puts it back in the books as it was.
+  await m.ok("history.undo", { change: out.change });
+  assert.equal((await m.get(domains[0]!)).fields.review, "confirmed");
+  assert.equal((await m.of(T.entry)).length, 1);
   await m.stop();
 });

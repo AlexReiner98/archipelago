@@ -6,7 +6,8 @@
  *   to its charges and the answer (business yes, no or a part; what for;
  *   the receipt's tax), which can be kept as the vendor's rule. Saving puts
  *   it in the books in the same change (books.answer with book), and the
- *   foot offers Undo. Vendors a rule filled in are booked from the foot.
+ *   foot offers Undo; later, books.unbook takes a vendor back out. Vendors a
+ *   rule filled in are booked from the foot.
  *   Built from sdk/ui.ts, by guide/ui.md.
  * - Shareholder loan: what the company owes the owner, entry by entry, each
  *   back to its charge and statement, with the check that the entries tie
@@ -19,7 +20,7 @@
  * writes only through the books.* actions.
  */
 import { h } from "preact";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import htm from "htm";
 import { UNDO, type ActionInvoke } from "../../spec/action.ts";
 import type { Json } from "../../spec/common.ts";
@@ -35,10 +36,9 @@ import { entryFor, flagsFor, T, type Answer, type Settings } from "./review.ts";
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
 const STYLE = sheet(`
-.bk { padding:var(--space-4) var(--space-5); overflow:auto; height:100%; box-sizing:border-box; font-variant-numeric:tabular-nums; max-width:960px; }
+.bk { padding:var(--space-4) var(--space-5); overflow:auto; height:100%; box-sizing:border-box; font-variant-numeric:tabular-nums; max-width:960px; scroll-padding-bottom:5rem; }
 .bk h2 { font-size:calc(var(--text-l) + 3px); font-weight:var(--bold); margin:var(--space-3) 0 var(--space-2); }
 .bk-lead { color:var(--dim); margin:0 0 var(--space-5); max-width:65ch; line-height:var(--leading); text-wrap:pretty; }
-.bk-missing { color:var(--pick); font-weight:var(--bold); }
 .bk-flagline { color:var(--dim); font-size:var(--text-m); margin-top:var(--space-1); }
 .bk-flagline.warn { color:var(--failed); }
 .bk-note { color:var(--dim); margin:var(--space-3) 0; }
@@ -226,9 +226,9 @@ const books: Plugin = {
       const head = b === "yes" ? "Business" : b === "no" ? "Not business" : `${n(c.fields.business_pct)}% business`;
       const parts: unknown[] = [head];
       if (b !== "no") {
-        parts.push(s(c.fields.what_for) || html`<span class="bk-missing">what for?</span>`);
+        parts.push(s(c.fields.what_for) || html`<span class="ui-missing">what for?</span>`);
         const f = flagsFor(s(c.fields.as_of), st);
-        if (!f.before_hst && !f.before_incorporation) parts.push(typeof c.fields.hst_pct === "number" ? (c.fields.hst_pct ? `${c.fields.hst_pct}% tax` : "no tax") : html`<span class="bk-missing">tax?</span>`);
+        if (!f.before_hst && !f.before_incorporation) parts.push(typeof c.fields.hst_pct === "number" ? (c.fields.hst_pct ? `${c.fields.hst_pct}% tax` : "no tax") : html`<span class="ui-missing">tax?</span>`);
       }
       return parts.flatMap((p, i) => (i ? [" · ", p] : [p]));
     };
@@ -259,7 +259,7 @@ const books: Plugin = {
     });
 
     type Show = "all" | Stand;
-    interface Last { text: string; change?: string; vendor?: string; bad?: boolean }
+    interface Last { text: string; change?: string; vendor?: string; bad?: boolean; undone?: string }
 
     const Review = ({ data, st, setTab }: Props) => {
       const [filter, setFilter] = useState<Show>("all");
@@ -268,6 +268,7 @@ const books: Plugin = {
       const [refused, setRefused] = useState<Record<string, string>>({});
       const [last, setLast] = useState<Last>();
       const [flash, setFlash] = useState<string>();
+      const [focusing, setFocusing] = useState<string>();
       const reviewable = data.charges.filter((c) => c.fields.review !== "none");
       const vendors = useMemo(() => {
         const m = new Map<string, Item[]>();
@@ -295,21 +296,28 @@ const books: Plugin = {
       const undo = async () => {
         if (!last?.change) return;
         const r = await invoke.invoke({ action: UNDO, input: { change: last.change }, authority: { of: "human", basis: "the Books view" }, reason: "undid it in the Books view" });
-        setLast(r.ok ? { text: `Undone${last.vendor ? `: ${nameOf(last.vendor)} is out of the books again` : ""}.` } : { text: r.refused.message, bad: true });
-        if (r.ok && last.vendor) (setOpened(last.vendor), setFlash(last.vendor));
+        setLast(r.ok ? { text: last.undone ?? "Undone." } : { text: r.refused.message, bad: true });
+        if (r.ok && last.vendor) (setOpened(last.vendor), setFlash(last.vendor), setFocusing(last.vendor));
       };
       const saved = (vendor: string, booked: { entries: number; total: number; hst: number } | undefined, change: string | undefined) => {
         const owed = booked?.total ?? 0;
-        setLast({ vendor, change, text: `${nameOf(vendor)} is in the books${owed ? `: ${$(owed)} owed to you${booked!.hst ? `, ${$(booked!.hst)} of HST back` : ""}` : ", not claimed"}.` });
+        setLast({ vendor, change, text: `${nameOf(vendor)} is in the books${owed ? `: ${$(owed)} owed to you${booked!.hst ? `, ${$(booked!.hst)} of HST back` : ""}` : ", not claimed"}.`, undone: `Undone: ${nameOf(vendor)} is out of the books again.` });
         setFlash(vendor);
         const rest = { ...drafts };
         delete rest[vendor];
         setDrafts(rest);
-        setOpened(vendors.find((v) => v.stand === "need" && v.vendor !== vendor)?.vendor);
+        const next = vendors.find((v) => v.stand === "need" && v.vendor !== vendor)?.vendor;
+        setOpened(next);
+        setFocusing(next);
+      };
+      const tookOut = (vendor: string, change: string | undefined, total: number) => {
+        setLast({ vendor, change, text: `${nameOf(vendor)} is out of the books${total ? `: ${$(total)} reversed on the loan` : ""}. Its answer is kept, to change.`, undone: `Undone: ${nameOf(vendor)} is back in the books.` });
+        setFlash(vendor);
+        setFocusing(vendor);
       };
       const bookAll = async () => {
         const got = (await run("books.confirm", { charges: toBookCharges.map((c) => c.id) }, `put ${toBook.length} pre-filled vendors in the books in the Books view`)) as { out: { total: number; hst: number }; change: string } | undefined;
-        if (got) setLast({ change: got.change, text: `${plural(toBook.length, "vendor")} in the books${got.out.total ? `: ${$(got.out.total)} owed to you${got.out.hst ? `, ${$(got.out.hst)} of HST back` : ""}` : ", nothing to the loan"}.` });
+        if (got) setLast({ change: got.change, undone: "Undone: they are out of the books again.", text: `${plural(toBook.length, "vendor")} in the books${got.out.total ? `: ${$(got.out.total)} owed to you${got.out.hst ? `, ${$(got.out.hst)} of HST back` : ""}` : ", nothing to the loan"}.` });
       };
 
       if (!reviewable.length)
@@ -324,7 +332,7 @@ const books: Plugin = {
       };
       return html`<div>
         <h2>Review charges</h2>
-        <p class="bk-lead">Say what each vendor's charges were for. Each answer goes straight into the books, and Undo takes it back.</p>
+        <p class="bk-lead">Say what each vendor's charges were for. Each answer goes straight into the books, and can be taken back out.</p>
         <${Progress} done=${booked} check=${toBook.length} total=${vendors.length}>
           <b>${booked} of ${vendors.length}</b> vendors in the books${toBook.length ? ` · ${toBook.length} to book` : ""}${count("need") ? ` · ${count("need")} need you` : ""}
         </${Progress}>
@@ -339,12 +347,14 @@ const books: Plugin = {
               data=${data}
               open=${opened === v.vendor}
               flash=${flash === v.vendor}
+              focus=${focusing === v.vendor}
               onToggle=${() => setOpened(opened === v.vendor ? undefined : v.vendor)}
               draft=${drafts[v.vendor]}
               setDraft=${(d: Draft) => setDrafts({ ...drafts, [v.vendor]: d })}
               refused=${refused[v.vendor]}
               run=${run}
               saved=${saved}
+              tookOut=${tookOut}
               setTab=${setTab}
             />`,
           )}
@@ -375,15 +385,26 @@ const books: Plugin = {
           : null;
     };
 
-    const Vendor = ({ vendor, cs, stand, data, st, open, flash, onToggle, draft, setDraft, refused, run, saved, setTab }: {
-      vendor: string; cs: Item[]; stand: Stand; data: Data; st: Settings; open: boolean; flash: boolean; onToggle: () => void;
+    const Vendor = ({ vendor, cs, stand, data, st, open, flash, focus, onToggle, draft, setDraft, refused, run, saved, tookOut, setTab }: {
+      vendor: string; cs: Item[]; stand: Stand; data: Data; st: Settings; open: boolean; flash: boolean; focus: boolean; onToggle: () => void;
       draft: Draft | undefined; setDraft: (d: Draft) => void; refused: string | undefined;
       run: (action: string, input: Record<string, Json>, reason: string, vendor?: string) => Promise<Json | undefined>;
       saved: (vendor: string, booked: { entries: number; total: number; hst: number } | undefined, change: string | undefined) => void;
+      tookOut: (vendor: string, change: string | undefined, total: number) => void;
       setTab: (t: Tab) => void;
     }) => {
       const pending = pendingOf(cs);
       const first = pending[0] ?? cs[0]!;
+      // An opened row is brought into view above the foot; one opened for the person (after a save) also takes the focus.
+      const body = useRef<HTMLDivElement>(null);
+      useEffect(() => {
+        const el = body.current;
+        if (!open || !el) return;
+        const row = el.closest(".ui-row") as HTMLElement | null;
+        row?.scrollIntoView({ block: "nearest" });
+        el.querySelector(".ui-actions")?.scrollIntoView({ block: "nearest" });
+        if (focus) ((el.querySelector('[role=radio][tabindex="0"]') ?? el.querySelector("button, input")) as HTMLElement | null)?.focus({ preventScroll: true });
+      }, [open, focus, pending.length > 0]);
       const rule = data.rules.find((r) => r.id === first.fields.rule && r.fields.status === "current");
       const d = draft ?? draftOf(first);
       const set = (patch: Partial<Draft>) => setDraft({ ...d, ...patch });
@@ -414,6 +435,11 @@ const books: Plugin = {
           vendor,
         )) as { out: { booked?: { entries: number; total: number; hst: number } }; change: string } | undefined;
         if (got) saved(vendor, got.out.booked, got.change);
+      };
+      const takeOut = async () => {
+        const inBooks = cs.filter((c) => c.fields.review === "confirmed");
+        const got = (await run("books.unbook", { charges: inBooks.map((c) => c.id), why: "taken out of the books in the Books view, to answer again" }, `took ${vendor} out of the books in the Books view`, vendor)) as { out: { total: number }; change: string } | undefined;
+        if (got) tookOut(vendor, got.change, got.out.total);
       };
       const keys = (e: KeyboardEvent) => {
         const t = e.target as HTMLElement;
@@ -460,7 +486,7 @@ const books: Plugin = {
         onToggle=${onToggle}
         onKeyDown=${keys}
       >
-        <div>
+        <div ref=${body}>
           <table class="bk-charges">
             <tbody>
               ${cs.map((c) => {
@@ -482,7 +508,11 @@ const books: Plugin = {
             </tbody>
           </table>
           ${!pending.length
-            ? html`<p class="bk-note">In the books${loan.amount ? `: ${$(loan.amount)} owed to you, ${$(loan.hst)} of HST back` : ", not claimed"}. To change it, reverse its entries under <${Button} link onClick=${() => setTab("loan")}>Shareholder loan</${Button}>.</p>`
+            ? html`<p class="bk-note">In the books${loan.amount ? `: ${$(loan.amount)} owed to you, ${$(loan.hst)} of HST back` : ", not claimed"}. Its entries are under <${Button} link onClick=${() => setTab("loan")}>Shareholder loan</${Button}>.</p>
+                <div class="ui-actions">
+                  <${Button} onClick=${takeOut}>Take out of the books</${Button}>
+                  <span class="ui-why">Its entries are reversed, and the answer kept to change.</span>
+                </div>`
             : html`
                 ${pending.some((c) => c.fields.review === "prefilled") ? html`<p class="bk-note">Filled in from your rule for ${name}. Check it, then book it.</p>` : null}
                 <${Field} label="Is it the company's?" hint="Keys: B, N or P.">${(id: string) => html`<${Choice} id=${id} options=${[["yes", "Business"], ["no", "Not business"], ["part", "Partly"]] as const} value=${d.business} onPick=${(b: Answer) => set({ business: b })} />`}</${Field}>

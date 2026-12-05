@@ -579,30 +579,63 @@ const books: Plugin = {
         if (!e || e.type !== T.entry) return refuse("missing", `There is no entry ${input.entry}.`);
         if (e.fields.kind === "reversal") refuse("reversal", "This entry is a reversal itself; it can't be reversed.");
         if (e.fields.reversed_by) refuse("reversed", "This entry is reversed already.", { by: e.fields.reversed_by });
-        const neg = (k: string) => -(numOf(e.fields[k]) ?? 0);
-        const r = make(T.entry, `Reversal of ${e.fields.title}`, {
-          kind: "reversal",
-          as_of: str(e.fields.as_of),
-          amount: neg("amount"),
-          hst: neg("hst"),
-          net: neg("net"),
-          vendor: str(e.fields.vendor),
-          expense: str(e.fields.expense),
-          what_for: str(e.fields.what_for),
-          charge: str(e.fields.charge),
-          statement: str(e.fields.statement),
-          before_incorporation: e.fields.before_incorporation === true,
-          before_hst: e.fields.before_hst === true,
-          why,
-        });
-        call.write([...r.facts, ...link(REVERSES, r.id, e.id), ...set(e, { reversed_by: r.id })]);
+        const r = reversal(e, why);
+        call.write(r.facts);
         const cid = str(e.fields.charge);
         const [c] = cid ? await graph.get([cid]) : [null];
         if (c && c.fields.entry === e.id) call.write(set(c, { review: "new", entry: null }));
         return { id: r.id };
       },
     });
+
+    register.register({
+      name: "books.unbook",
+      title: "Take charges back out of the books",
+      doc: "For a charge put in the books by mistake: its entry, if it has one, is reversed (a new entry of opposite amounts, as books.reverse does), and the charge goes back to answered with its answer kept, to change and book again. Every charge named must be in the books, or none is taken out.",
+      input: { type: "object", properties: { charges: ids, why: { type: "string", minLength: 1 } }, required: ["charges", "why"], additionalProperties: false },
+      async run(input: { charges: Id[]; why: string }, call: ActionContext) {
+        const why = input.why.trim();
+        if (!why) refuse("why", "Say why it comes out: the accountant reads it.");
+        const cs = await charges(input.charges);
+        const out = cs.filter((c) => c.fields.review !== "confirmed");
+        if (out.length) refuse("not_booked", `Nothing was taken out. ${out.slice(0, 5).map((c) => `“${c.fields.title}” isn't in the books.`).join(" ")}`);
+        const ids = cs.map((c) => str(c.fields.entry)).filter((x): x is Id => !!x);
+        const entries = new Map((ids.length ? await graph.get(ids) : []).filter((e): e is Item => !!e).map((e) => [e.id, e]));
+        let reversed = 0, total = 0;
+        for (const c of cs) {
+          const e = entries.get(str(c.fields.entry) ?? "");
+          if (e && !e.fields.reversed_by) {
+            call.write(reversal(e, why).facts);
+            reversed++;
+            total += numOf(e.fields.amount) ?? 0;
+          }
+          call.write(set(c, { review: "answered", entry: c.fields.entry ? null : undefined }));
+        }
+        return { charges: cs.length, reversed, total };
+      },
+    });
   },
 };
+
+/** A reversing entry for e: opposite amounts, linked reverses, and e marked reversed. */
+function reversal(e: Item, why: string): { id: Id; facts: Fact[] } {
+  const neg = (k: string) => -(numOf(e.fields[k]) ?? 0);
+  const r = make(T.entry, `Reversal of ${e.fields.title}`, {
+    kind: "reversal",
+    as_of: str(e.fields.as_of),
+    amount: neg("amount"),
+    hst: neg("hst"),
+    net: neg("net"),
+    vendor: str(e.fields.vendor),
+    expense: str(e.fields.expense),
+    what_for: str(e.fields.what_for),
+    charge: str(e.fields.charge),
+    statement: str(e.fields.statement),
+    before_incorporation: e.fields.before_incorporation === true,
+    before_hst: e.fields.before_hst === true,
+    why,
+  });
+  return { id: r.id, facts: [...r.facts, ...link(REVERSES, r.id, e.id), ...set(e, { reversed_by: r.id })] };
+}
 
 export default books;
