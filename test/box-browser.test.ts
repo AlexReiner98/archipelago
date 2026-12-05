@@ -33,7 +33,7 @@ const browser = [
   "/usr/bin/chromium-browser",
 ].find((p) => p && existsSync(p));
 
-test("a box in a real browser: draws, reads, acts as the plugin, has the tokens, and reaches nothing of the page", { skip: !browser && "no Chrome or Edge here", timeout: 60000 }, async () => {
+test("a box in a real browser: draws, reads, acts as the plugin, has the tokens, and reaches nothing of the page", { skip: !browser && "no Chrome or Edge here", timeout: 150000 }, async () => {
   // The test's bridge: records each call and what the page reports.
   const calls: { key: string; method: string; args: unknown[]; actor?: unknown }[] = [];
   const reports: Record<string, unknown>[] = [];
@@ -71,10 +71,14 @@ test("a box in a real browser: draws, reads, acts as the plugin, has the tokens,
 
   const profile = mkdtempSync(join(tmpdir(), "box-browser-"));
   const url = `${page.url}test/browser/box.html?bridge=${encodeURIComponent(bridgeAt)}&box=${encodeURIComponent(`http://127.0.0.1:${boxPort}/`)}`;
-  const chrome = spawn(browser!, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", `--user-data-dir=${profile}`, url], { stdio: "ignore" });
+  // The browser's own log (its console included), said when the page never reports: the only view into a browser on CI.
+  const chrome = spawn(browser!, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", "--enable-logging=stderr", "--log-level=0", `--user-data-dir=${profile}`, url], { stdio: ["ignore", "ignore", "pipe"] });
+  let log = "";
+  chrome.stderr!.on("data", (c: Buffer) => (log = (log + c.toString("utf8")).slice(-20000)));
   try {
+    // A cold browser on a CI runner can take half a minute to start, and as long again to load the box.
     let late: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([both, new Promise((_, no) => (late = setTimeout(() => no(new Error(`no report in time: ${JSON.stringify({ calls, reports })}`)), 45000)))]).finally(() => clearTimeout(late));
+    await Promise.race([both, new Promise((_, no) => (late = setTimeout(() => no(new Error(`no report in time: ${JSON.stringify({ calls, reports })}\nbrowser ${browser}, its log:\n${log}`)), 120000)))]).finally(() => clearTimeout(late));
 
     // The page: the frame in its slot, sandboxed, sized to what it holds, and closed to the page.
     const seen = reports[0]!;

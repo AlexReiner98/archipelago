@@ -24,7 +24,7 @@
  * loads the moved journal (plugins/history/upgrade.ts), when the types
  * that decide what is sealed are known. Node only.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import type { Json } from "../../spec/common.ts";
 import { openStore, type Db } from "../../runtime/sqlite.ts";
@@ -59,6 +59,35 @@ const OWNERS: Record<string, string> = { "graph.sqlite": "graph", "history.sqlit
 const EXCHANGE = "exchange.jsonl";
 
 const same = (a: Json | undefined, b: Json | undefined) => JSON.stringify(a) === JSON.stringify(b);
+
+/** How much of a file is read, or written, at a time. */
+const CHUNK = 1 << 20;
+
+/**
+ * A file's whole lines, each without its newline, read `chunk` bytes at a
+ * time; a blank line is left out, and so is a last line no newline ends
+ * (one a stop cut short). Exported for its test.
+ */
+export function* linesOf(file: string, chunk = CHUNK): Generator<string, void, undefined> {
+  const fd = openSync(file, "r");
+  try {
+    const buf = Buffer.alloc(chunk);
+    let rest = Buffer.alloc(0);
+    for (let n = readSync(fd, buf); n > 0; n = readSync(fd, buf)) {
+      const piece = rest.length ? Buffer.concat([rest, buf.subarray(0, n)]) : buf.subarray(0, n);
+      let start = 0;
+      for (let nl = piece.indexOf(10); nl !== -1; nl = piece.indexOf(10, start)) {
+        // Split on the newline byte, so a character of several bytes is never cut.
+        const line = piece.toString("utf8", start, nl);
+        if (line.trim()) yield line;
+        start = nl + 1;
+      }
+      rest = Buffer.from(piece.subarray(start));
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
 
 /**
  * The log replayed from a journal's tables (snapshots or its checkpoint,
@@ -224,14 +253,38 @@ export function migrate(opts: { data: string; keys: string; root: Root; busy?: (
     }
     const ex = join(data, EXCHANGE);
     if (existsSync(ex)) {
-      const codec = recordCodec(keyOf(EXCHANGE), EXCHANGE, join(stage, EXCHANGE));
-      const text = readFileSync(ex, "utf8");
+      const sealed = join(stage, EXCHANGE);
+      const codec = recordCodec(keyOf(EXCHANGE), EXCHANGE, sealed);
+      // A line at a time, never the whole journal in memory: one kept for long passes the longest string node makes.
       // Up to the last whole line, as a copy of the map takes it.
-      const lines = text.slice(0, text.lastIndexOf("\n") + 1).split("\n").filter((l) => l.trim());
-      writeFileSync(join(stage, EXCHANGE), lines.map((l) => codec.encode(l) + "\n").join(""));
+      const out = openSync(sealed, "w");
+      try {
+        let batch = "";
+        for (const line of linesOf(ex)) {
+          batch += codec.encode(line) + "\n";
+          if (batch.length >= CHUNK) {
+            writeSync(out, batch);
+            batch = "";
+          }
+        }
+        if (batch) writeSync(out, batch);
+      } finally {
+        closeSync(out);
+      }
       // Read back: every record opens to the line it was.
-      const back = readFileSync(join(stage, EXCHANGE), "utf8").split("\n").filter((l) => l.trim()).map((l) => codec.decode(l));
-      if (back.length !== lines.length || back.some((l, i) => l !== lines[i])) throw new Error("migrate: the sealed exchange journal doesn't read back as it was: nothing was moved");
+      const was = linesOf(ex);
+      const back = linesOf(sealed);
+      try {
+        for (;;) {
+          const a = was.next();
+          const b = back.next();
+          if (a.done && b.done) break;
+          if (a.done || b.done || codec.decode(b.value) !== a.value) throw new Error("migrate: the sealed exchange journal doesn't read back as it was: nothing was moved");
+        }
+      } finally {
+        was.return(undefined);
+        back.return(undefined);
+      }
       files.push(EXCHANGE);
     }
     const vault = new Keys(chain.map, chain.dataKey, join(stage, "vault.sqlite"));
