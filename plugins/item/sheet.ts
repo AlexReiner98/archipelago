@@ -2,23 +2,23 @@
 import { sheet } from "../../spec/style.ts";
 
 export const STYLE = sheet(`
-.ip { padding:var(--space-3) 0 var(--space-5); line-height:var(--leading); }
-.ip-head { display:flex; gap:var(--space-3); align-items:center; padding:var(--space-2) var(--space-4) var(--space-1); }
-.ip-head .t { flex:1; min-width:0; font-weight:var(--bold); font-size:var(--text-l); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ip { padding:var(--space-4) 0 var(--space-5); line-height:var(--leading); }
+.ip-head { display:flex; gap:var(--space-3); align-items:center; padding:var(--space-2) var(--space-5) var(--space-1); }
+.ip-head .t { flex:1; min-width:0; font-weight:var(--bold); font-size:var(--text-l); letter-spacing:-0.01em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ip-x { font:inherit; background:none; border:0; color:var(--dim); cursor:pointer; padding:0 var(--space-2); }
 .ip-x:hover { color:var(--fg); }
 .ip-mk { width:1.1em; text-align:center; flex:none; display:inline-block; }
 .ip-mk.s-fresh { color:var(--mark-fresh); } .ip-mk.s-moving { color:var(--mark-moving); } .ip-mk.s-done { color:var(--mark-done); } .ip-mk.s-gone { color:var(--mark-gone); }
-.ip-sub { padding:0 var(--space-4) var(--space-2); color:var(--dim); font-size:var(--text-s); }
-.ip-acts { padding:0 var(--space-4) var(--space-3); display:flex; flex-wrap:wrap; gap:var(--space-3); }
+.ip-sub { padding:0 var(--space-5) var(--space-4); color:var(--dim); font-size:var(--text-m); }
+.ip-acts { padding:0 var(--space-5) var(--space-3); display:flex; flex-wrap:wrap; gap:var(--space-3); }
 .ip-acts:empty { display:none; }
-.ip-acts .ip-btn { padding:var(--space-2) var(--space-4); }
-.ip-marks { display:flex; flex-wrap:wrap; gap:var(--space-1); padding:0 var(--space-4) var(--space-2); }
-.ip-chip { font-size:var(--text-s); border:1px solid var(--line); border-radius:var(--radius); padding:0 var(--space-2); white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
-.ip-label { padding:var(--space-3) var(--space-4) var(--space-1); color:var(--dim); font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.06em; }
+.ip-acts .ip-btn { padding:var(--space-2) var(--space-5); }
+.ip-marks { display:flex; flex-wrap:wrap; gap:var(--space-1); padding:0 var(--space-5) var(--space-2); }
+.ip-chip { font-size:var(--text-s); border:1px solid var(--line); border-radius:999px; padding:var(--space-1) var(--space-3); white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+.ip-label { margin-top:var(--space-4); padding:var(--space-4) var(--space-5) var(--space-2); border-top:1px solid var(--line); color:var(--dim); font-size:var(--text-s); text-transform:uppercase; letter-spacing:.06em; }
 .ip-fold { display:block; width:100%; text-align:left; font-family:inherit; background:none; border:0; cursor:pointer; }
 .ip-fold:hover { color:var(--fg); }
-.ip-note { margin:var(--space-1) var(--space-4) var(--space-2); }
+.ip-note { margin:var(--space-1) var(--space-5) var(--space-2); }
 .ip-note p { margin:0 0 var(--space-2); }
 .ip-note ul, .ip-note ol { margin:0 0 var(--space-2); padding-left:1.3em; }
 .ip-note blockquote { margin:0 0 var(--space-2); padding-left:var(--space-3); border-left:2px solid var(--line); color:var(--dim); }
@@ -39,14 +39,14 @@ export const STYLE = sheet(`
 .ip-ref { cursor:pointer; color:inherit; text-decoration:underline; text-decoration-color:var(--line); text-underline-offset:2px; }
 .ip-ref:hover { text-decoration-color:var(--fg); }
 .ip-ref .ip-mk { width:auto; margin-right:2px; font-size:.85em; }
-.ip-near { padding:0 var(--space-4); display:flex; flex-direction:column; gap:var(--space-2); }
+.ip-near { padding:0 var(--space-5); display:flex; flex-direction:column; gap:var(--space-2); }
 .ip-kind { color:var(--dim); font-size:var(--text-s); }
 .ip-end { display:flex; gap:var(--space-2); align-items:baseline; cursor:pointer; padding:1px var(--space-2); border-radius:var(--radius); white-space:nowrap; }
 .ip-end .v { min-width:0; overflow:hidden; text-overflow:ellipsis; }
-.ip-end:hover { background:var(--pick); }
+.ip-end:hover { background:color-mix(in srgb, var(--pick) 14%, transparent); }
 .ip-more { font:inherit; font-size:var(--text-s); background:none; border:0; color:var(--dim); cursor:pointer; padding:0 var(--space-2); text-align:left; }
 .ip-more:hover { color:var(--fg); }
-.ip-hist { padding:0 var(--space-4); display:flex; flex-direction:column; gap:var(--space-2); }
+.ip-hist { padding:0 var(--space-5); display:flex; flex-direction:column; gap:var(--space-2); }
 .ip-change { border-left:2px solid var(--line); padding:0 0 0 var(--space-3); }
 .ip-change.undone { opacity:.55; }
 .ip-change.undone .ip-line { text-decoration:line-through; }
@@ -56,10 +56,10 @@ export const STYLE = sheet(`
 .ip-why { font-size:var(--text-s); color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ip-line { font-size:var(--text-s); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ip-refused { font-size:var(--text-s); color:var(--failed); }
-.ip-undo { font:inherit; font-size:var(--text-xs); background:var(--control); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:0 var(--space-2); cursor:pointer; }
-.ip-undo:hover { border-color:var(--dim); }
+.ip-undo { font:inherit; font-size:var(--text-s); background:none; border:0; color:var(--pick); padding:0; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+.ip-undo:hover { color:var(--fg); }
 .ip-dim { color:var(--dim); }
-.ip-foot { display:flex; gap:var(--space-2); align-items:center; padding:var(--space-4) var(--space-4) 0; }
-.ip-btn { font:inherit; background:var(--control); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:0 var(--space-3); cursor:pointer; }
-.ip-btn:hover { border-color:var(--dim); }
+.ip-foot { display:flex; gap:var(--space-2); align-items:center; padding:var(--space-5) var(--space-5) 0; }
+.ip-btn { font:inherit; background:var(--bg); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:var(--space-2) var(--space-4); cursor:pointer; }
+.ip-btn:hover { border-color:var(--fg); }
 `);

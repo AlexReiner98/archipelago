@@ -7,10 +7,10 @@
  *
  * Each item that differs is a row: + made, ~ changed, − gone, its title
  * (a click opens it), each field from its value then to its value after,
- * and the change sets between that touched it. ▸ shows the item whole at
+ * and the change sets between that touched it. Its arrow shows the item whole at
  * both points. People only look here: every call is a read.
  *
- * "by change" shows the same stretch of the log as its change sets
+ * "By change set" shows the same stretch of the log as its change sets
  * instead, oldest first, each one change with its steps (`steps` in
  * then.ts): what a batch did, in order. A set's id on an item's row opens
  * just that set this way.
@@ -30,6 +30,7 @@ import { LIMIT_MAX } from "../../spec/graph.ts";
 import { KEYS } from "../../spec/here.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
+import { addUi, Filter, MARKS, Page } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import type { Difference } from "./journal.ts";
 import type { Entry } from "./journal.ts";
@@ -61,19 +62,21 @@ interface Diff {
 }
 
 const STYLE = sheet(`
-.th { display:flex; flex-direction:column; min-height:0; height:100%; }
-.th-head { display:flex; flex-wrap:wrap; gap:var(--space-3) var(--space-4); align-items:center; padding:var(--space-2) var(--space-4); border-bottom:1px solid var(--line); }
-.th-head .t { font-weight:var(--bold); }
-.th-head label { display:flex; gap:var(--space-2); align-items:center; color:var(--dim); }
-.th-in { font:inherit; width:13em; background:var(--control); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:0 var(--space-2); }
-.th-btn { font:inherit; font-size:var(--text-s); background:var(--control); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:0 var(--space-3); cursor:pointer; flex:none; }
-.th-btn:hover { border-color:var(--dim); }
-.th-btn.on { border-color:var(--pick); color:var(--pick); }
-.th-sum { padding:var(--space-2) var(--space-4); color:var(--dim); font-variant-numeric:tabular-nums; border-bottom:1px solid var(--line); }
-.th-sum b { color:var(--fg); font-weight:var(--bold); }
-.th-body { flex:1; overflow:auto; min-height:0; padding-bottom:var(--space-5); }
-.th-it { display:flex; gap:var(--space-3); align-items:baseline; padding:var(--space-2) var(--space-4) 1px; white-space:nowrap; }
-.th-fold { font:inherit; background:none; border:0; padding:0; color:var(--dim); cursor:pointer; width:1em; }
+.th h2 { font-size:calc(var(--text-l) + 6px); letter-spacing:-0.015em; font-weight:var(--bold); margin:var(--space-3) 0 var(--space-2); }
+.th-lead { color:var(--dim); margin:0 0 var(--space-5); max-width:65ch; line-height:var(--leading); }
+.th-lead b { color:var(--fg); font-weight:var(--bold); }
+.th-pick { display:grid; grid-template-columns:4rem minmax(0, 1fr); gap:var(--space-4) var(--space-5); align-items:center; margin:0 0 var(--space-5); }
+.th-pick > label { color:var(--dim); }
+.th-pick > span { display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:center; }
+.th-in { font:inherit; width:14em; background:var(--bg); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:var(--space-2) var(--space-3); }
+.th-btn { font:inherit; font-size:var(--text-m); background:var(--bg); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:var(--space-2) var(--space-4); cursor:pointer; flex:none; }
+.th-btn:hover { border-color:var(--fg); }
+.th-list { padding:var(--space-3) 0; }
+.th-it { display:flex; gap:var(--space-3); align-items:baseline; padding:var(--space-3) var(--space-5) var(--space-1); white-space:nowrap; }
+.th-it + .th-f { padding-bottom:var(--space-2); }
+.th-fold { background:none; border:0; padding:0; color:var(--dim); cursor:pointer; width:1em; align-self:center; display:flex; }
+.th-fold svg { width:12px; height:12px; transition:transform .15s ease-out; }
+.th-fold[aria-expanded="true"] svg { transform:rotate(90deg); }
 .th-fold:hover { color:var(--fg); }
 .th-mk { width:1em; text-align:center; flex:none; font-weight:var(--bold); }
 .th-mk.made { color:var(--write); } .th-mk.gone { color:var(--failed); } .th-mk.changed { color:var(--pick); }
@@ -82,11 +85,11 @@ const STYLE = sheet(`
 .th-it.gone .x { text-decoration:line-through; cursor:default; }
 .th-dim { color:var(--dim); }
 .th-n { color:var(--dim); font-size:var(--text-s); font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; }
-.th-f { display:grid; grid-template-columns:minmax(6em,max-content) minmax(0,max-content) auto minmax(0,1fr); max-width:60em; gap:0 var(--space-3); padding:0 var(--space-4) 0 calc(var(--space-4) + 2.6em); font-size:var(--text-s); }
+.th-f { display:grid; grid-template-columns:minmax(6em,max-content) minmax(0,max-content) auto minmax(0,1fr); max-width:60em; gap:0 var(--space-3); padding:0 var(--space-5) 0 calc(var(--space-5) + 2.6em); font-size:var(--text-m); }
 .th-f > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .th-f .k { color:var(--dim); }
 .th-f .was { color:var(--dim); text-decoration:line-through; }
-.th-whole { display:grid; grid-template-columns:1fr 1fr; gap:var(--space-4); margin:var(--space-2) var(--space-4) var(--space-2) calc(var(--space-4) + 2.6em); font-size:var(--text-s); }
+.th-whole { display:grid; grid-template-columns:1fr 1fr; gap:var(--space-4); margin:var(--space-2) var(--space-5) var(--space-3) calc(var(--space-5) + 2.6em); font-size:var(--text-m); }
 .th-whole > div { border:1px solid var(--line); border-radius:var(--radius); padding:var(--space-2) var(--space-3); min-width:0; }
 .th-whole .h { color:var(--dim); margin-bottom:var(--space-1); }
 .th-whole .r { display:flex; gap:var(--space-3); white-space:nowrap; }
@@ -94,12 +97,13 @@ const STYLE = sheet(`
 .th-whole .r > span:last-child { overflow:hidden; text-overflow:ellipsis; }
 .th-id { font:inherit; font-size:var(--text-s); background:none; border:0; padding:0; color:var(--dim); cursor:pointer; font-variant-numeric:tabular-nums; }
 .th-id:hover { color:var(--fg); text-decoration:underline; }
-.th-set { display:flex; gap:var(--space-3); align-items:baseline; padding:var(--space-3) var(--space-4) 1px; white-space:nowrap; }
+.th-set { display:flex; gap:var(--space-3); align-items:baseline; padding:var(--space-4) var(--space-5) var(--space-1); white-space:nowrap; }
+.th-set:not(:first-child) { border-top:1px solid var(--line); }
 .th-set .a { font-weight:var(--bold); flex:none; }
 .th-set .why { overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .th-set.undone .a, .th-set.undone .why { color:var(--dim); text-decoration:line-through; }
 .th-set .th-n { flex:none; }
-.th-step { display:flex; gap:var(--space-3); align-items:baseline; padding:1px var(--space-4) 0 calc(var(--space-4) + 1.6em); font-size:var(--text-s); white-space:nowrap; }
+.th-step { display:flex; gap:var(--space-3); align-items:baseline; padding:1px var(--space-5) 0 calc(var(--space-5) + 1.6em); font-size:var(--text-m); white-space:nowrap; }
 .th-step > span { overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .th-step > .th-mk, .th-step > .kind { flex:none; }
 .th-step .kind { color:var(--dim); width:5em; }
@@ -108,9 +112,9 @@ const STYLE = sheet(`
 .th-step s { color:var(--dim); }
 .th-mk.linked { color:var(--write); } .th-mk.unlinked { color:var(--failed); } .th-mk.set { color:var(--pick); }
 .th-step.more { color:var(--dim); }
-.th-err { padding:var(--space-3) var(--space-4); color:var(--failed); }
-.th-empty { padding:var(--space-4); color:var(--dim); }
-.th-more { margin:var(--space-3) var(--space-4); }
+.th-err { margin:0 0 var(--space-4); color:var(--failed); }
+.th-empty { padding:var(--space-4) var(--space-5); color:var(--dim); }
+.th-more { margin:var(--space-4) 0; }
 `);
 
 const when = (t?: string) => (t ? new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "the start");
@@ -216,9 +220,9 @@ const view: Plugin = {
           setErr((e as Error).message);
         }
       };
-      if (!sets) return err ? html`<div class="th-err">${err}</div>` : html`<div class="th-empty">reading the log…</div>`;
+      if (!sets) return err ? html`<div class="th-err">${err}</div>` : html`<div class="th-empty">Reading the log…</div>`;
       return html`
-        ${!!sets[0] && sets[0].e.seq > from + 1 && html`<div class="th-empty">The sets before ${sets[0].e.id} were folded: by item shows their net change.</div>`}
+        ${!!sets[0] && sets[0].e.seq > from + 1 && html`<div class="th-empty">The sets before ${sets[0].e.id} were folded: By item shows their net change.</div>`}
         ${sets.map((s) => html`<${SetRows} key=${s.e.id} e=${s.e} all=${s.steps} names=${names} only=${only} />`)}
         ${err && html`<div class="th-err">${err}</div>`}
         ${next && html`<button class="th-btn th-more" onClick=${() => void more()}>more changes</button>`}
@@ -267,7 +271,7 @@ const view: Plugin = {
       const [open, setOpen] = useState(false);
       return html`
         <div class=${`th-it ${d.change}`}>
-          <button class="th-fold" aria-expanded=${open} title=${open ? "Fold" : "Show the item whole, then and after"} onClick=${() => setOpen(!open)}>${open ? "▾" : "▸"}</button>
+          <button class="th-fold" aria-expanded=${open} title=${open ? "Fold" : "Show the item whole, then and after"} onClick=${() => setOpen(!open)}>${MARKS.fold()}</button>
           <span class=${`th-mk ${d.change}`} title=${d.change}>${MARK[d.change]}</span>
           <span class="x" title=${d.id} onClick=${() => d.change !== "gone" && openItem(d.id)}>${d.title ?? d.id}</span>
           <span class="th-n">${d.type ?? ""}</span>
@@ -322,31 +326,29 @@ const view: Plugin = {
       };
       const quick = (q: Quick, label: string) => html`<button class="th-btn" onClick=${() => setFrom(pickAt(q, Date.now()))}>${label}</button>`;
       const c = diff ? counts(diff.items) : undefined;
-      return html`
-        <div class="th">
-          <div class="th-head">
-            <span class="t">Then</span>
-            <label>from <input class="th-in" value=${from} title="c120, a seq, or a time such as 2026-11-20 or 2026-11-20T14:00" onChange=${(e: Event) => setFrom((e.target as HTMLInputElement).value.trim())} /></label>
-            ${quick("hour", "an hour ago")}${quick("today", "today")}${quick("week", "a week ago")}
-            <label>to <input class="th-in" value=${to} title="now, c120, a seq, or a time" onChange=${(e: Event) => setTo((e.target as HTMLInputElement).value.trim() || "now")} /></label>
-            <button class=${`th-btn${by === "item" ? " on" : ""}`} aria-pressed=${by === "item"} title="Each item that differs between the two points" onClick=${() => set.set(BY, "item")}>by item</button>
-            <button class=${`th-btn${by === "change" ? " on" : ""}`} aria-pressed=${by === "change"} title="Each change set between the two points, oldest first, with its steps" onClick=${() => set.set(BY, "change")}>by change</button>
-            ${busy && html`<span class="th-dim">reading the log…</span>`}
-          </div>
-          ${diff &&
-          html`<div class="th-sum" title="Both points are read back from the log, which is the truth: the map's tables are its projection">
-            c${diff.from.seq} (${when(diff.from.time)}) → c${diff.to.seq} (${when(diff.to.time)}) ·
-            <b>${plural(diff.sets, "change set")}</b> · <b>${plural(diff.total, "item")}</b> differ${c && diff.total ? ` · + ${c.made} ~ ${c.changed} − ${c.gone}${diff.next ? " in the first page" : ""}` : ""}
-          </div>`}
-          <div class="th-body">
-            ${err && html`<div class="th-err">${err}</div>`}
-            ${diff && by === "change" && html`<${Sets} key=${`${diff.from.seq}-${diff.to.seq}`} from=${diff.from.seq} to=${diff.to.seq} only=${only} />`}
-            ${diff && by === "item" && diff.total === 0 && html`<div class="th-empty">Nothing differs between these two points.</div>`}
-            ${by === "item" && diff?.items.map((d) => html`<${Row} key=${d.id} d=${d} from=${diff.from.seq} to=${diff.to.seq} only=${only} />`)}
-            ${by === "item" && diff?.next && html`<button class="th-btn th-more" onClick=${() => void more()}>more items</button>`}
-          </div>
+      return html`<${Page}><div class="th">
+        <h2>Then</h2>
+        <p class="th-lead">What changed on the map between two points, read back from the log. Pick where to start; it runs to now unless you say otherwise.</p>
+        <div class="th-pick">
+          <label for="th-from">From</label>
+          <span><input id="th-from" class="th-in" value=${from} title="c120, a seq, or a time such as 2026-11-20 or 2026-11-20T14:00" onChange=${(e: Event) => setFrom((e.target as HTMLInputElement).value.trim())} />${quick("hour", "An hour ago")}${quick("today", "Today")}${quick("week", "A week ago")}</span>
+          <label for="th-to">To</label>
+          <span><input id="th-to" class="th-in" value=${to} title="now, c120, a seq, or a time" onChange=${(e: Event) => setTo((e.target as HTMLInputElement).value.trim() || "now")} /></span>
         </div>
-      `;
+        ${err && html`<p class="th-err">${err}</p>`}
+        ${busy && !diff && html`<p class="th-lead">Reading the log…</p>`}
+        ${diff &&
+        html`<p class="th-lead" title="Both points are read back from the log, which is the truth: the map's tables are its projection">
+          From ${when(diff.from.time)} (c${diff.from.seq}) to ${when(diff.to.time)} (c${diff.to.seq}): <b>${plural(diff.sets, "change set")}</b>, and <b>${plural(diff.total, "item")}</b> differ${c && diff.total ? `: ${c.made} made, ${c.changed} changed, ${c.gone} gone${diff.next ? " in the first page" : ""}` : ""}.
+        </p>`}
+        ${diff && html`<${Filter} label="Show" value=${by} onPick=${(k: By) => set.set(BY, k)} items=${[["item", "By item", diff.total], ["change", "By change set", diff.sets]] as const} />`}
+        ${diff && by === "change" && html`<div class="ui-list th-list"><${Sets} key=${`${diff.from.seq}-${diff.to.seq}`} from=${diff.from.seq} to=${diff.to.seq} only=${only} /></div>`}
+        ${diff && by === "item" && html`<div class="ui-list th-list">
+          ${diff.total === 0 && html`<div class="th-empty">Nothing differs between these two points.</div>`}
+          ${diff.items.map((d) => html`<${Row} key=${d.id} d=${d} from=${diff.from.seq} to=${diff.to.seq} only=${only} />`)}
+        </div>`}
+        ${by === "item" && diff?.next && html`<button class="th-btn th-more" onClick=${() => void more()}>Show more items</button>`}
+      </div></${Page}>`;
     };
 
     ctx.effect(() => {
@@ -355,6 +357,7 @@ const view: Plugin = {
       document.head.append(style);
       return () => style.remove();
     });
+    addUi(ctx);
     ctx.get<SlotFill>("slot.fill").fill({ slot: "center", name: "then", title: "Then", view: View });
   },
 };

@@ -28,6 +28,7 @@ import type { HereDeclare, HereRead, HereSet } from "../../spec/here.ts";
 import { KEYS } from "../../spec/here.ts";
 import { fillKey, type SlotFill, type SlotRead } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
+import { addUi, Filter, Page, Tabs } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { colourOf, colours } from "./colours.ts";
 import type { ClaimRead } from "./index.ts";
@@ -44,7 +45,11 @@ const LANE = 46;
 const MIN_SPAN = 20_000;
 
 const STYLE = sheet(`
-.sp { padding:var(--space-4, 12px) var(--space-5, 16px); overflow:auto; height:100%; box-sizing:border-box; font-variant-numeric:tabular-nums; }
+.sp h2 { font-size:calc(var(--text-l) + 6px); letter-spacing:-0.015em; font-weight:var(--bold); margin:var(--space-3) 0 var(--space-2); }
+.sp-lead { color:var(--dim); margin:0 0 var(--space-5); max-width:65ch; line-height:var(--leading); }
+.sp-lead b { color:var(--fg); font-weight:var(--bold); }
+.sp-panel { border:1px solid var(--line); border-radius:calc(var(--radius) + 4px); background:var(--panel); padding:var(--space-5); margin:0 0 var(--space-5); }
+.sp h3 { font-size:var(--text); font-weight:var(--bold); margin:0 0 var(--space-4); }
 .sp-tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
 .sp-tab { border:1px solid var(--line); background:none; color:var(--dim); border-radius:var(--radius, 6px); padding:3px 10px; cursor:pointer; font:inherit; font-size:var(--text-s, 12px); }
 .sp-tab[aria-pressed="true"] { color:var(--fg); border-color:var(--fg); }
@@ -97,7 +102,7 @@ const STYLE = sheet(`
 .sp-unheard { opacity:.65; font-style:italic; }
 .sp-line { padding:2px 0; font-size:var(--text-s, 12px); }
 .sp-dim { color:var(--dim); }
-.sp-empty { color:var(--dim); max-width:62ch; line-height:1.5; }
+.sp-empty { color:var(--dim); max-width:65ch; line-height:var(--leading); }
 `);
 
 /** A time as the person reads it: their own clock, 24-hour. */
@@ -296,10 +301,11 @@ const plugin: Plugin = {
         const t = setInterval(() => setNow(Date.now()), 1000);
         return () => clearInterval(t);
       }, [live, state]);
-      if (!state) return html`<div class="sp sp-empty">Reading the plan…</div>`;
+      const lead = html`<h2>Shared plan</h2>`;
+      if (!state) return html`<${Page}><div class="sp">${lead}<p class="sp-empty">Reading the plan…</p></div></${Page}>`;
       const plans = state.plans ?? [];
       if (!plans.length)
-        return html`<div class="sp"><div class="sp-empty">No shared plan yet. When two or more agents work on one repository (one folder, or worktrees of it), each is told to claim what it will write, with what it means to do (<code>claim.take</code>). Each claim is an intent on the map, part of the repository's plan, and shows here as a bar in its agent's lane: who works on what, who waited for whom, and what each built on.</div></div>`;
+        return html`<${Page}><div class="sp">${lead}<p class="sp-empty">No shared plan yet. When two or more agents work on one repository (one folder, or worktrees of it), each is told to claim what it will write, with what it means to do (<code>claim.take</code>). Each claim is an intent on the map, part of the repository's plan, and shows here as a bar in its agent's lane: who works on what, who waited for whom, and what each built on.</p></div></${Page}>`;
       const whole = plans.find((p) => p.id === pick) ?? plans[0]!;
       // The plan in rounds: the latest shows unless one is picked.
       const all = rounds(whole.intents, now);
@@ -314,33 +320,29 @@ const plugin: Plugin = {
       const waiting = latest ? (state.waits ?? []).filter((w) => w.scope === plan.scope).length : 0;
       const turned = state.turned.filter((t) => t.scope === plan.scope && Date.parse(t.time) >= shown.start - ROUND_GAP && Date.parse(t.time) <= shown.end + ROUND_GAP);
       const built = intents.reduce((n, i) => n + i.after.length, 0);
-      return html`<div class="sp">
-        ${plans.length > 1
-          ? html`<div class="sp-tabs">${plans.map((p) => html`<button key=${p.id} class="sp-tab" aria-pressed=${p.id === plan.id} onClick=${() => (setPick(p.id), setRound(undefined))}>${scopeTitle(p.scope)}</button>`)}</div>`
-          : null}
+      const word = (n: number, one: string, many = `${one}s`) => html`<b>${n}</b> ${n === 1 ? one : many}`;
+      return html`<${Page}><div class="sp">
+        ${lead}
+        <p class="sp-lead">Who works on what in one repository, who waited for whom, and what each built on.</p>
+        ${plans.length > 1 ? html`<${Tabs} items=${plans.map((p) => [p.id, scopeTitle(p.scope)] as const)} value=${plan.id} onPick=${(id: string) => (setPick(id), setRound(undefined))} />` : null}
         ${all.length > 1
-          ? html`<div class="sp-tabs" aria-label="rounds">${all
+          ? html`<${Filter} label="Round" value=${String(at)} onPick=${(k: string) => setRound(Number(k))} items=${all
               .map((r, k) => ({ r, k }))
               .reverse()
               .slice(0, 10)
-              .map(({ r, k }) => {
-                const n = new Set(r.intents.map((i) => i.run)).size;
-                return html`<button key=${k} class="sp-tab" aria-pressed=${k === at} onClick=${() => setRound(k)} title=${`round ${k + 1} of ${all.length}`}>${k === all.length - 1 ? "latest · " : ""}${local(r.start, false)} · ${n} agent${n === 1 ? "" : "s"}</button>`;
-              })}</div>`
+              .map(({ r, k }) => [String(k), `${k === all.length - 1 ? "Latest, " : ""}${local(r.start, false)}`, new Set(r.intents.map((i) => i.run)).size] as const)} />`
           : null}
-        <div class="sp-head">
-          <span class="sp-title">${plan.title}</span>
-          <span class="sp-tally"><b>${agents}</b>agent${agents === 1 ? "" : "s"}</span>
-          <span class="sp-tally"><b>${intents.length}</b>intent${intents.length === 1 ? "" : "s"}</span>
-          <span class="sp-tally"><b>${built}</b>built on another</span>
-          ${latest ? html`<span class="sp-tally"><b>${held}</b>file${held === 1 ? "" : "s"} held</span>` : null}
-          ${waiting ? html`<span class="sp-tally"><b>${waiting}</b>waiting</span>` : null}
-          <span class="sp-tally"><b>${turned.length}</b>write${turned.length === 1 ? "" : "s"} turned away</span>
+        <div class="sp-panel">
+          <h3>${plan.title}</h3>
+          <p class="sp-lead">${word(agents, "agent")}, ${word(intents.length, "intent")}, ${word(built, "built on another", "built on another")}${latest ? html`, ${word(held, "file")} held` : null}${waiting ? html`, ${word(waiting, "waiting", "waiting")}` : null}, ${word(turned.length, "write")} turned away.</p>
+          <${Board} plan=${plan} state=${state} now=${now} latest=${at === all.length - 1} from=${shown.start} />
         </div>
-        <${Board} plan=${plan} state=${state} now=${now} latest=${at === all.length - 1} from=${shown.start} />
-        <${Story} plan=${plan} state=${state} from=${shown.start} latest=${at === all.length - 1} />
+        <div class="sp-panel">
+          <h3>What happened</h3>
+          <${Story} plan=${plan} state=${state} from=${shown.start} latest=${at === all.length - 1} />
+        </div>
         ${at === all.length - 1 ? html`<${HeldNow} plan=${plan} state=${state} />` : null}
-      </div>`;
+      </div></${Page}>`;
     };
 
     ctx.effect(() => {
@@ -349,6 +351,7 @@ const plugin: Plugin = {
       document.head.append(style);
       return () => style.remove();
     });
+    addUi(ctx);
     ctx.get<SlotFill>("slot.fill").fill({ slot: "center", name: "plan", title: "Shared plan", view: View });
   },
 };

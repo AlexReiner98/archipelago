@@ -32,6 +32,7 @@ import { fillKey, type SlotFill, type SlotRead } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import type { BridgeLink } from "../bridge/client.ts";
 import { sheet } from "../../spec/style.ts";
+import { addUi, Button, Filter, Page as UiPage, Row, Status as Tag, type Tone } from "../../sdk/ui.ts";
 import { brief, group, liveness, openAtFirst, standing, status, touches, type Change, type Group } from "./model.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
@@ -48,43 +49,37 @@ const CHANGES = 100;
 const RUNS = 50;
 
 const STYLE = sheet(`
-.av { display:flex; flex-direction:column; min-height:0; height:100%; }
-.av-head { display:flex; gap:var(--space-4); align-items:center; padding:var(--space-2) var(--space-4); border-bottom:1px solid var(--line); white-space:nowrap; }
-.av-head .t { font-weight:var(--bold); }
-.av-head .sp { flex:1; }
-.av-body { flex:1; overflow:auto; min-height:0; padding-bottom:var(--space-5); }
-.av-run { display:flex; gap:var(--space-3); align-items:baseline; padding:var(--space-3) var(--space-4) 1px; white-space:nowrap; cursor:pointer; }
-.av-fold { font:inherit; background:none; border:0; padding:0; color:var(--dim); cursor:pointer; width:1em; }
-.av-fold:hover { color:var(--fg); }
-.av-run .x { font-weight:var(--bold); overflow:hidden; text-overflow:ellipsis; min-width:0; }
-.av-run:hover .x { text-decoration:underline; }
-.av-lit { background:var(--lit); }
-.av-n { color:var(--dim); font-variant-numeric:tabular-nums; }
-.av-dim { color:var(--dim); }
-.av-open { color:var(--fire); }
-.av-ch { display:flex; gap:var(--space-3); align-items:baseline; padding:1px var(--space-4) 1px calc(var(--space-4) + 1.2em); white-space:nowrap; }
-.av-ch .a { flex:none; }
-.av-ch .r { color:var(--dim); overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; }
-.av-ch.undone > :not(.av-btn) { opacity:.5; }
-.av-mk { width:1em; text-align:center; flex:none; color:var(--write); }
-.av-mk.undone { color:var(--dim); } .av-mk.undo { color:var(--pick); }
-.av-t { display:flex; gap:var(--space-3); align-items:baseline; padding:0 var(--space-4) 0 calc(var(--space-4) + 2.6em); white-space:nowrap; font-size:var(--text-s); }
-.av-t .i { cursor:pointer; overflow:hidden; text-overflow:ellipsis; max-width:45%; }
-.av-t .i:hover { text-decoration:underline; }
-.av-t .f { color:var(--dim); overflow:hidden; text-overflow:ellipsis; min-width:0; }
-.av-btn { font:inherit; font-size:var(--text-s); background:var(--control); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:0 var(--space-3); cursor:pointer; flex:none; }
-.av-btn:hover { border-color:var(--dim); }
-.av-btn:disabled { opacity:.5; cursor:default; }
-.av-err { padding:0 var(--space-4) 0 calc(var(--space-4) + 2.6em); color:var(--failed); font-size:var(--text-s); white-space:normal; }
-.av-empty { padding:var(--space-4); color:var(--dim); display:flex; gap:var(--space-3); align-items:baseline; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.av-empty::before { content:var(--glyph-circle-fresh); color:var(--mark-fresh); flex:none; }
-.av-more { margin:var(--space-3) var(--space-4); }
+.av h2 { font-size:calc(var(--text-l) + 6px); letter-spacing:-0.015em; font-weight:var(--bold); margin:var(--space-3) 0 var(--space-2); }
+.av-lead { color:var(--dim); margin:0 0 var(--space-5); max-width:65ch; line-height:var(--leading); }
+.av-lead b { color:var(--fg); font-weight:var(--bold); }
+.av-changes { display:grid; gap:var(--space-4); padding-top:var(--space-2); }
+.av-ch { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:var(--space-2) var(--space-5); align-items:start; }
+.av-ch.undone .av-said { opacity:.6; }
+.av-said b { font-weight:var(--bold); }
+.av-meta { color:var(--dim); font-size:var(--text-m); margin-top:var(--space-1); }
+.av-acts { display:flex; gap:var(--space-4); align-items:center; white-space:nowrap; }
+.av-items { grid-column:1 / -1; display:grid; gap:var(--space-1); font-size:var(--text-m); }
+.av-item { display:flex; gap:var(--space-3); min-width:0; white-space:nowrap; }
+.av-item .i { overflow:hidden; text-overflow:ellipsis; max-width:45%; }
+.av-item .f { color:var(--dim); overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.av-item .k { color:var(--dim); width:1ch; flex:none; }
+.av-item .ui-btn.link, .av-acts .ui-btn.link.quiet { color:var(--fg); text-decoration:none; }
+.av-acts .ui-btn.link.quiet { color:var(--dim); }
+.av-item .ui-btn.link:hover, .av-acts .ui-btn.link.quiet:hover { text-decoration:underline; color:var(--fg); }
+.av-ch + .av-ch { border-top:1px solid var(--line); padding-top:var(--space-4); }
+.av-err { grid-column:1 / -1; color:var(--failed); font-size:var(--text-m); }
+.av-run-acts { margin-top:var(--space-4); }
 .as { display:flex; gap:var(--space-5); align-items:baseline; white-space:nowrap; min-width:0; flex:1; }
 .as > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .as .go { cursor:pointer; }
 .as .go:hover { color:var(--fg); }
 .as .up { color:var(--held); } .as .down { color:var(--failed); }
 .as .sp { flex:1; }
+.as .av-open { color:var(--fire); }
+.av-btn { font:inherit; font-size:var(--text-s); background:var(--control); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:0 var(--space-3); cursor:pointer; flex:none; }
+.av-btn:hover { border-color:var(--dim); }
+.av-btn:disabled { opacity:.5; cursor:default; }
+.av-dim { color:var(--dim); }
 `);
 
 const clock = (t?: string) => (t ? new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
@@ -215,6 +210,12 @@ const activity: Plugin = {
       if (!s.button) return html`<span class="av-dim" title=${`undone by ${c.undoneBy}`}>by ${c.undoneBy}</span>`;
       return html`<button class="av-btn" disabled=${busy.has(c.id)} title=${s.button === "redo" ? `Undo this undo: ${c.header.undoes} stands again` : `Apply the inverse of ${c.id}`} onClick=${(e: Event) => (e.stopPropagation(), void undo(c))}>${s.button}</button>`;
     };
+    /** Undo in the view: a quiet link, or what undid it. */
+    const UndoLink = ({ c }: { c: Change }) => {
+      const s = standing(c);
+      if (!s.button) return html`<span class="av-dim">Undone by ${c.undoneBy}</span>`;
+      return html`<${Button} link disabled=${busy.has(c.id)} onClick=${() => void undo(c)}>${s.button === "redo" ? "Redo" : "Undo"}</${Button}>`;
+    };
 
     const openItem = (id: string) => {
       set.set(KEYS.item, id);
@@ -240,82 +241,87 @@ const activity: Plugin = {
       const err = refused.get(c.id);
       const t = touches(c.facts);
       const test = attested(c.header);
-      const said = test ? `a test's result: ${test.test} at ${test.version}` : `${c.header.actor.kind} ${c.header.actor.id} · on ${c.header.authority.of}'s say${c.header.authority.basis ? `: ${c.header.authority.basis}` : ""}`;
-      return html`
-        <div class=${`av-ch ${s.state}`} title=${`${c.id} · ${said}`}>
-          <span class=${`av-mk ${s.state}`}>${s.mark}</span>
-          <span class="a">${c.header.action}</span>
-          <span class="r">${c.header.undoes ? `undoes ${c.header.undoes} · ` : ""}${c.header.reason}</span>
-          <span class="av-n">${c.id} · ${clock(c.committed)}</span>
-          <button class="av-btn" title="What changed on the map since just before this set, in the Then view" onClick=${(e: Event) => (e.stopPropagation(), since(c))}>since</button>
-          <${UndoButton} c=${c} />
+      const who = test ? `a test's result: ${test.test} at ${test.version}` : `${c.header.actor.kind} ${c.header.actor.id}, on ${c.header.authority.of}'s say${c.header.authority.basis ? `: ${c.header.authority.basis}` : ""}`;
+      return html`<div class=${`av-ch ${s.state}`}>
+        <div class="av-said">
+          <div><b>${c.header.action}</b>${c.header.undoes ? ` undoes ${c.header.undoes}:` : ""} ${c.header.reason}</div>
+          <div class="av-meta">${c.id} · ${clock(c.committed)} · ${who}</div>
         </div>
-        ${t.slice(0, 6).map(
-          (x) => html`<div class="av-t" key=${x.id}>
-            <span class="av-dim">${x.kind === "new" ? "+" : x.kind === "gone" ? "−" : "~"}</span>
-            <span class="i" title=${x.id} onClick=${() => x.kind !== "gone" && openItem(x.id)}>${x.title ?? (titles.get(x.id) || x.id)}</span>
-            <span class="f">${x.fields
-              .filter(([f]) => f !== "title" || x.kind === "set")
-              .map(([f, v]) => `${f} ${brief(v, 40)}`)
-              .join(" · ")}</span>
-          </div>`,
-        )}
-        ${t.length > 6 && html`<div class="av-t"><span class="av-dim">and ${t.length - 6} more</span></div>`}
+        <span class="av-acts">
+          <button class="ui-btn link quiet" onClick=${() => since(c)}>Changes since</button>
+          <${UndoLink} c=${c} />
+        </span>
+        ${t.length > 0 && html`<div class="av-items">
+          ${t.slice(0, 6).map(
+            (x) => html`<div class="av-item" key=${x.id}>
+              <span class="k">${x.kind === "new" ? "+" : x.kind === "gone" ? "−" : "~"}</span>
+              ${x.kind === "gone" ? html`<span class="i">${x.title ?? (titles.get(x.id) || x.id)}</span>` : html`<${Button} link onClick=${() => openItem(x.id)}><span class="i">${x.title ?? (titles.get(x.id) || x.id)}</span></${Button}>`}
+              <span class="f">${x.fields
+                .filter(([f]) => f !== "title" || x.kind === "set")
+                .map(([f, v]) => `${f} ${brief(v, 40)}`)
+                .join(" · ")}</span>
+            </div>`,
+          )}
+          ${t.length > 6 && html`<div class="av-item"><span class="av-dim">and ${t.length - 6} more</span></div>`}
+        </div>`}
         ${err && html`<div class="av-err">${err}</div>`}
-      `;
+      </div>`;
     };
 
-    const GroupRows = ({ g, lit, now, open, onFold }: { g: Group; lit: boolean; now: number; open: boolean; onFold(): void }) => {
+    const TONE: Record<"live" | "open" | "ended", [Tone, string]> = { live: ["check", "Live"], open: ["off", "Quiet"], ended: ["done", "Ended"] };
+
+    const GroupRow = ({ g, now, open, onToggle }: { g: Group; now: number; open: boolean; onToggle(): void }) => {
       const state = g.run ? liveness(g.run, heard.get(g.run.run), now) : "ended";
+      const [tone, word] = g.run ? TONE[state] : (["off", "No run"] as [Tone, string]);
       const title = g.run ? runName(g.run) : g.actor;
-      return html`
-        <div class=${`av-run ${lit ? "av-lit" : ""}`} onClick=${() => g.run && set.set(KEYS.run, g.run.run)} title=${g.run ? `${g.run.run}${g.run.task ? ` · on ${g.run.task}` : ""}` : "changes made outside a run"}>
-          <button class="av-fold" aria-expanded=${open} title=${open ? "Fold its changes" : "Show its changes"} onClick=${(e: Event) => (e.stopPropagation(), onFold())}>${open ? "▾" : "▸"}</button>
-          <span class=${state === "live" ? "av-open" : "av-dim"} title=${g.run ? state : "no run"}>${g.key.startsWith("run:") ? (state === "live" ? "●" : state === "open" ? "◌" : "○") : "◇"}</span>
-          <span class="x">${title ?? g.key.slice(4, 12)}</span>
-          <span class="av-n">${day(g.run?.started ?? g.last)}${g.run?.ended ? `–${clock(g.run.ended)}` : g.run ? ` · ${state}` : ""}</span>
-          <span class="av-n">${plural(g.changes.length, "change")}</span>
-          ${g.key.startsWith("run:") && harnessOn() && html`<button class="av-btn" title="Show what was said and done in the harness" onClick=${(e: Event) => (e.stopPropagation(), openRun(g.key.slice(4)))}>⇢ harness</button>`}
-        </div>
-        ${open && g.changes.map((c) => html`<${ChangeRows} key=${c.id} c=${c} />`)}
-      `;
+      const when = g.run ? `${day(g.run.started)}${g.run.ended ? `–${clock(g.run.ended)}` : ""}` : day(g.last);
+      return html`<${Row}
+        status=${html`<${Tag} tone=${tone}>${word}</${Tag}>`}
+        title=${title ?? g.key.slice(4, 12)}
+        detail=${g.run?.task ? `on ${g.run.task}` : g.run ? undefined : "changes made outside a run"}
+        answer=${g.changes.length ? plural(g.changes.length, "change") : "changed nothing"}
+        aside=${html`<b>${when}</b>`}
+        open=${open}
+        onToggle=${onToggle}>
+        ${g.changes.length ? html`<div class="av-changes">${g.changes.map((c) => html`<${ChangeRows} key=${c.id} c=${c} />`)}</div>` : html`<p class="av-dim">This run changed nothing on the map.</p>`}
+        ${g.key.startsWith("run:") && harnessOn() && html`<div class="av-run-acts"><${Button} onClick=${() => openRun(g.key.slice(4))}>Open in the harness</${Button}></div>`}
+      </${Row}>`;
     };
 
     const View = () => {
       const store = useStore();
       const pinned = useHere<string>(KEYS.run);
-      const [quiet, setQuiet] = useState(false);
+      const [show, setShow] = useState<"changed" | "all">("changed");
       // What a click has opened or folded, over what is open at first (openAtFirst).
       const [flip, setFlip] = useState<ReadonlySet<string>>(new Set());
       const groups = group(store.runs, store.changes);
-      const shown = groups.filter((g) => quiet || g.changes.length > 0 || (!!g.run && liveness(g.run, heard.get(g.run.run), store.now) === "live"));
-      const hidden = groups.length - shown.length;
+      const changed = groups.filter((g) => g.changes.length > 0 || (!!g.run && liveness(g.run, heard.get(g.run.run), store.now) === "live"));
+      const shown = show === "all" ? groups : changed;
       const st = status(store.runs, [], heard, store.now);
       const first = openAtFirst(shown, (g) => !!g.run && liveness(g.run, heard.get(g.run.run), store.now) === "live", pinned);
       const isOpen = (k: string) => first.has(k) !== flip.has(k);
-      const fold = (k: string) => setFlip((f) => {
-        const n = new Set(f);
-        if (n.has(k)) n.delete(k);
-        else n.add(k);
-        return n;
-      });
-      return html`
-        <div class="av">
-          <div class="av-head">
-            <span class="t">Activity</span>
-            <span class="av-open" title="Live: begun or heard from in the last 15 minutes">● ${st.live.length}</span>
-            <span class="av-dim" title="Not ended, but quiet">◌ ${st.open.length}</span>
-            <span class="av-n">${plural(store.runs.length, "run")} · ${plural(store.changes.length, "change")}</span>
-            <span class="sp"></span>
-            ${hidden > 0 || quiet ? html`<button class="av-btn" onClick=${() => setQuiet(!quiet)} title="Runs that changed nothing">${quiet ? "hide quiet runs" : `+ ${hidden} quiet`}</button>` : ""}
-          </div>
-          <div class="av-body">
-            ${shown.length === 0 && html`<div class="av-empty" title="When an agent runs or changes the map, it shows here, each change with its undo.">No runs or changes yet</div>`}
-            ${shown.map((g) => html`<${GroupRows} key=${g.key} g=${g} now=${store.now} lit=${!!g.run && g.run.run === pinned} open=${isOpen(g.key)} onFold=${() => fold(g.key)} />`)}
-            ${store.next && html`<button class="av-btn av-more" onClick=${() => void more()}>older changes</button>`}
-          </div>
-        </div>
-      `;
+      const toggle = (g: Group) => {
+        if (g.run) set.set(KEYS.run, g.run.run);
+        setFlip((f) => {
+          const n = new Set(f);
+          if (n.has(g.key)) n.delete(g.key);
+          else n.add(g.key);
+          return n;
+        });
+      };
+      const live = st.live.length;
+      return html`<${UiPage}><div class="av">
+        <h2>Activity</h2>
+        <p class="av-lead">What agents and people changed on the map, newest first. Each change can be undone. ${live ? html`<b>${plural(live, "run")} live now.</b>` : "No run is live now."}</p>
+        <${Filter} label="Show" value=${show} onPick=${setShow} items=${[
+          ["changed", "Changed the map", changed.length],
+          ["all", "All runs", groups.length],
+        ] as const} />
+        ${shown.length === 0
+          ? html`<p class="av-lead">Nothing yet. When an agent runs or anyone changes the map, it shows here, each change with its undo.</p>`
+          : html`<div class="ui-list">${shown.map((g) => html`<${GroupRow} key=${g.key} g=${g} now=${store.now} open=${isOpen(g.key)} onToggle=${() => toggle(g)} />`)}</div>`}
+        ${store.next && html`<p><${Button} onClick=${() => void more()}>Show older changes</${Button}></p>`}
+      </div></${UiPage}>`;
     };
 
     // ---------- the status line ----------
@@ -357,6 +363,7 @@ const activity: Plugin = {
       document.head.append(style);
       return () => style.remove();
     });
+    addUi(ctx);
     const fill = ctx.get<SlotFill>("slot.fill");
     fill.fill({ slot: "center", name: "view", title: "Activity", view: View });
     fill.fill({ slot: "bottom", name: "status", view: Status });

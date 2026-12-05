@@ -31,6 +31,7 @@ import { KEYS } from "../../spec/here.ts";
 import type { LoaderTree } from "../../spec/loader.ts";
 import type { SlotDeclare, SlotFill, SlotRead } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
+import { addUi, Page as UiPage } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { byFolder, countsOf, effectsMissing, failureOf, keptWords, LABEL, listsOf, matches, originWords, stateWords, troubled, undoTag, type Count, type Named } from "./cards.ts";
 import { sections } from "./page.ts";
@@ -51,22 +52,24 @@ const QUERY = "find.query";
 const ROOT = new URL("../../", import.meta.url).href;
 
 const SHEET = sheet(`
-.dk { height:100%; overflow:auto; padding:var(--space-4) var(--space-4) var(--space-5); box-sizing:border-box; }
-.dk-bar { display:flex; gap:var(--space-3); align-items:center; color:var(--dim); flex-wrap:wrap; }
-.dk-bar input { font:inherit; padding:var(--space-1) var(--space-2); border:1px solid var(--control-line); border-radius:var(--radius); background:var(--control); color:var(--control-fg); min-width:240px; }
-.dk-list { margin-top:var(--space-4); }
-.dk-list > h3 { margin:0 0 var(--space-2); font-size:var(--text-s); font-weight:var(--bold); }
-.dk-list > h3 span { color:var(--dim); font-weight:normal; margin-left:var(--space-2); }
+.dk > h2 { font-size:calc(var(--text-l) + 6px); letter-spacing:-0.015em; font-weight:var(--bold); margin:var(--space-3) 0 var(--space-2); }
+.dk-intro { color:var(--dim); margin:0 0 var(--space-4); max-width:65ch; line-height:var(--leading); }
+.dk-bar { margin:0 0 var(--space-5); }
+.dk-bar input { font:inherit; padding:var(--space-3) var(--space-4); border:1px solid var(--control-line); border-radius:var(--radius); background:var(--bg); color:var(--control-fg); width:min(100%, 28rem); box-sizing:border-box; }
+.dk-bar input::placeholder { color:var(--dim); }
+.dk-list { margin-top:var(--space-5); }
+.dk-list > h3 { margin:0 0 var(--space-3); font-size:var(--text); font-weight:var(--bold); }
+.dk-list > h3 span { color:var(--dim); font-weight:normal; margin-left:var(--space-3); font-size:var(--text-m); }
 .dk-list.trouble > h3 { color:var(--failed); }
-.dk-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:var(--space-2); align-items:start; }
-.dk-card { border:1px solid var(--line); border-radius:var(--radius); background:var(--panel); padding:var(--space-2) var(--space-3); min-width:0; }
+.dk-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap:var(--space-4); align-items:start; }
+.dk-card { border:1px solid var(--line); border-radius:calc(var(--radius) + 2px); background:var(--panel); padding:var(--space-4); min-width:0; }
 .dk-card.trouble { border-color:var(--failed); }
 .dk-head { display:flex; align-items:center; gap:var(--space-2); }
 .dk-head .dk-sp { flex:1; }
 .dk-name { font-weight:var(--bold); color:var(--fg); text-decoration:none; }
 .dk-name:hover { text-decoration:underline; }
 .dk-tag { font-size:var(--text-xs); color:var(--dim); border:1px solid var(--line); border-radius:var(--radius); padding:0 var(--space-1); }
-.dk-about { margin-top:2px; color:var(--fg); }
+.dk-about { margin-top:var(--space-2); color:var(--fg); line-height:var(--leading); }
 .dk-about.none, .dk-lead.none { color:var(--quiet); font-style:italic; }
 .dk-warn { color:var(--failed); margin-top:2px; }
 .dk-err { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
@@ -84,12 +87,12 @@ const SHEET = sheet(`
 .dk a:hover, .dk-counts button:hover { text-decoration:underline; }
 .dk-counts button.on { color:var(--fg); }
 .dk-open { margin:var(--space-1) 0 0; padding-left:var(--space-4); font-size:var(--text-s); }
-.dk-page { max-width:760px; }
-.dk-page h2 { margin:var(--space-2) 0 0; font-size:var(--text-l); }
-.dk-lead { font-size:var(--text-m); margin:var(--space-1) 0 var(--space-3); }
-.dk-sec { margin-top:var(--space-4); }
-.dk-sec h4 { display:inline; margin:0; font-size:var(--text-s); color:var(--dim); font-weight:var(--bold); }
-.dk-sec > h4 { display:block; margin-bottom:var(--space-1); }
+.dk-page { max-width:50rem; }
+.dk-page h2 { margin:var(--space-3) 0 var(--space-2); font-size:calc(var(--text-l) + 6px); letter-spacing:-0.015em; }
+.dk-lead { color:var(--dim); line-height:var(--leading); margin:0 0 var(--space-4); max-width:65ch; }
+.dk-sec { margin-top:var(--space-5); padding-top:var(--space-4); border-top:1px solid var(--line); }
+.dk-sec h4 { display:inline; margin:0; font-size:var(--text-m); color:var(--dim); font-weight:var(--bold); }
+.dk-sec > h4 { display:block; margin-bottom:var(--space-2); }
 .dk-sec p { margin:var(--space-1) 0; }
 .dk-sec summary { cursor:pointer; }
 .dk-act { margin:var(--space-2) 0; }
@@ -284,12 +287,13 @@ const view: Plugin = {
       const [q, setQ] = useState("");
       const lists = useMemo(() => listsOf(docs.filter((d) => matches(d, q))), [docs, q]);
       const page = opened && docs.find((d) => d.id === opened);
-      if (page) return html`<div class="dk"><${Page} plugin=${page} all=${docs} /></div>`;
-      return html`
+      if (page) return html`<${UiPage}><div class="dk"><${Page} plugin=${page} all=${docs} /></div></${UiPage}>`;
+      return html`<${UiPage}>
         <div class="dk">
+          <h2>Plugins</h2>
+          <p class="dk-intro">${docs.length ? `${docs.length} plugins running. Each says what it is for; what it adds is read from it as it runs. Turn one on or off with its switch.` : "Reading the plugins…"}</p>
           <div class="dk-bar">
-            <input placeholder="filter: a plugin, or what it does" value=${q} onInput=${(e: any) => setQ(e.currentTarget.value)} />
-            <span>${docs.length} plugins running. Each says what it is for; what it adds is read from it as it runs.</span>
+            <input aria-label="Find a plugin" placeholder="Find a plugin, or what it does" value=${q} onInput=${(e: any) => setQ(e.currentTarget.value)} />
           </div>
           ${lists.map(
             (l) => html`<section key=${l.key} class=${`dk-list ${l.key}`}>
@@ -299,7 +303,7 @@ const view: Plugin = {
           )}
           ${docs.length > 0 && html`<${ListFills} all=${docs} />`}
         </div>
-      `;
+      </${UiPage}>`;
     };
 
     ctx.effect(() => {
@@ -308,6 +312,7 @@ const view: Plugin = {
       document.head.append(style);
       return () => style.remove();
     });
+    addUi(ctx);
     fill.fill({ slot: "center", name: "view", title: "Plugins", view: View });
   },
 };
