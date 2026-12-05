@@ -39,6 +39,14 @@ by calling it. Plugins in the page inject them as if they ran there.
   person too and runs as them, and only on a stream that person opened
   (`GET /events` with the same header); `/unwatch` likewise. Tested in
   `test/bridge.test.ts`.
+- **Sign-in.** A sign-in plugin ([signin](../signin/README.md)) hands the
+  bridge a gate with `bridge.signin` (this plugin's key, not a spec
+  contract): `use({ who(req), handle(req, res, path) })`, one at a time, and
+  `end(person)`, which closes every stream that person opened. With a gate,
+  a request the host's header doesn't name is the gate's to name (a session
+  cookie); one it names no one for is refused, `{ error, signin: "signin" }`,
+  and `GET /caps` answers `signin` too, so the page goes there instead of
+  loading. Paths under `/signin` are the gate's own pages.
 - A watch takes its callback last; its calls come down the stream.
   `POST /watch` calls a key's `watch` and nothing else (`method: "watch"`,
   `args` a list): every other method goes through `/call`. The

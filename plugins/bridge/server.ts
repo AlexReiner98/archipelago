@@ -4,7 +4,8 @@
  * kernel: a plugin like any other, and its server closes when it unloads.
  *
  * - `GET /caps`: the keys served, and which method of each the client keeps
- *   a copy of, for the reads that are synchronous (`agent.tree.nodes`).
+ *   a copy of, for the reads that are synchronous (`agent.tree.nodes`); on
+ *   a shared map no one signed in to on this browser, `signin`, where to.
  * - `POST /call` `{ key, method, args }`: calls it, answers `{ value }` or
  *   `{ error, refusal? }`.
  * - `GET /events`: an event stream; its first message names the stream.
@@ -89,6 +90,8 @@ export interface SignInGate {
 /** `bridge.signin`: one gate at a time, until its plugin unloads or the Dispose. */
 export interface BridgeSignIn {
   use(gate: SignInGate): Dispose;
+  /** Closes every stream a person opened, with its watches: they were signed out or removed. */
+  end(person: string): void;
 }
 
 /** `bridge.serve`'s key: how a plugin from elsewhere has the bridge serve a key of its own. */
@@ -194,6 +197,13 @@ const bridge: Plugin<BridgeConfig> = {
             if (gate === g) gate = undefined;
           };
         }),
+      end: (person) => {
+        for (const [id, s] of [...streams]) {
+          if (s.person !== person) continue;
+          s.res.end();
+          close(id);
+        }
+      },
     }));
     /**
      * Who a request acts as: the person the host in front names, else the one
@@ -258,7 +268,10 @@ const bridge: Plugin<BridgeConfig> = {
         if (req.method === "GET" && path === "/caps") {
           const sync = { ...SYNC };
           for (const [k, m] of more) if (m.sync) sync[k] = m.sync;
-          return send(res, 200, { keys: [...KEYS, ...more.keys()], sync });
+          // A shared map no one on this browser signed in to: the page is told where to.
+          const person = gate ? await personOf(req) : undefined;
+          const signin = person && "signin" in person ? person.signin : undefined;
+          return send(res, 200, { keys: [...KEYS, ...more.keys()], sync, ...(signin ? { signin } : {}) });
         }
         if (req.method === "GET" && path === "/events") {
           const id = streamId();
