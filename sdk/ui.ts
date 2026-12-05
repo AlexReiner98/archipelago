@@ -1,0 +1,247 @@
+/**
+ * The parts a view is built from, so each view doesn't invent its own: the page, tabs,
+ * a filter, a status tag, a list row that opens, a labelled field, a choice,
+ * a button, a notice, a progress line and a foot bar. They draw only with
+ * the style's tokens (spec/style.md) and follow guide/ui.md: state is said
+ * in words with a drawn mark, what still needs the person stands out, and
+ * finished work steps back.
+ *
+ * Page side only. Add the sheet once with `addUi(ctx)`; every class starts
+ * with `ui-`.
+ */
+import type { ComponentChildren } from "preact";
+import { useId } from "preact/hooks";
+import { html } from "./page.ts";
+import { sheet } from "../spec/style.ts";
+import type { Context } from "../runtime/core.ts";
+
+/**
+ * How far along something is, from the person's side:
+ * - `todo`: needs them now (stands out: a tinted tag)
+ * - `check`: filled in for them, to look over (a ring)
+ * - `done`: finished (steps back: a tick, dim words)
+ * - `bad`: wrong, and says how
+ * - `off`: not theirs to do
+ */
+export type Tone = "todo" | "check" | "done" | "bad" | "off";
+
+export const UI_CSS = `
+.ui-page { height:100%; overflow:hidden auto; container-type:inline-size; scroll-padding-bottom:6rem; font-variant-numeric:tabular-nums; }
+.ui-col { max-width:68rem; margin:0 auto; padding:var(--space-4) var(--space-5) var(--space-5); box-sizing:border-box; }
+.ui-col:has(.ui-foot) { padding-bottom:0; }
+.ui-tabs { display:flex; gap:var(--space-5); border-bottom:1px solid var(--line); margin:0 0 var(--space-5); }
+.ui-tab { background:none; border:0; border-bottom:2px solid transparent; margin-bottom:-1px; padding:var(--space-3) 0; color:var(--dim); font:inherit; cursor:pointer; }
+.ui-tab:hover { color:var(--fg); }
+.ui-tab[aria-selected="true"] { color:var(--fg); border-bottom-color:var(--pick); }
+
+.ui-filter { display:inline-flex; gap:var(--space-1); padding:var(--space-1); border-radius:calc(var(--radius) + 2px); background:color-mix(in srgb, var(--line) 45%, transparent); margin:0 0 var(--space-4); }
+.ui-filter button { font:inherit; font-size:var(--text-m); background:none; border:0; border-radius:calc(var(--radius) - 1px); color:var(--dim); padding:var(--space-2) var(--space-4); cursor:pointer; }
+.ui-filter button:hover { color:var(--fg); }
+.ui-filter button[aria-checked="true"] { background:var(--panel); color:var(--fg); box-shadow:0 1px 2px color-mix(in srgb, var(--fg) 18%, transparent); }
+.ui-count { margin-left:var(--space-2); color:var(--dim); font-variant-numeric:tabular-nums; }
+
+.ui-status { display:inline-flex; align-items:center; gap:var(--space-2); font-size:var(--text-m); white-space:nowrap; line-height:1; }
+.ui-status svg { width:12px; height:12px; flex:none; }
+.ui-status.todo, .ui-missing { color:color-mix(in srgb, var(--pick) 62%, var(--fg)); background:color-mix(in srgb, var(--pick) 16%, transparent); border-radius:999px; }
+.ui-status.todo { padding:var(--space-2) var(--space-4); font-weight:var(--bold); }
+.ui-missing { padding:0 var(--space-2); }
+.ui-status.bad { color:var(--failed); background:color-mix(in srgb, var(--failed) 14%, transparent); border-radius:999px; padding:var(--space-2) var(--space-4); font-weight:var(--bold); }
+.ui-status.check { color:var(--fg); padding:var(--space-2) 0; }
+.ui-status.check svg { color:var(--pick); }
+.ui-status.done { color:var(--dim); padding:var(--space-2) 0; }
+.ui-status.done svg { color:var(--held); }
+.ui-status.off { color:var(--dim); padding:var(--space-2) 0; }
+
+.ui-list { border:1px solid var(--line); border-radius:calc(var(--radius) + 4px); background:var(--panel); overflow:hidden; }
+.ui-row { border-bottom:1px solid var(--line); }
+.ui-row:last-child { border-bottom:0; }
+.ui-row.open { background:color-mix(in srgb, var(--pick) 6%, var(--panel)); }
+.ui-row.flash > .ui-row-head { animation:ui-flash 1.6s ease-out; }
+@keyframes ui-flash { from { background:color-mix(in srgb, var(--held) 22%, transparent); } to { background:transparent; } }
+@media (prefers-reduced-motion: reduce) { .ui-row.flash > .ui-row-head { animation:none; } }
+.ui-list { container-type:inline-size; }
+.ui-row-head { display:grid; grid-template-columns:7.5rem minmax(0, 1fr) minmax(0, 1.25fr) 10rem 1rem; gap:var(--space-5); align-items:center; padding:calc(var(--space-4) + var(--space-1)) var(--space-5); cursor:pointer; }
+.ui-row-head:hover { background:color-mix(in srgb, var(--line) 30%, transparent); }
+.ui-row.open > .ui-row-head:hover { background:none; }
+.ui-row-title { font-weight:var(--bold); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ui-row-detail { color:var(--dim); font-size:var(--text-m); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:var(--space-1); }
+.ui-row-answer { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ui-row-aside { text-align:right; font-variant-numeric:tabular-nums; }
+.ui-row-aside b { font-weight:var(--bold); font-size:calc(var(--text) + 1px); }
+.ui-row-aside small { display:block; color:var(--dim); font-size:var(--text-m); margin-top:var(--space-1); }
+.ui-row-fold { color:var(--dim); display:flex; justify-content:center; }
+.ui-row-fold svg { width:12px; height:12px; transition:transform .15s ease-out; }
+.ui-row.open .ui-row-fold svg { transform:rotate(90deg); }
+.ui-row-body { padding:0 var(--space-5) var(--space-5) calc(7.5rem + var(--space-5) + var(--space-5)); }
+@container (max-width: 44rem) {
+  .ui-row-head { grid-template-columns:auto minmax(0, 1fr) auto 1rem; gap:var(--space-4); }
+  .ui-row-answer { display:none; }
+  .ui-row-body { padding:0 var(--space-5) var(--space-5); }
+}
+
+.ui-field { display:grid; grid-template-columns:10rem minmax(0, 28rem); gap:var(--space-2) var(--space-5); align-items:center; margin:var(--space-4) 0; }
+.ui-field > label, .ui-field > .ui-label { color:var(--dim); }
+.ui-hint { grid-column:2; color:var(--dim); font-size:var(--text-m); }
+.ui-field input:not([type=checkbox]), .ui-field select { font:inherit; background:var(--bg); color:var(--control-fg); border:1px solid var(--control-line); border-radius:var(--radius); padding:var(--space-3) var(--space-3); width:100%; box-sizing:border-box; }
+.ui-field input::placeholder { color:var(--dim); opacity:1; }
+.ui-field input[type=checkbox] { accent-color:var(--fg); }
+
+.ui-choice { display:inline-flex; border:1px solid var(--control-line); border-radius:var(--radius); overflow:hidden; }
+.ui-choice button { font:inherit; background:var(--bg); color:var(--fg); border:0; border-left:1px solid var(--control-line); padding:var(--space-3) var(--space-4); cursor:pointer; }
+.ui-choice button:first-child { border-left:0; }
+.ui-choice button:hover { background:color-mix(in srgb, var(--line) 40%, var(--bg)); }
+.ui-choice button[aria-checked="true"] { background:var(--fg); color:var(--bg); }
+
+.ui-btn { font:inherit; background:var(--bg); color:var(--fg); border:1px solid var(--control-line); border-radius:var(--radius); padding:var(--space-3) var(--space-4); cursor:pointer; }
+.ui-btn:hover:not(:disabled) { border-color:var(--fg); }
+.ui-btn.primary { background:var(--pick); color:var(--bg); border-color:var(--pick); font-weight:var(--bold); padding:var(--space-3) var(--space-5); }
+.ui-btn.primary:hover:not(:disabled) { border-color:var(--pick); background:color-mix(in srgb, var(--pick) 88%, var(--fg)); }
+.ui-btn.link { background:none; border:0; padding:0; color:var(--pick); text-decoration:underline; text-underline-offset:2px; }
+.ui-btn:disabled { opacity:.45; cursor:default; }
+.ui-actions { display:flex; gap:var(--space-4); align-items:center; flex-wrap:wrap; margin-top:var(--space-5); }
+.ui-why { color:var(--dim); }
+.ui-why.bad { color:var(--failed); }
+.ui-tab:focus-visible, .ui-filter button:focus-visible, .ui-row-head:focus-visible, .ui-btn:focus-visible, .ui-choice button:focus-visible { outline:2px solid var(--pick); outline-offset:2px; }
+.ui-row-head:focus-visible { outline-offset:-2px; }
+
+.ui-notice { display:flex; gap:var(--space-4); align-items:baseline; padding:var(--space-4) var(--space-5); margin:0 0 var(--space-5); border-radius:var(--radius); background:color-mix(in srgb, var(--held) 10%, transparent); }
+.ui-notice.bad { background:color-mix(in srgb, var(--failed) 12%, transparent); color:var(--failed); }
+.ui-notice > span { flex:1; }
+.ui-notice > button { background:none; border:0; color:var(--dim); cursor:pointer; font:inherit; }
+
+.ui-progress { display:flex; gap:var(--space-5); align-items:center; margin:0 0 var(--space-5); color:var(--dim); }
+.ui-progress b { color:var(--fg); font-weight:var(--bold); }
+.ui-bar { flex:0 0 12rem; height:6px; border-radius:3px; background:var(--line); overflow:hidden; display:flex; }
+.ui-bar > i { display:block; height:100%; }
+.ui-bar > i.done { background:var(--pick); }
+.ui-bar > i.check { background:color-mix(in srgb, var(--pick) 55%, transparent); }
+
+.ui-foot { position:sticky; bottom:0; z-index:1; display:flex; gap:var(--space-5); align-items:center; padding:var(--space-4) 0; margin-top:var(--space-5); background:var(--bg); border-top:1px solid var(--line); }
+.ui-page .ui-foot { margin-inline:calc((100% - 100cqw) / 2); padding-inline:calc((100cqw - 100%) / 2); }
+.ui-foot > span { color:var(--dim); flex:1; }
+.ui-foot > span.said { color:var(--fg); }
+`;
+
+let users = 0;
+/** Adds the parts' sheet while the plugin is loaded; several plugins share one copy. */
+export function addUi(ctx: Context): void {
+  if (typeof document === "undefined") return;
+  ctx.effect(() => {
+    if (users++ === 0) {
+      const style = document.createElement("style");
+      style.id = "ui-parts";
+      style.textContent = sheet(UI_CSS);
+      document.head.append(style);
+    }
+    return () => {
+      if (--users === 0) document.getElementById("ui-parts")?.remove();
+    };
+  });
+}
+
+/** Arrow keys move along a row of buttons (tabs, a filter, a choice), and pick what they land on. */
+function arrows(e: KeyboardEvent) {
+  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+  const all = Array.from((e.currentTarget as HTMLElement).querySelectorAll("button")) as HTMLButtonElement[];
+  const at = all.indexOf(document.activeElement as HTMLButtonElement);
+  if (at < 0) return;
+  e.preventDefault();
+  const next = all[(at + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length]!;
+  next.focus();
+  next.click();
+}
+
+/**
+ * The whole of a view: it scrolls, keeps its content in a centred column
+ * of a readable width, and lets a Foot sit flush on the bottom edge, as
+ * wide as the view. Every view built from the parts starts with one.
+ */
+export function Page({ children }: { children: ComponentChildren }) {
+  return html`<div class="ui-page"><div class="ui-col">${children}</div></div>`;
+}
+
+/** The sections of a view: `[key, label]`. Arrow keys move between them. */
+export function Tabs<K extends string>({ items, value, onPick }: { items: readonly (readonly [K, string])[]; value: K; onPick: (k: K) => void }) {
+  return html`<div class="ui-tabs" role="tablist" onKeyDown=${arrows}>
+    ${items.map(([k, label]) => html`<button class="ui-tab" role="tab" aria-selected=${value === k} tabindex=${value === k ? 0 : -1} onClick=${() => onPick(k)}>${label}</button>`)}
+  </div>`;
+}
+
+/** Which part of a list shows: `[key, label, count]`, so it never reads as another row of tabs. */
+export function Filter<K extends string>({ label, items, value, onPick }: { label: string; items: readonly (readonly [K, string, number])[]; value: K; onPick: (k: K) => void }) {
+  return html`<div class="ui-filter" role="radiogroup" aria-label=${label} onKeyDown=${arrows}>
+    ${items.map(([k, text, count]) => html`<button role="radio" aria-checked=${value === k} tabindex=${value === k ? 0 : -1} onClick=${() => onPick(k)}>${text}<span class="ui-count">${count}</span></button>`)}
+  </div>`;
+}
+
+/** The marks, drawn: one stroke, one size. */
+const svg = (path: unknown) => html`<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+export const MARKS: Record<Tone | "fold", () => unknown> = {
+  todo: () => svg(html`<circle cx="6" cy="6" r="3.2" fill="currentColor" stroke="none" />`),
+  check: () => svg(html`<circle cx="6" cy="6" r="4.2" />`),
+  done: () => svg(html`<path d="M2.2 6.4 4.8 9 9.8 3.4" />`),
+  bad: () => svg(html`<path d="M6 2.5v4.2M6 9.3v.01" />`),
+  off: () => svg(html`<path d="M3 6h6" />`),
+  fold: () => svg(html`<path d="M4.5 2.5 8 6l-3.5 3.5" />`),
+};
+
+/** A status in words, with a drawn mark, so it never rests on colour alone. */
+export function Status({ tone, children }: { tone: Tone; children: ComponentChildren }) {
+  return html`<span class=${`ui-status ${tone}`}>${MARKS[tone]()}${children}</span>`;
+}
+
+/**
+ * One thing in a list: its status first, then what it is, what was chosen
+ * for it, and its figure on the right. The whole row opens it; what it holds
+ * shows inside its frame while open. With no answer the column is left
+ * empty: the status already says so. `flash` marks a row that just changed;
+ * `onKeyDown` hears keys anywhere in the row while it is open.
+ */
+export function Row({ status, title, detail, answer, aside, open, flash, onToggle, onKeyDown, children }: { status: ComponentChildren; title: ComponentChildren; detail?: ComponentChildren; answer?: ComponentChildren; aside?: ComponentChildren; open?: boolean; flash?: boolean; onToggle?: () => void; onKeyDown?: (e: KeyboardEvent) => void; children?: ComponentChildren }) {
+  const key = (e: KeyboardEvent) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onToggle?.());
+  return html`<div class=${`ui-row${open ? " open" : ""}${flash ? " flash" : ""}`} onKeyDown=${open ? onKeyDown : undefined}>
+    <div class="ui-row-head" role="button" tabindex="0" aria-expanded=${!!open} onClick=${onToggle} onKeyDown=${key}>
+      <span>${status}</span>
+      <span><div class="ui-row-title">${title}</div>${detail ? html`<div class="ui-row-detail">${detail}</div>` : null}</span>
+      <span class="ui-row-answer">${answer}</span>
+      <span class="ui-row-aside">${aside}</span>
+      <span class="ui-row-fold">${MARKS.fold()}</span>
+    </div>
+    ${open ? html`<div class="ui-row-body">${children}</div>` : null}
+  </div>`;
+}
+
+/**
+ * A question on the left, its control on the right, a hint under it. The
+ * control gets the label's name: `children` is given the id to put on it.
+ */
+export function Field({ label, hint, children }: { label: string; hint?: ComponentChildren; children: (id: string) => ComponentChildren }) {
+  const id = `ui-${useId()}`;
+  return html`<div class="ui-field"><label class="ui-label" for=${id} id=${`${id}-label`}>${label}</label><span>${children(id)}</span>${hint ? html`<span class="ui-hint">${hint}</span>` : null}</div>`;
+}
+
+/** One of a few answers, all in view: `[value, label]`. `id` names it after its Field's label. */
+export function Choice<V extends string>({ id, options, value, onPick }: { id?: string; options: readonly (readonly [V, string])[]; value: V | undefined; onPick: (v: V) => void }) {
+  return html`<span class="ui-choice" role="radiogroup" id=${id} aria-labelledby=${id ? `${id}-label` : undefined} onKeyDown=${arrows}>${options.map(([v, label], i) => html`<button role="radio" aria-checked=${value === v} tabindex=${value === v || (value === undefined && i === 0) ? 0 : -1} onClick=${() => onPick(v)}>${label}</button>`)}</span>`;
+}
+
+/** A button. One `primary` per screen: the thing to do next. `link` for a quiet one. */
+export function Button({ primary, link, disabled, onClick, children }: { primary?: boolean; link?: boolean; disabled?: boolean; onClick: () => unknown; children: ComponentChildren }) {
+  return html`<button class=${`ui-btn${primary ? " primary" : ""}${link ? " link" : ""}`} disabled=${disabled} onClick=${onClick}>${children}</button>`;
+}
+
+/** What came of the last thing done; goes when closed. */
+export function Notice({ bad, onClose, children }: { bad?: boolean; onClose?: () => void; children: ComponentChildren }) {
+  return html`<div class=${`ui-notice${bad ? " bad" : ""}`} role="status" aria-live="polite"><span>${children}</span>${onClose ? html`<button aria-label="Close" onClick=${onClose}>Close</button>` : null}</div>`;
+}
+
+/** How far along, in two stages: finished, and filled in to look over. */
+export function Progress({ done, check = 0, total, children }: { done: number; check?: number; total: number; children: ComponentChildren }) {
+  const pct = (n: number) => (total ? (n / total) * 100 : 0);
+  return html`<div class="ui-progress"><span class="ui-bar" role="progressbar" aria-valuenow=${Math.round(pct(done))} aria-valuemin="0" aria-valuemax="100"><i class="done" style=${`width:${pct(done)}%`}></i><i class="check" style=${`width:${pct(check)}%`}></i></span><span>${children}</span></div>`;
+}
+
+/** The bar at the foot of a list: what happened or will happen, and the one button that does it. */
+export function Foot({ children }: { children: ComponentChildren }) {
+  return html`<div class="ui-foot" role="status" aria-live="polite">${children}</div>`;
+}

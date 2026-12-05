@@ -17,7 +17,7 @@ import { coreEntries } from "./folder.ts";
 /** The packages the page has (app/index.html). */
 export const PAGE_PACKAGES = ["preact", "preact/hooks", "htm"];
 /** What of this repository a plugin may import, from its root. */
-const CORE = /^\/(spec\/[a-z]+\.ts|sdk\/(plugin|page|testing)\.ts)$/;
+const CORE = /^\/(spec\/[a-z]+\.ts|sdk\/(plugin|page|ui|testing)\.ts)$/;
 const CODE = /\.[cm]?[jt]sx?$/;
 /** Folders that aren't the plugin's own code. */
 const SKIP = new Set(["node_modules", ".git", ".archipelago"]);
@@ -115,10 +115,10 @@ export async function checkFolder(dir: string, core: string): Promise<string[]> 
         if (!own(file, spec)) bad(`${spec} is outside this folder's own code`);
       } else if (spec.startsWith("archipelago/")) {
         const at = new URL(spec.slice("archipelago/".length), "file:///").pathname;
-        if (!CORE.test(at)) bad(`${spec}: of the core, a plugin imports archipelago/spec/… and archipelago/sdk/plugin.ts, page.ts or testing.ts`);
+        if (!CORE.test(at)) bad(`${spec}: of the core, a plugin imports archipelago/spec/… and archipelago/sdk/plugin.ts, page.ts, ui.ts or testing.ts`);
         else if (!existsSync(join(core, at))) bad(`${spec} isn't there`);
         else if (!type && at === "/sdk/testing.ts" && (!test || runs.server.has(file) || runs.page.has(file))) bad(`${spec} is for tests`);
-        else if (!type && at === "/sdk/page.ts" && runs.server.has(file)) bad(`${spec} is for the page, and this file runs on the server`);
+        else if (!type && (at === "/sdk/page.ts" || at === "/sdk/ui.ts") && runs.server.has(file)) bad(`${spec} is for the page, and this file runs on the server`);
       } else if (PAGE_PACKAGES.includes(spec)) {
         if (!type && runs.server.has(file)) bad(`${spec} is for the page, and this file runs on the server`);
       } else if (spec.startsWith("node:") && isBuiltin(spec)) {

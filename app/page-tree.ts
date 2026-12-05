@@ -18,6 +18,9 @@ export function pageTree(): Entry[] {
     { id: "bridge", plugin: "plugins/bridge/client.ts" },
     { id: "here", plugin: "plugins/here/index.ts" },
     { id: "style", plugin: "plugins/style/index.ts" },
+    // Themes: colours from a few seeds, over the style's, off until turned on from their cards (plugins/style, "Themes").
+    { id: "theme-ember", plugin: "plugins/theme-ember/index.ts", disabled: true },
+    { id: "theme-sea", plugin: "plugins/theme-sea/index.ts", disabled: true },
     { id: "renderer", plugin: "plugins/renderer/index.ts", config: { mount: "#app" } },
     { id: "frame", plugin: "plugins/frame/index.ts", config: { folded: ["harness/run"], wait: true } },
     { id: "views", plugin: "plugins/views/view.ts", config: { home: "field" } },
@@ -32,6 +35,8 @@ export function pageTree(): Entry[] {
     { id: "claim", plugin: "plugins/claim/view.ts" },
     // A run opened into a graph on the Landscape, from the exchange (plugins/trail).
     { id: "trail", plugin: "plugins/trail/index.ts" },
+    // The view Books: review card and bank charges, and the shareholder loan they make (plugins/books).
+    { id: "books-view", plugin: "plugins/books/view.ts" },
     { id: "connect", plugin: "plugins/connect/view.ts" },
     // In the header: which map, commit and checkout this page talks to. Its `hot` is this page's reloads (app/boot.ts).
     { id: "serving", plugin: "plugins/serving/view.ts" },

@@ -51,6 +51,7 @@ To keep a plugin on a map, add its folder:
 |---|---|
 | `archipelago/sdk/plugin.ts` ([plugin.ts](plugin.ts)) | The types of a plugin: `Plugin` and `Context` |
 | `archipelago/sdk/page.ts` ([page.ts](page.ts)) | The page side only |
+| `archipelago/sdk/ui.ts` ([ui.ts](ui.ts)) | The page side: the parts a view is built from ([guide](../guide/ui.md)) |
 | `archipelago/sdk/testing.ts` ([testing.ts](testing.ts)) | Tests only |
 | `archipelago/spec/…` | The contracts |
 | `preact`, `preact/hooks`, `htm` | The page side and tests: the page's one copy |
