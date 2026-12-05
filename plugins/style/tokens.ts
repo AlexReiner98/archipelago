@@ -4,7 +4,7 @@
  * page's root; nothing else here touches the page, so Node can read them.
  */
 import { MARK_SHAPES, markGlyph, SIDES, verdictGlyph, type Token } from "../../spec/style.ts";
-import { faces, palette, type Face, type Seeds } from "./colour.ts";
+import { faces, huesOn, palette, type Face, type Seeds } from "./colour.ts";
 
 export type Tokens = Partial<Record<Token, string>>;
 
@@ -17,6 +17,22 @@ export const SEEDS: Seeds = { accent: 288, tint: 265 };
 const OWN = palette(SEEDS);
 
 /** Colours by day. A token not named in `DARK` is the same by night. */
+/**
+ * The six hues plugins colour their kinds with (the Landscape's particles,
+ * the Then view's lanes). Each scheme draws them readable on its own
+ * background (`huesOn`): as they are by night, darker by day. A theme may
+ * name its own (`hues`); one that doesn't gets these, made readable on its
+ * background the same way.
+ */
+export const HUE: Tokens = {
+  "hue-1": "#5aa9e6",
+  "hue-2": "#e07a5f",
+  "hue-3": "#86b46d",
+  "hue-4": "#e3b65f",
+  "hue-5": "#9d79bc",
+  "hue-6": "#4ecdc4",
+};
+
 export const LIGHT: Tokens = {
   ...OWN.light,
   held: "#1f8a4c",
@@ -28,12 +44,7 @@ export const LIGHT: Tokens = {
   learned: "#d99a2b",
   schema: "#8c9bb0",
   harness: "#d97757",
-  "hue-1": "#5aa9e6",
-  "hue-2": "#e07a5f",
-  "hue-3": "#81b29a",
-  "hue-4": "#e3b65f",
-  "hue-5": "#9d79bc",
-  "hue-6": "#4ecdc4",
+  ...huesOn(Object.values(HUE).map(String), String(OWN.light.bg)),
 };
 
 /**
@@ -65,6 +76,7 @@ export const DARK: Tokens = {
   learned: "#e8b04a",
   schema: "#8c9bb0",
   harness: "#e0896a",
+  ...huesOn(Object.values(HUE).map(String), String(OWN.dark.bg)),
 };
 
 /** How raised and how see-through things are: flat and solid, until a theme says otherwise. */

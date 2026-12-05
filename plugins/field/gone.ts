@@ -247,7 +247,7 @@ export function paintGone(c: CanvasRenderingContext2D, ghosts: Ghost[], cam: Cam
   let nn = 0;
   if (ink) {
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.font = "11px ui-sans-serif, system-ui, sans-serif";
+    c.font = `11px ${ink?.font ?? "sans-serif"}`;
     c.textBaseline = "middle";
     c.lineJoin = "round";
     c.strokeStyle = ink.sea;
@@ -265,7 +265,7 @@ export function paintGone(c: CanvasRenderingContext2D, ghosts: Ghost[], cam: Cam
     }
     c.textAlign = "center";
     c.fillStyle = ink.muted;
-    if (namePx) c.font = `${namePx.toFixed(1)}px ui-sans-serif, system-ui, sans-serif`;
+    if (namePx) c.font = `${namePx.toFixed(1)}px ${ink?.font ?? "sans-serif"}`;
     for (const q of names) {
       const f = ghostFade(now - q.at, S.gone_ms!);
       if (f <= 0) continue;
