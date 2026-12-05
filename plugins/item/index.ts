@@ -29,8 +29,8 @@ import type { TypeInfo } from "../../spec/types.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { markGlyph, markShape, onStyle, read, side, type MarkShape } from "../../spec/style.ts";
 import { parts } from "./parts.ts";
-import { lines, marks, neighbours, type Wire } from "./read.ts";
-import { addUi, Button, MARKS } from "../../sdk/ui.ts";
+import { kindWords, lines, marks, neighbours, standing, type Wire } from "./read.ts";
+import { addUi, Button, MARKS, Status } from "../../sdk/ui.ts";
 import { STYLE } from "./sheet.ts";
 
 export { shown } from "./read.ts";
@@ -65,7 +65,7 @@ const item: Plugin = {
     const set = ctx.get<HereSet>("here.set");
     const invoke = ctx.get<ActionInvoke>("action.invoke");
     // What other plugins offer to do with the item shown, under its head: each fill reads here.item itself.
-    ctx.get<SlotDeclare>("slot.declare").declare({ name: ACTIONS, merge: "many", doc: "On the item page, under its head: what another plugin offers to do with the item shown (here.item), such as opening a context filter's view." });
+    ctx.get<SlotDeclare>("slot.declare").declare({ name: ACTIONS, merge: "many", doc: "On the item page, at its foot: what another plugin offers to do with the item shown (here.item), such as opening a context filter's view." });
     ctx.get<SlotDeclare>("slot.declare").declare({ name: MORE, merge: "many", doc: "On the item page, above its history: what another plugin tells about the item shown (here.item), such as where it came from. A section that takes reading starts folded, and is read when opened." });
     const Slot = ctx.get<SlotRead>("slot.read").Slot;
 
@@ -118,15 +118,17 @@ const item: Plugin = {
       // The history is read again whenever the item or its links change.
       const seen = JSON.stringify([row.fields, wires.map((w) => w.id)]);
       const note = typeof row.fields.note === "string" ? row.fields.note.trim() : "";
+      const st = standing(markOf(row).side, row.fields.status);
       return html`
         <div class="ip">
           <div class="ip-head">
-            <${P.Mk} id=${id} />
             <span class="t" title=${String(row.fields.title ?? "")}>${String(row.fields.title ?? id)}</span>
             ${close}
           </div>
-          <div class="ip-sub">${row.type}${t && t.base !== t.name ? ` (${t.base})` : ""} · ${String(row.fields.status ?? "")}</div>
-          <div class="ip-acts"><${Slot} name=${ACTIONS} /></div>
+          <div class="ip-sub">
+            <${Status} tone=${st.tone}>${st.words}</${Status}>
+            <span title=${`${row.type}${t && t.base !== t.name ? `, a kind of ${t.base}` : ""}`}>${kindWords(row.type)}</span>
+          </div>
           <${P.Marks} marks=${marks(row.fields, t?.fields ?? {})} />
           ${note && html`<${P.Note} key=${id} text=${note} />`}
           ${groups.length > 0 && html`<div class="ip-label">Tied to</div>`}
@@ -138,8 +140,9 @@ const item: Plugin = {
           <div class="ip-foot">
             <${Button} onClick=${() => set.set(QUERY, `in:${id}`)}>Draw its parts</${Button}>
             <${Button} onClick=${() => set.set(QUERY, `near:${id}`)}>Draw what it's tied to</${Button}>
-            <span class="ip-dim" style="margin-left:auto; font-size:var(--text-xs)">${id}</span>
           </div>
+          <div class="ip-acts"><${Slot} name=${ACTIONS} /></div>
+          <div class="ip-id">${id}</div>
         </div>
       `;
     };

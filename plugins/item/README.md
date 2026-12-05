@@ -7,15 +7,17 @@ actions, and the page follows live.
 
 From the top:
 
-- **Head:** the item's mark and title; its type and status under it.
-- **Actions:** under the head, the slot `item.actions` (merge many), where
-  another plugin offers what to do with the item shown; each fill reads
-  `here.item` and shows nothing for an item it has nothing for (the
-  harness: a context filter's view).
-- **Fields as marks:** one chip per field it has, by kind (`kind bug`,
-  `due 2026-11-21`); a yes is the field's name, a no is left out, a long
-  value is cut short with the whole in its tooltip. An `id` field opens
-  the item it names.
+Drawn with the shared parts and their rules ([guide/ui.md](../../guide/ui.md)).
+
+- **Head:** the item's title, whole (up to three lines), and Close. Under it
+  where it stands, a `Status` in words (`standing`: done steps back with a
+  tick, gone is off, the rest open), and its kind in plain words
+  (`kindWords`: `books_statement` reads "statement"; the type's name on hover).
+- **Fields as labelled rows:** the field's name on the left, its value on
+  the right, in its type's order; a yes reads "yes", a no is left out, a
+  long value is cut short with the whole in its tooltip. An `id` field
+  opens the item it names. When the sheet is narrow, the name sits over
+  the value.
 - **The note**, in the map's dialect (Markdown): the first block leads,
   the rest of the lead folds under "more", and each heading is a section,
   folded. Lists, quotes, tables, code, **bold**, *emphasis*, web links,
@@ -40,8 +42,11 @@ From the top:
   changed (`status todo → doing`, `linked → part of …`). Each has an
   undo, which writes its inverse as a new change; a refusal (a field has
   moved since) shows under it. An undone change is struck through.
-- "Draw its parts" and "Draw what it's tied to" set the query to draw it with its parts or its
-  neighbours.
+- **At its foot:** "Draw its parts" and "Draw what it's tied to" set the
+  query to draw it with its parts or its neighbours. Under them the slot
+  `item.actions` (merge many), where another plugin offers what to do with
+  the item shown (merge, forget); each fill reads `here.item` and shows
+  nothing for an item it has nothing for. Then its id.
 
 | File | What it is |
 |---|---|

@@ -2,20 +2,20 @@
 import { sheet } from "../../spec/style.ts";
 
 export const STYLE = sheet(`
-.ip { padding:var(--space-4) 0 var(--space-5); line-height:var(--leading); }
-.ip-head { display:flex; gap:var(--space-3); align-items:center; padding:var(--space-2) var(--space-5) var(--space-1); }
-.ip-head .t { flex:1; min-width:0; font-weight:var(--bold); font-size:var(--text-l); letter-spacing:-0.01em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ip { padding:var(--space-4) 0 var(--space-5); line-height:var(--leading); container:ip / inline-size; }
+.ip-head { display:flex; gap:var(--space-3); align-items:flex-start; padding:var(--space-2) var(--space-5) var(--space-2); }
+.ip-head .t { flex:1; min-width:0; font-weight:var(--bold); font-size:var(--text-l); letter-spacing:-0.01em; line-height:1.3; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
 .ip-x { font:inherit; background:none; border:0; color:var(--dim); cursor:pointer; padding:0 var(--space-2); }
 .ip-x:hover { color:var(--fg); }
 .ip-mk { width:1.1em; text-align:center; flex:none; display:inline-block; }
 .ip-mk.s-fresh { color:var(--mark-fresh); } .ip-mk.s-moving { color:var(--mark-moving); } .ip-mk.s-done { color:var(--mark-done); } .ip-mk.s-gone { color:var(--mark-gone); }
-.ip-sub { padding:0 var(--space-5) var(--space-4); color:var(--dim); font-size:var(--text-m); }
-.ip-acts { padding:0 var(--space-5) var(--space-3); display:flex; flex-wrap:wrap; gap:var(--space-3); }
+.ip-sub { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1) var(--space-4); padding:0 var(--space-5) var(--space-4); color:var(--dim); font-size:var(--text-m); }
+.ip-acts { padding:var(--space-3) var(--space-5) 0; display:flex; flex-wrap:wrap; gap:var(--space-3); }
 .ip-acts:empty { display:none; }
-.ip-acts .ip-btn { padding:var(--space-2) var(--space-5); }
-.ip-marks { display:flex; flex-wrap:wrap; gap:var(--space-1); padding:0 var(--space-5) var(--space-2); }
-.ip-chip { font-size:var(--text-s); border:1px solid var(--line); border-radius:999px; padding:var(--space-1) var(--space-3); white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
-.ip-label { margin-top:var(--space-4); padding:var(--space-4) var(--space-5) var(--space-2); border-top:1px solid var(--line); color:var(--dim); font-size:var(--text-s); text-transform:uppercase; letter-spacing:.06em; }
+.ip-fields { display:grid; grid-template-columns:minmax(6rem, max-content) minmax(0, 1fr); gap:var(--space-2) var(--space-4); margin:0; padding:0 var(--space-5) var(--space-2); font-size:var(--text-m); }
+.ip-fields dt { color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:10rem; }
+.ip-fields dd { margin:0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.ip-label { margin-top:var(--space-4); padding:var(--space-4) var(--space-5) var(--space-2); border-top:1px solid var(--line); color:var(--fg); font-size:var(--text-m); font-weight:var(--bold); }
 .ip-fold { display:flex; gap:var(--space-2); align-items:center; width:100%; text-align:left; font-family:inherit; background:none; border-left:0; border-right:0; border-bottom:0; cursor:pointer; }
 .ip-fold svg { width:12px; height:12px; transition:transform .15s ease-out; }
 .ip-fold[aria-expanded="true"] svg { transform:rotate(90deg); }
@@ -41,7 +41,7 @@ export const STYLE = sheet(`
 .ip-ref { cursor:pointer; color:inherit; text-decoration:underline; text-decoration-color:var(--line); text-underline-offset:2px; }
 .ip-ref:hover { text-decoration-color:var(--fg); }
 .ip-ref .ip-mk { width:auto; margin-right:2px; font-size:.85em; }
-.ip-near { padding:0 var(--space-5); display:flex; flex-direction:column; gap:var(--space-2); }
+.ip-near { padding:0 var(--space-5); display:flex; flex-direction:column; gap:var(--space-2); font-size:var(--text-m); }
 .ip-kind { color:var(--dim); font-size:var(--text-s); }
 .ip-end { display:flex; gap:var(--space-2); align-items:baseline; cursor:pointer; padding:1px var(--space-2); border-radius:var(--radius); white-space:nowrap; }
 .ip-end .v { min-width:0; overflow:hidden; text-overflow:ellipsis; }
@@ -61,7 +61,9 @@ export const STYLE = sheet(`
 .ip-undo { font:inherit; font-size:var(--text-s); background:none; border:0; color:var(--pick); padding:0; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
 .ip-undo:hover { color:var(--fg); }
 .ip-dim { color:var(--dim); }
-.ip-foot { display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:center; padding:var(--space-5) var(--space-5) 0; }
+.ip-foot { display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:center; margin-top:var(--space-4); padding:var(--space-4) var(--space-5) 0; border-top:1px solid var(--line); }
+.ip-id { padding:var(--space-4) var(--space-5) 0; color:var(--quiet); font-size:var(--text-xs); font-family:var(--mono); }
 .ip-btn { font:inherit; background:var(--bg); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:var(--space-2) var(--space-4); cursor:pointer; }
 .ip-btn:hover { border-color:var(--fg); }
+@container ip (max-width: 20rem) { .ip-fields { grid-template-columns:minmax(0, 1fr); gap:0; } .ip-fields dd { margin-bottom:var(--space-2); } }
 `);
