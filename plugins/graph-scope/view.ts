@@ -22,6 +22,7 @@ import { LIMIT_MAX, type GraphReads, type ReadFilter, type ReadRecord } from "..
 import { KEYS, type HereSet } from "../../spec/here.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
+import { addUi, Button, MARKS } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import type { BridgeLink } from "../bridge/client.ts";
 import type { PluginDoc } from "../docs/read.ts";
@@ -51,6 +52,9 @@ const STYLE = sheet(`
 .gs button:hover, .gs-run > button:hover { text-decoration:underline; }
 .gs-run { display:inline-block; font-size:var(--text-s); }
 .gs-run > button.gs-no { color:var(--failed); }
+.gs-run .fd { display:inline-flex; vertical-align:middle; margin-right:var(--space-1); color:var(--dim); }
+.gs-run .fd svg { width:10px; height:10px; transition:transform .15s ease-out; }
+.gs-run [aria-expanded="true"] .fd svg { transform:rotate(90deg); }
 `);
 
 type State = Awaited<ReturnType<ScopeState["state"]>>;
@@ -66,6 +70,7 @@ const view: Plugin = {
   about: "Shows how each plugin reads the map, and the record of scoped reads.",
   inject: ["graph.reads", STATE, "bridge.link", "here.set", "slot.fill"],
   apply(ctx: Context) {
+    addUi(ctx);
     const record = ctx.get<GraphReads>("graph.reads");
     const scope = ctx.get<ScopeState>(STATE);
     const link = ctx.get<BridgeLink>("bridge.link");
@@ -150,7 +155,7 @@ const view: Plugin = {
       return html`
         ${granted}
         ${shown.reads.length ? html`<${Rows} reads=${shown.reads} who=${who} runs=${true} />` : html`<p class="gs-dim">No scoped reads recorded.</p>`}
-        ${shown.more && (limit < LIMIT_MAX ? html`<p><button onClick=${() => setLimit(Math.min(limit * 5, LIMIT_MAX))}>Show more</button></p>` : html`<p class="gs-dim">There are older reads than these ${LIMIT_MAX}.</p>`)}
+        ${shown.more && (limit < LIMIT_MAX ? html`<p><${Button} link onClick=${() => setLimit(Math.min(limit * 5, LIMIT_MAX))}>Show more</${Button}></p>` : html`<p class="gs-dim">There are older reads than these ${LIMIT_MAX}.</p>`)}
         <${Kept} state=${shown.state} />
       `;
     };
@@ -185,7 +190,7 @@ const view: Plugin = {
       const words = summary(shown.reads, shown.more);
       if (!words) return null;
       return html`<div class="gs-run">
-        <button class=${shown.reads.some((r) => !r.ok) ? "gs-no" : ""} aria-expanded=${open} title="Reads made through graph.scoped for this run. Other reads aren't recorded." onClick=${() => setOpen(!open)}>${words}</button>
+        <button class=${shown.reads.some((r) => !r.ok) ? "gs-no" : ""} aria-expanded=${open} title="Reads made through graph.scoped for this run. Other reads aren't recorded." onClick=${() => setOpen(!open)}><span class="fd">${MARKS.fold()}</span>${words}</button>
         ${open && html`<div class="gs"><${Rows} reads=${shown.reads.slice(0, FIRST)} who=${true} />${shown.reads.length > FIRST && html`<p class="gs-dim">The newest ${FIRST} are shown.</p>`}</div>`}
       </div>`;
     };

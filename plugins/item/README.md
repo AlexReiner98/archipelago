@@ -34,7 +34,7 @@ From the top:
   another plugin tells about the item shown; each fill reads `here.item`
   itself. What takes reading starts folded and is read when opened (where
   an item came from: [origin](../origin/README.md)).
-- **History:** folded under its head until opened (a click on "History ▸"),
+- **History:** folded under its head until opened (a click on "History" and its fold mark),
   and read only then: the change sets that touched it (its fields, or a link to
   or from it), newest first, ten at a time: who, when, why, and what
   changed (`status todo → doing`, `linked → part of …`). Each has an

@@ -20,6 +20,7 @@ import type { Region, SlotFill, SlotRead } from "../../spec/slot.ts";
 import { REGIONS, fillKey } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { sheet } from "../../spec/style.ts";
+import { MARKS } from "../../sdk/ui.ts";
 import { centerShown } from "./center.ts";
 import { FOLDED, foldedOf, foldRegion, isRail } from "./fold.ts";
 
@@ -42,6 +43,8 @@ html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:
 .fr-part + .fr-part { border-top:1px solid var(--line); }
 .fr-head { padding:var(--space-3) var(--space-4) 0; color:var(--dim); font-size:var(--text-s); cursor:pointer; }
 .fr-head:hover, .fr-shut:hover { color:var(--fg); }
+.fr-head svg, .fr-shut svg { width:10px; height:10px; margin-right:var(--space-1); vertical-align:-1px; }
+.fr-head svg { transform:rotate(90deg); }
 .fr-shut { flex:none; padding:var(--space-2) var(--space-4); color:var(--dim); font-size:var(--text-s); cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .fr-part + .fr-shut, .fr-shut + .fr-shut, .fr-shut + .fr-part { border-top:1px solid var(--line); }
 .fr-center { grid-area:center; min-height:0; min-width:0; display:flex; }
@@ -108,8 +111,8 @@ const frame: Plugin = {
       return html`<div class=${`fr-${region}`}>
         ${fills.map((f) => {
           const k = fillKey(f);
-          if (folded.includes(k)) return html`<div class="fr-shut" key=${k} title=${`Open ${name(f)}`} onClick=${() => fold([k], false)}>▸ ${name(f)}</div>`;
-          return html`<div class="fr-part" key=${k}>${fills.length > 1 && html`<div class="fr-head" title=${`Shut ${name(f)}`} onClick=${() => fold([k], true)}>▾ ${name(f)}</div>`}<${f.view} /></div>`;
+          if (folded.includes(k)) return html`<div class="fr-shut" key=${k} title=${`Open ${name(f)}`} onClick=${() => fold([k], false)}>${MARKS.fold()}${name(f)}</div>`;
+          return html`<div class="fr-part" key=${k}>${fills.length > 1 && html`<div class="fr-head" title=${`Shut ${name(f)}`} onClick=${() => fold([k], true)}>${MARKS.fold()}${name(f)}</div>`}<${f.view} /></div>`;
         })}
         <button class="fr-fold" title="Fold to the side" onClick=${() => fold(keys, true)}>${region === "left" ? "‹" : "›"}</button>
       </div>`;

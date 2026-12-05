@@ -27,7 +27,7 @@ export const isToggle = (e: { key: string; ctrlKey?: boolean; metaKey?: boolean;
 
 const STYLE = sheet(`
 .cm { position:absolute; inset:0; background:color-mix(in srgb, var(--bg) 55%, transparent); display:flex; justify-content:center; align-items:flex-start; padding-top:14vh; }
-.cm-box { width:min(640px, 92vw); background:var(--panel); border:1px solid var(--control-line); border-radius:var(--radius); padding:var(--space-4); box-shadow:0 10px 40px color-mix(in srgb, var(--fg) 22%, transparent); }
+.cm-box { width:min(640px, 92vw); background:var(--panel); border:1px solid var(--control-line); border-radius:calc(var(--radius) + 4px); padding:var(--space-4); box-shadow:0 10px 40px color-mix(in srgb, var(--fg) 22%, transparent); }
 `);
 
 const command: Plugin = {

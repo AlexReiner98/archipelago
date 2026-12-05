@@ -44,7 +44,7 @@ own.
 ## The picker
 
 - **One picker** in `top`, and no tabs: the title of the view shown, with
-  ▾. It opens the list. The bar stays the same however many views there
+  its fold mark. It opens the list. The bar stays the same however many views there
   are (21 Nov 2026).
 - **The list** in `over`: home first, then views tagged `pinned`, then the kinds, then
   a section for each item views are `part_of`, by its title. Typing

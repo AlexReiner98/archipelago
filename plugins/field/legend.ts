@@ -16,8 +16,12 @@ import htm from "htm";
 import { toggle, type Count, type Facets, type Hide } from "./filter.ts";
 import type { Settings } from "./graph.ts";
 import { CIRCLE, fill, markPath } from "./shapes.ts";
+import { MARKS } from "../../sdk/ui.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
+
+/** The shared fold mark: right when shut, down when open; `up` for a panel that opens upward. */
+const fd = (open: boolean, up = false) => html`<span class=${`fd${open ? " down" : up ? " up" : ""}`}>${MARKS.fold()}</span>`;
 
 export const LEGEND_STYLE = `
 .fl-key { position:absolute; left:8px; bottom:6px; color:var(--dim); font-size:11px; background:color-mix(in srgb, var(--bg) 92%, transparent); border:1px solid var(--line); border-radius:4px; display:flex; flex-direction:column; }
@@ -30,6 +34,10 @@ export const LEGEND_STYLE = `
 .fl-key button { font:inherit; color:var(--fg); background:var(--panel); border:1px solid var(--line); border-radius:3px; padding:0 6px; cursor:pointer; }
 .fl-key button.ln { border:0; background:none; color:var(--dim); padding:0 2px; }
 .fl-key button.ln:hover, .fl-key button.ln.on { color:var(--pick); }
+.fl-key .fd { display:inline-flex; vertical-align:middle; }
+.fl-key .fd svg { width:10px; height:10px; transition:transform .15s ease-out; }
+.fl-key .fd.up svg { transform:rotate(-90deg); }
+.fl-key .fd.down svg { transform:rotate(90deg); }
 .fl-key .fl-panel { height:auto; overflow:visible; background:none; scrollbar-gutter:auto; font-size:11px; }
 .fl-key .fl-run, .fl-key .fl-acts, .fl-key .fl-sec > summary { padding-left:8px; padding-right:8px; }
 .fl-key .fl-dial { grid-template-columns:88px 1fr 40px 12px; padding:1px 8px 1px 18px; }
@@ -75,8 +83,8 @@ export function Legend({ facets, hide, set, dials, look }: { facets: Facets; hid
   };
   const [open, setOpenTab] = useState<false | "filter" | "dials">(false);
   const tabs = html`
-    <button class=${`ln${open === "filter" ? " on" : ""}`} onClick=${() => setOpenTab(open === "filter" ? false : "filter")} title="Every type, status, kind and link, each a switch">filter ${open === "filter" ? "▾" : "▴"}</button>
-    <button class=${`ln${open === "dials" ? " on" : ""}`} onClick=${() => setOpenTab(open === "dials" ? false : "dials")} title="The layout's dials: how it settles and draws">dials ${open === "dials" ? "▾" : "▴"}</button>
+    <button class=${`ln${open === "filter" ? " on" : ""}`} onClick=${() => setOpenTab(open === "filter" ? false : "filter")} aria-expanded=${open === "filter"} title="Every type, status, kind and link, each a switch">filter ${fd(open === "filter", true)}</button>
+    <button class=${`ln${open === "dials" ? " on" : ""}`} onClick=${() => setOpenTab(open === "dials" ? false : "dials")} aria-expanded=${open === "dials"} title="The layout's dials: how it settles and draws">dials ${fd(open === "dials", true)}</button>
   `;
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const any = Object.keys(hide).length > 0;
@@ -122,7 +130,7 @@ export function Legend({ facets, hide, set, dials, look }: { facets: Facets; hid
             <div key=${t.name}>
               <div class="row">
                 ${typeBox(t)}
-                <button class="ln" onClick=${() => setOpened({ ...opened, [t.name]: !opened[t.name] })} title=${`${opened[t.name] ? "Hide" : "Show"} ${t.name}'s statuses and kinds`}>${opened[t.name] ? "▾" : "▸"}</button>
+                <button class="ln" aria-expanded=${!!opened[t.name]} onClick=${() => setOpened({ ...opened, [t.name]: !opened[t.name] })} title=${`${opened[t.name] ? "Hide" : "Show"} ${t.name}'s statuses and kinds`}>${fd(!!opened[t.name])}</button>
               </div>
               ${opened[t.name] &&
               html`<div class="sub">

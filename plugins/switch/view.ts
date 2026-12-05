@@ -23,6 +23,7 @@ import type { ActionInvoke } from "../../spec/action.ts";
 import type { Json } from "../../spec/common.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
+import { addUi, Button, MARKS } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import type { PluginDoc } from "../docs/read.ts";
 import { holds, leftBy, needed, plan, splitOrphans, stops, type Untyped } from "./ties.ts";
@@ -41,7 +42,7 @@ const SHEET = sheet(`
 .sw-t[aria-checked="true"]::after { left:14px; background:var(--panel); }
 .sw-t:disabled { opacity:.5; cursor:default; }
 .sw-lock { color:var(--quiet); }
-.sw-tip { display:none; position:absolute; right:0; top:calc(100% + 4px); z-index:5; width:220px; padding:var(--space-1) var(--space-2); background:var(--bg); border:1px solid var(--dim); border-radius:var(--radius); color:var(--fg); font-size:var(--text-s); box-shadow:0 4px 12px rgb(0 0 0 / .3); }
+.sw-tip { display:none; position:absolute; right:0; top:calc(100% + 4px); z-index:5; width:220px; padding:var(--space-1) var(--space-2); background:var(--bg); border:1px solid var(--dim); border-radius:var(--radius); color:var(--fg); font-size:var(--text-s); box-shadow:0 4px 12px color-mix(in srgb, var(--bg) 70%, transparent); }
 .sw:hover .sw-tip, .sw:focus-within .sw-tip { display:block; }
 .sw-tip b { font-weight:var(--bold); }
 .sw-err { color:var(--failed); }
@@ -56,7 +57,10 @@ const SHEET = sheet(`
 .sw-row .sw-was { color:var(--dim); margin-left:var(--space-2); }
 .sw-items { margin:var(--space-1) 0 0; padding-left:var(--space-4); font-size:var(--text-s); }
 .sw-items code { font-family:var(--mono); color:var(--dim); margin-right:var(--space-2); }
-.sw-items button { background:none; border:0; padding:0; font:inherit; color:var(--pick); cursor:pointer; }
+.sw-items li:has(.ui-btn) { margin-top:var(--space-1); }
+.sw-row .fd { display:inline-flex; vertical-align:middle; margin-right:var(--space-1); color:var(--dim); }
+.sw-row .fd svg { width:10px; height:10px; transition:transform .15s ease-out; }
+.sw-row [aria-expanded="true"] .fd svg { transform:rotate(90deg); }
 `);
 
 const sw: Plugin = {
@@ -64,6 +68,7 @@ const sw: Plugin = {
   about: "Turns a plugin on or off, on the page and the server, as a change that can be undone.",
   inject: ["action.invoke", "slot.fill"],
   apply(ctx: Context) {
+    addUi(ctx);
     const invoke = ctx.get<ActionInvoke>("action.invoke");
 
     // ---------- what is left without its type: one read for every card ----------
@@ -169,13 +174,13 @@ const sw: Plugin = {
       };
       const was = u.plugin ? `last defined by ${u.plugin}, which is not loaded${u.seen ? ` (seen ${u.seen.slice(0, 10)})` : ""}` : "";
       return html`<div class="sw-row" data-type=${u.type}>
-        <button onClick=${() => (rows ? setRows(undefined) : void read())} aria-expanded=${rows ? "true" : "false"}>${u.type}</button>
+        <button onClick=${() => (rows ? setRows(undefined) : void read())} aria-expanded=${rows ? "true" : "false"}><span class="fd">${MARKS.fold()}</span>${u.type}</button>
         <span> ${items(u.items, !!u.more)}</span><span class="sw-was">${was}</span>
         ${err && html`<div class="sw-err">${err}</div>`}
         ${rows &&
         html`<ul class="sw-items">
           ${rows.map((r) => html`<li key=${r.id}><code>${r.id}</code>${r.title ?? ""}${r.status !== undefined ? html` <span class="sw-was">${String(r.status)}</span>` : ""}</li>`)}
-          ${next && html`<li><button onClick=${() => void read(next)}>${PAGE} more</button></li>`}
+          ${next && html`<li><${Button} link onClick=${() => void read(next)}>${PAGE} more</${Button}></li>`}
         </ul>`}
       </div>`;
     };

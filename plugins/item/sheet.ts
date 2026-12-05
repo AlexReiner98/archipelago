@@ -34,8 +34,8 @@ export const STYLE = sheet(`
 .ip-fold { margin:0 0 var(--space-1); }
 .ip-fold > summary { cursor:pointer; font-weight:var(--bold); list-style:none; }
 .ip-fold > summary::-webkit-details-marker { display:none; }
-.ip-fold > summary::before { content:"▸"; color:var(--dim); display:inline-block; width:1em; }
-.ip-fold[open] > summary::before { content:"▾"; }
+.ip-fold > summary::before { content:""; display:inline-block; width:10px; height:10px; margin-right:calc(1em - 10px); background:var(--dim); -webkit-mask:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 2.5 8 6l-3.5 3.5'/%3E%3C/svg%3E\") center / contain no-repeat; mask:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 2.5 8 6l-3.5 3.5'/%3E%3C/svg%3E\") center / contain no-repeat; transition:transform .15s ease-out; }
+.ip-fold[open] > summary::before { transform:rotate(90deg); }
 .ip-fold[open] > summary { margin-bottom:var(--space-1); }
 .ip-fold > :not(summary) { margin-left:1em; }
 .ip-ref { cursor:pointer; color:inherit; text-decoration:underline; text-decoration-color:var(--line); text-underline-offset:2px; }
