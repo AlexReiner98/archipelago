@@ -46,7 +46,7 @@ export const STYLE = sheet(`
 .fd-sep { border-top:1px solid var(--line); margin:var(--space-1) 0; }
 .fd.cmd { flex-direction:column; align-items:stretch; gap:0; }
 .fd.cmd input { font-size:var(--text-l); padding:var(--space-3) var(--space-4); }
-.fd.cmd .fd-list { position:static; margin-top:var(--space-2); box-shadow:none; }
+.fd.cmd .fd-list { position:static; margin-top:var(--space-2); box-shadow:none; max-height:min(60vh, 520px); overflow-y:auto; }
 `);
 
 /** What the line draws with: `find`'s copy of the map, its watchers, and here. */
@@ -126,6 +126,9 @@ export function makeLine(d: LineDeps) {
     }, [list.length]);
     // The command line starts on the first thing to go to (a view or an item), so Enter goes there.
     useEffect(() => setSel(command ? list.findIndex((s) => s.kind !== "term") : -1), [q, open]);
+    // Arrows keep the picked row in sight when the list scrolls (every view, in the command line).
+    const listEl = useRef<HTMLDivElement>(null);
+    useEffect(() => (listEl.current?.querySelector(".fd-row.on") as HTMLElement | null)?.scrollIntoView?.({ block: "nearest" }), [sel]);
 
     const setQuery = (v: string, now = false) => {
       clearTimeout(timer.current);
@@ -208,7 +211,7 @@ export function makeLine(d: LineDeps) {
           ref=${input}
           autoFocus=${!!command}
           value=${q}
-          placeholder=${command ? "Go to a view or an item, or find: words, is:open, type:…" : "Find on the map"}
+          placeholder=${command ? "Go to a view or an item, or search the map" : "Find on the map"}
           aria-label="Find on the map"
           title="words match titles · is:open is:closed · status:x · type:x · in:<id> · near:<id> · as_of:<date> records true then · context:<title> arranges the Landscape into that context filter's tree · Ctrl+K jumps"
           onInput=${(e: Event) => type((e.target as HTMLInputElement).value)}
@@ -219,7 +222,7 @@ export function makeLine(d: LineDeps) {
         ${!command && html`<span class="n">${n ? `${n.items.length}${n.more ? ` of ${n.items.length + n.more}` : ""} ${n.items.length === 1 && !n.more ? "item" : "items"}` : ""}</span>`}
         ${!command && why(n) && html`<span class="why" title=${why(n)}>${why(n)}</span>`}
         ${list.length > 0 &&
-        html`<div class="fd-list">${list.map((s, i) => [i === firstItem && i > 0 && html`<div class="fd-sep" key="sep" />`, row(s, i)])}</div>`}
+        html`<div class="fd-list" ref=${listEl}>${list.map((s, i) => [i === firstItem && i > 0 && html`<div class="fd-sep" key="sep" />`, row(s, i)])}</div>`}
         ${list.length === 0 && leaving.length > 0 && html`<div class="fd-list out" style=${`--fd-out:${LIST_OUT_MS}ms`}>${leaving.map((s, i) => row(s, i))}</div>`}
       </div>
     `;

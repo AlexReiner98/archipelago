@@ -12,7 +12,7 @@ view item ─▶ center (here.view) + settings (here keys) + arrange (slot.arran
 | [pick.ts](pick.ts) | both | The flavour `view`, and the list: home, tabs, sections, search |
 | [apply.ts](apply.ts) | page | Shows a view, taking the last one back |
 | [index.ts](index.ts) | server | Defines the flavour. Injects `types.define` |
-| [view.ts](view.ts) | page | The picker. Injects `slot.fill`, `slot.read`, `slot.arrange`, `here.*`, `find.index` |
+| [view.ts](view.ts) | page | The picker, and the views in the command line. Injects `slot.fill`, `slot.read`, `slot.arrange`, `here.*`, `find.index` |
 
 ## A view item
 
@@ -45,14 +45,15 @@ own.
 
 - **One picker** at the start of `top`, after the name and a rule, and no
   tabs: the title of the view shown, with its fold mark, drawn as a menu
-  button. It opens the list. The bar stays the same however many views there
-  are (21 Nov 2026).
-- **The list** in `over`: home first, then views tagged `pinned`, then the kinds, then
-  a section for each item views are `part_of`, by its title. Typing
-  filters by title and section; arrows move, Enter picks, Esc closes.
-- **Ctrl+K** is the command line's: the views are offered there through
-  find's `find.offer`, beside the items, so one key goes to either (21 Nov
+  button. The bar stays the same however many views there are (21 Nov
   2026).
+- **The picker and Ctrl+K are one list**, the command line's (the command
+  plugin): the picker sets `command.open`, as the key does (5 Dec 2026).
+  The views are offered there through find's `find.offer`: with nothing
+  typed, every view in order (home, then views tagged `pinned`, then the
+  kinds, then a section for each item views are `part_of`), the one shown
+  marked `shown`; typed words find views by title and section, beside the
+  items. The picker needs the command plugin, which the page loads.
 - **The hash** names the view shown (`#map`, `#i_…`), so a link opens it.
   An older `#map/map` link opens that kind.
 - **A view whose plugin reloads** (a hot update, a plugin switched off and on)
@@ -73,5 +74,4 @@ own.
   `switch_wait_ms` (100), and the cover fades away over the other half. The
   old view and the new are never drawn over each other, and the new one's
   first unsettled frames are never seen. Both are the plugin's config;
-  `switch_ms: 0` or reduced motion changes it at once. The list itself fades
-  in over 200 ms and goes under the cover with the view it was over.
+  `switch_ms: 0` or reduced motion changes it at once.

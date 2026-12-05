@@ -1,8 +1,10 @@
 # command
 
-Page side. Ctrl+K (⌘K) opens the find line over the page, from any view,
-in the region `over`.
+Page side. Ctrl+K (⌘K), or the view's name in the top bar (the views
+plugin's picker), opens the find line over the page, from any view, in
+the region `over`. It is the one list of views and items.
 
+- Nothing typed: every view, the one shown marked.
 - Type a name: the first view or item is ready, and Enter goes to it. A
   view opens; an item is jumped to (find's `jump`: the item page opens,
   the view shows it). Views come from the views plugin, through `find.offer`.
