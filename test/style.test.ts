@@ -117,3 +117,9 @@ test("faces: one rule per file, read from the folder given, its style and range 
   assert.doesNotMatch(one, /unicode-range/);
   assert.match(two, /font-style:italic; .* unicode-range:U\+0000-00FF; \}$/);
 });
+
+test("the style's tokens never import the theme plugin: a theme loaded first would find its sums unset", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("../plugins/style/tokens.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /from "\.\/theme\.ts"/);
+});

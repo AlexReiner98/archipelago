@@ -4,7 +4,7 @@
  * page's root; nothing else here touches the page, so Node can read them.
  */
 import { MARK_SHAPES, markGlyph, SIDES, verdictGlyph, type Token } from "../../spec/style.ts";
-import { faces, palette, type Face, type Seeds } from "./theme.ts";
+import { faces, palette, type Face, type Seeds } from "./colour.ts";
 
 export type Tokens = Partial<Record<Token, string>>;
 

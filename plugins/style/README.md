@@ -26,7 +26,8 @@ reference for whoever builds a plugin.
 
 ## Themes
 
-[theme.ts](theme.ts) makes a page's colours from a few seeds, and makes a theme
+[theme.ts](theme.ts) makes a page's colours from a few seeds (the sums in
+[colour.ts](colour.ts), which tokens.ts reads too), and makes a theme
 plugin of them. The style's own colours come from seeds too (`SEEDS` in
 tokens.ts: a violet accent over blue-tinted greys). A theme plugin lays
 its colours over these while it is on; type, space, marks, the verdicts'
