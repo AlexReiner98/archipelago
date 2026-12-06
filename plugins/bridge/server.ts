@@ -38,10 +38,18 @@
  * `/watch`, which runs as that person too, and only on a stream that person
  * opened; `/unwatch` likewise. Set it only where every request reaches the
  * bridge through that host, which must replace the header on what it passes on.
+ *
+ * On such a map the exchange is served as each person's own: `exchange.read`
+ * and `exchange.watch` give only the runs that person began (their fact
+ * `person`, through `exchange.person`), never a colleague's prompts, tool
+ * output or replies. A person `config.admins` names sees every run only by
+ * asking for it, `everyone: true` beside the call or the watch; anyone else
+ * asking so is refused.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Actor, Dispose } from "../../spec/common.ts";
 import { META } from "../../spec/common.ts";
+import type { ExchangePerson } from "../../spec/exchange.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { refuse } from "../../runtime/guard.ts";
 import { remotes, streamId, type RemoteConfig } from "./remote.ts";
@@ -62,6 +70,12 @@ export const KEYS = [
   "docs.read",
   "claim.read",
 ] as const;
+
+/** What the bridge waits for: the keys it serves, and `exchange.person` for a shared map's own exchange. */
+export const INJECT = [...KEYS, "exchange.person"] as const;
+
+/** Keys served as each person's own on a shared map (`config.personHeader`), through `exchange.person`. */
+export const PERSONAL = ["exchange.read", "exchange.watch"] as const;
 
 /** Reads a client keeps a copy of, refreshed when the key's `watch` fires. */
 export const SYNC: Record<string, string> = { "agent.tree": "nodes", "action.list": "list", "types.read": "all", "types.mark": "marks" };
@@ -95,6 +109,12 @@ export interface BridgeConfig {
    * it is refused. Only behind a host that replaces it on every request.
    */
   personHeader?: string;
+  /**
+   * On a shared map: the people (by the id the host names them with, as in
+   * the header) who may read every person's runs on the exchange, each time
+   * by asking with `everyone: true`. Everyone else reads only their own.
+   */
+  admins?: string[];
   /**
    * Lets code outside the map connect as plugins at a distance (remote.ts):
    * types, actions and checks under their own names, gone when they
@@ -151,7 +171,7 @@ const bridge: Plugin<BridgeConfig> = {
   id: "bridge",
   about: "Connects the page in your browser to the server.",
   category: "system",
-  inject: KEYS,
+  inject: INJECT,
   async apply(ctx: Context, config: BridgeConfig = {}) {
     const as = config.actor ? ctx.intercept({ [META.actor]: config.actor }) : ctx;
     // Each stream with its watches, and on a shared map the person who opened it.
@@ -173,6 +193,35 @@ const bridge: Plugin<BridgeConfig> = {
       if (!served && !(KEYS as readonly string[]).includes(key)) throw new Error(`${key} is not served`);
       const cap = served ?? from.get<Record<string, unknown>>(key);
       const fn = Object.hasOwn(cap, name) ? cap[name] : undefined;
+      if (typeof fn !== "function") throw new Error(`${key} has no method ${name}`);
+      return fn as (...a: unknown[]) => unknown;
+    };
+    /**
+     * On a shared map, a person's own exchange for a key in PERSONAL: what
+     * they began, or everything for an admin who asked (`everyone`). Undefined
+     * for any other key, or a map not shared; an error for an `everyone` not allowed.
+     */
+    const personal = (key: string, person: Actor | undefined, everyone: unknown): Record<string, unknown> | { error: string } | undefined => {
+      if (!config.personHeader || !person || !(PERSONAL as readonly string[]).includes(key)) return undefined;
+      const id = person.id.slice("person:".length);
+      if (everyone === true) {
+        if (!config.admins?.includes(id)) return { error: "everyone: only an admin of this map reads every person's runs" };
+        return undefined;
+      }
+      const p = ctx.get<ExchangePerson>("exchange.person");
+      if (key === "exchange.watch") return { watch: (filter: never, on: never) => p.watch(id, filter, on) };
+      return {
+        runs: (page?: never) => p.runs(id, page),
+        events: (run: never, page?: never) => p.events(id, run, page),
+        said: (node: never, page?: never) => p.said(id, node, page),
+      };
+    };
+    /** A served key's method, through `personal` where it applies. */
+    const methodAs = (key: string, name: string, from: Context, person: Actor | undefined, everyone: unknown): ((...a: unknown[]) => unknown) => {
+      const own = personal(key, person, everyone);
+      if (own && "error" in own) throw new Error(own.error as string);
+      if (!own) return method(key, name, from);
+      const fn = Object.hasOwn(own, name) ? own[name] : undefined;
       if (typeof fn !== "function") throw new Error(`${key} has no method ${name}`);
       return fn as (...a: unknown[]) => unknown;
     };
@@ -227,7 +276,7 @@ const bridge: Plugin<BridgeConfig> = {
           if (who && "error" in who) return send(res, 200, { error: who.error });
           const at = who ?? person;
           try {
-            const value = await method(msg.key, msg.method, at ? ctx.intercept({ [META.actor]: at }) : as)(...(msg.args ?? []));
+            const value = await methodAs(msg.key, msg.method, at ? ctx.intercept({ [META.actor]: at }) : as, person, msg.everyone)(...(msg.args ?? []));
             return send(res, 200, { value: value ?? null });
           } catch (err) {
             const refusal = (err as { refusal?: unknown }).refusal;
@@ -259,7 +308,12 @@ const bridge: Plugin<BridgeConfig> = {
           if (person && "error" in person) return send(res, 200, { error: person.error });
           const s = streams.get(msg.stream);
           if (!s || (person && s.person !== person.id)) return send(res, 404, { error: "no such stream" });
-          const fn = method(msg.key, "watch", person ? ctx.intercept({ [META.actor]: person }) : as);
+          let fn: (...a: unknown[]) => unknown;
+          try {
+            fn = methodAs(msg.key, "watch", person ? ctx.intercept({ [META.actor]: person }) : as, person, msg.everyone);
+          } catch (err) {
+            return send(res, 200, { error: (err as Error).message });
+          }
           s.watches.get(msg.id)?.();
           const dispose = fn(...args, (...a: unknown[]) => push(s.res, { watch: msg.id, args: a })) as Dispose;
           s.watches.set(msg.id, dispose);

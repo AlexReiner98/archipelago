@@ -11,6 +11,7 @@ by. Types: [exchange.ts](exchange.ts).
 | `exchange.append` | Record an event (the provider of `agent.run` only) |
 | `exchange.read` | Runs and events, bounded |
 | `exchange.watch` | Events live |
+| `exchange.person` (17) | One person's runs and their events, bounded and live, on a shared map |
 
 ## The event
 
@@ -38,6 +39,28 @@ is an `act` with `ok: false`.
 - `said(node, page)`: a node's events across runs, for the node's page.
 - `watch(filter, on)`: live, by run, node, plugin or kind. Returns a
   disposer.
+
+## One person's runs (edition 17, proposed)
+
+A map can be shared by several people behind a host that names each
+person on every request. Their agents' runs are then recorded on one
+exchange, and a run's events hold everything its person said to the agent,
+what the agent's tools read and wrote, and its replies. One member must not
+read another's.
+
+- A run is a person's when its fact `person` is that person's id, as the
+  host names them. The fact comes from the harness adapter, from the host's
+  header, never from what a client sends.
+- `exchange.person` gives the same reads and the same watch as
+  `exchange.read` and `exchange.watch`, each with the person first:
+  `runs(person, page)`, `events(person, run, page)`,
+  `said(person, node, page)`, `watch(person, filter, on)`. Another person's
+  run gives an empty page and is never watched; so is a run with no
+  `person` fact.
+- Whatever serves the record to people uses it, naming the person asking
+  (the bridge, [its README](../plugins/bridge/README.md)). `exchange.read`
+  and `exchange.watch` stay whole, for the map's own plugins. On one
+  person's own map nothing changes.
 
 ## Where the events live
 

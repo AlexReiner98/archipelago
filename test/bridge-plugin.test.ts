@@ -19,7 +19,7 @@ const BASE = "mem:/plugins/";
 const stub: Plugin = {
   id: "stub",
   apply(ctx: Context) {
-    for (const k of ["agent.tree", "exchange.read", "exchange.watch", "docs.read", "claim.read"]) ctx.provide(k, () => ({}));
+    for (const k of ["agent.tree", "exchange.read", "exchange.watch", "exchange.person", "docs.read", "claim.read"]) ctx.provide(k, () => ({}));
   },
 };
 const probe: Plugin = { id: "probe", inject: ["action.invoke", "action.list", "action.refusals", "graph.read", "types.read"], apply() {} };
