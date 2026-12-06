@@ -9,7 +9,7 @@ This is **edition 18**. A capability that came after edition 1 shows the edition
 
 | Contract | Capabilities | What it is |
 |---|---|---|
-| [graph](graph.md) | `graph.read` `graph.watch` `graph.stage` `graph.commit` `graph.all` (12) `graph.scoped` (13) `graph.reads` (13) `graph.forget` (15) | The graph plugin stores items and links. |
+| [graph](graph.md) | `graph.read` `graph.watch` `graph.stage` `graph.commit` `graph.all` (12) `graph.scoped` (13) `graph.reads` (13) `graph.forget` (15) `graph.sight` (18) | The graph plugin stores items and links. |
 | [action](action.md) | `action.register` `action.list` `action.invoke` `action.attest` (11) `action.refusals` (13) | Every change goes through a declared action, whether a person or an agent makes it. |
 | [agent](agent.md) | `agent.node` `agent.tree` `agent.run` `agent.facts` (5) `agent.gate` (5) | Everything the map says to an agent and everything the agent does passes through one service. |
 | [exchange](exchange.md) | `exchange.append` `exchange.read` `exchange.watch` `exchange.person` (17) | One event for each thing that passes between the map and an agent. |
@@ -43,8 +43,10 @@ Edition 18, proposed and not accepted yet (#99), adds who may see and
 change what ([share](share.md)): items shared with people, agents and
 groups through `shared_with`, `member_of` and `acts_for` links, enforced
 by the database's policies, and `share.can`, what the caller may do with
-items. It also says a call is for its actor all the way down
-([agent](agent.md), "Who a call is for").
+items. `since`, `watch` and the journal give each caller only the facts on
+what it sees, and `graph.sight` lets a plugin give what it keeps the same
+way ([graph](graph.md), "Who may read"). It also says a call is for its
+actor all the way down ([agent](agent.md), "Who a call is for").
 Edition 17, proposed and not accepted yet, adds `exchange.person`: on a
 map several people share behind a host that names each person, the record
 as one person sees it, only the runs whose fact `person` is theirs

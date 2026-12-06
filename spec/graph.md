@@ -17,6 +17,7 @@ last sets, for watchers. This is what every other plugin sees of it. Types: [gra
 | `graph.scoped` (13) | Bounded reads of granted types only |
 | `graph.reads` (13) | The record of those reads |
 | `graph.forget` (15) | Forgotten values out of the sets it keeps |
+| `graph.sight` (18) | Whether the caller's reads are restricted, and which of some ids it sees |
 
 ## Items and links
 
@@ -119,8 +120,23 @@ not in that of the call that committed (edition 18, proposed).
 Edition 18, proposed ([share](share.md)): on a map that names its owners,
 `get`, `of`, `links` and `graph.all` give a caller only the items and links
 shared with the actor the call is for, as if the rest weren't there. The
-database enforces it. `since` and `watch` don't yet: they give change sets
-whole.
+database enforces it.
+
+`since` and `watch` give such a caller each change set with only the facts
+on items it sees now, and leave out a set with none (`factsSeen`, a pure
+function in graph.ts). An item the set removes can't be read any more, so
+whether the caller saw it is told from the set itself: it is given when the
+set also takes away its `part_of` a whole the caller sees, or its
+`shared_with` someone the caller sees; a removed link, when both its ends
+are given. A watch is for the actor the call that began it was for.
+
+`graph.sight` is for a plugin that gives what it keeps of the map, as the
+journal does: `restricted()` says whether the caller sees less than the
+whole map, `visible(ids)` which of some ids it sees. With `factsSeen` it
+gives each caller the same as `since`.
+
+A caller's page keeps an item it no longer sees (a share taken away) until
+it reads it again: a read then gives nothing for it.
 
 ## The write chain
 

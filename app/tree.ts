@@ -104,7 +104,12 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     { id: "items", plugin: "plugins/items/index.ts" },
     // Who may see and change what (plugins/share): enforced in the database on a shared map, whose owners sign-in names;
     // one person's own map names none, and stays open.
-    { id: "share", plugin: "plugins/share/index.ts", ...(signin?.owners?.length ? { config: { owners: [OWNER_AT_MACHINE, ...signin.owners.map((e) => personOf(emailIn(e)))] } } : {}) },
+    // Claude Code's runs in this machine's connected folders act for the person at it (its adapter answers only here).
+    {
+      id: "share",
+      plugin: "plugins/share/index.ts",
+      ...(signin?.owners?.length ? { config: { owners: [OWNER_AT_MACHINE, ...signin.owners.map((e) => personOf(emailIn(e)))], agents: { "claude-code": OWNER_AT_MACHINE } } } : {}),
+    },
     { id: "page", plugin: "plugins/page/index.ts" },
     { id: "views", plugin: "plugins/views/index.ts" },
     { id: "switch", plugin: "plugins/switch/server.ts" },

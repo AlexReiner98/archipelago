@@ -91,6 +91,13 @@ the database's, keyed by the vault.
 - **Checkpoints** keep the form the log holds for each field, and seal fresh
   only a field it holds none for (a log begun late); one is ended only once
   the journal holds the seq it was read at.
+- **Reads as the caller sees.** Where sight is enforced (plugins/share),
+  `history.list`, `since` and `get` give a restricted caller only the facts
+  on what it sees (`graph.sight`, spec `factsSeen`), each entry's inverse
+  made from them; `at` and `diff` only the items it sees now. Reads of the
+  whole map (`verify`, `checkpoint`, `state`, `snapshots`, `forget`,
+  `forgetting`) are refused to it (`history.whole`). The journal's own
+  reads of the graph run in its own context, whole, never as the caller.
 - **Reads open.** `history.list`, `since`, `get`, `at`, `diff`, `state` and
   `snapshots` give values opened for the reader: a forgotten one (or one
   that won't open) reads as its digest, `{ "$h" }`. `diff` compares the
@@ -226,7 +233,7 @@ a key that is gone).
   (`history.compacted`), and a map synced from a cursor inside a fold can't
   be sent what it folded.
 
-Injects `graph.stage`, `graph.read`, `graph.all` (edition 12) and `action.register`. Node only.
+Injects `graph.stage`, `graph.read`, `graph.all` (edition 12), `graph.sight` (edition 18) and `action.register`. Node only.
 
 ## The Then view
 

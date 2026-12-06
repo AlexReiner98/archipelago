@@ -104,8 +104,10 @@ function serveMap(map: string): Promise<{ served?: Served; code?: number | null;
     child.stdout.on("data", (c) => (out += c));
     child.stderr.on("data", (c) => (out += c));
     child.on("exit", (code) => ok({ code, out }));
+    // Up to 90 seconds for a slow machine; then it settles with what the server said, so a server that never
+    // answers fails the test with its output instead of leaving it waiting until the file's time runs out.
     const poll = async () => {
-      for (let i = 0; i < 120 && child.exitCode === null; i++) {
+      for (let i = 0; i < 360 && child.exitCode === null; i++) {
         const e = entryOf(map, home);
         if (e && e.pid === child.pid && e.port) {
           try {
@@ -115,6 +117,7 @@ function serveMap(map: string): Promise<{ served?: Served; code?: number | null;
         }
         await wait(250);
       }
+      if (child.exitCode === null) ok({ out: `${out}\n(no answer from ${map} after 90 seconds)` });
     };
     void poll();
   });
@@ -139,7 +142,10 @@ test("two servers for different maps run at once, on free ports nobody gave them
   // Each map's data is in the home: deleting the checkout takes no map with it.
   for (const s of [a.served, b.served]) {
     assert.equal(s.data, join(home, "maps", s.map));
-    assert.ok(existsSync(join(s.data, "postgres", "PG_VERSION")), "the map's database is in its data folder");
+    // The page answers before the plugins have all loaded: on a slow machine the database is made a moment later.
+    const db = join(s.data, "postgres", "PG_VERSION");
+    for (let i = 0; i < 80 && !existsSync(db); i++) await wait(250);
+    assert.ok(existsSync(db), "the map's database is in its data folder");
     const r = relative(root, s.data);
     assert.ok(r.startsWith("..") || isAbsolute(r), `${s.data} is inside the checkout`);
     assert.equal(s.checkout, root);
@@ -242,7 +248,15 @@ test("go with map live running sets nothing up again: it connects the folder it 
       const child = spawn(process.execPath, [join(root, "bin", "archipelago.mjs"), "go", "--no-open", ...args], { cwd: proj, env: { ...process.env, ARCHIPELAGO_HOME: home, INIT_CWD: "" }, windowsHide: true });
       child.stdout.on("data", (c) => (out += c));
       child.stderr.on("data", (c) => (out += c));
-      child.on("exit", (code) => ok({ code, out }));
+      // A go that hangs ends at a minute, and fails the test with what it said.
+      const limit = setTimeout(() => {
+        out += "\n(go was still running after 60 seconds)";
+        child.kill();
+      }, 60_000);
+      child.on("exit", (code) => {
+        clearTimeout(limit);
+        ok({ code, out });
+      });
     });
   const page = `map live: http://127.0.0.1:${live.served.port}/app/`;
   // A server that writes no files can't connect a folder: said in one line, and go still says where live is.

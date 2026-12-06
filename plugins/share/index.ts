@@ -37,6 +37,12 @@ import { newId } from "../items/index.ts";
 export interface ShareConfig {
   /** The actors who see and change everything (`person:<email>`). Given, sight is enforced for everyone else; none, the map is open. */
   owners?: string[];
+  /**
+   * Agents that act for a person without a link on the map: the agents on
+   * the server's own machine (a connected folder's runs) for the person at
+   * it. `{ "claude-code": "person:owner" }`. They have that person's rights.
+   */
+  agents?: Record<string, string>;
 }
 
 /** The role a restricted read runs as: the policies apply to it. */
@@ -136,12 +142,86 @@ export const MIGRATIONS = [
      END IF;
      RETURN NEW;
    END $$;`,
+  // acts_for's on: an agent lent rights on some items only has them on those and what is part of them. me gives each
+  // way one acts, with its scope (null: everywhere); open, can and sees read it. Each is made again (a function's body
+  // isn't a dependency), and the policy goes with them: it is made again on load.
+  `CREATE TABLE {t:lent} (agent text PRIMARY KEY, person text NOT NULL);
+
+   DROP POLICY IF EXISTS share_sees ON {items};
+   DROP FUNCTION {t:sees}(text, text, text, text, text);
+   DROP FUNCTION {t:can}(text, text, integer);
+   DROP FUNCTION {t:open}(text);
+   DROP FUNCTION {t:me}(text);
+
+   CREATE FUNCTION {t:me}(who text) RETURNS TABLE (a text, cap integer, scope text[]) LANGUAGE sql STABLE SECURITY DEFINER AS $$
+     WITH RECURSIVE me(a, cap, scope, depth) AS (
+       SELECT $1, 4, NULL::text[], 0
+       UNION
+       SELECT l.dst,
+         CASE WHEN l.type = 'acts_for' THEN LEAST(me.cap, {t:level}(COALESCE(l.fields->>'can', 'share'))) ELSE me.cap END,
+         CASE WHEN l.type = 'acts_for' AND json_typeof(l.fields->'on') = 'array' THEN
+           CASE WHEN me.scope IS NULL THEN ARRAY(SELECT json_array_elements_text(l.fields->'on'))
+                ELSE ARRAY(SELECT x FROM unnest(me.scope) x WHERE x IN (SELECT json_array_elements_text(l.fields->'on'))) END
+         ELSE me.scope END,
+         me.depth + 1
+       FROM (
+         SELECT src, dst, type, fields FROM {items} WHERE type IN ('member_of', 'acts_for')
+         UNION ALL
+         SELECT agent, person, 'lent', NULL::json FROM {t:lent}
+       ) l JOIN me ON l.src = me.a
+       WHERE me.depth < 32 AND (l.type IN ('member_of', 'lent')
+          OR (l.type = 'acts_for' AND (NULLIF(l.fields->>'until', '') IS NULL OR (l.fields->>'until')::timestamptz > now())))
+     )
+     SELECT DISTINCT a, cap, scope FROM me
+   $$;
+
+   CREATE FUNCTION {t:open}(who text) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$
+     SELECT $1 IS NULL OR $1 = '' OR $1 LIKE 'plugin:%'
+       OR EXISTS (SELECT 1 FROM {t:owners} o JOIN {t:me}($1) m ON m.a = o.actor WHERE m.cap >= 4 AND m.scope IS NULL)
+   $$;
+
+   CREATE FUNCTION {t:can}(who text, item text, need integer) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$
+     WITH RECURSIVE up(x) AS (
+       SELECT $2
+       UNION
+       SELECT l.dst FROM {items} l JOIN up ON l.src = up.x WHERE l.type = 'part_of'
+     ),
+     m AS (SELECT a, cap, (scope IS NULL OR EXISTS (SELECT 1 FROM up WHERE up.x = ANY(scope))) AS here FROM {t:me}($1))
+     SELECT {t:open}($1)
+       OR ($3 <= 1 AND EXISTS (SELECT 1 FROM m WHERE m.a = $2))
+       -- A maker may edit what they made; a group's maker may share it too, and so add people to it.
+       OR EXISTS (
+         SELECT 1 FROM {t:makers} k JOIN m ON m.a = k.actor JOIN {items} i ON i.id = k.item
+         WHERE m.here AND k.item = $2 AND LEAST(CASE WHEN i.type = 'group' THEN 4 ELSE 3 END, m.cap) >= $3
+       )
+       OR EXISTS (
+         SELECT 1 FROM {items} s JOIN m ON s.dst = m.a
+         WHERE m.here AND s.type = 'shared_with' AND s.src IN (SELECT x FROM up) AND LEAST({t:level}(s.fields->>'can'), m.cap) >= $3
+       )
+   $$;
+
+   CREATE FUNCTION {t:sees}(who text, id text, type text, src text, dst text) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$
+     SELECT CASE
+       WHEN {t:open}($1) THEN true
+       WHEN $4 IS NULL OR $5 IS NULL THEN {t:can}($1, $2, 1)
+       WHEN $3 = 'shared_with' THEN EXISTS (SELECT 1 FROM {t:me}($1) m WHERE m.a = $5) OR {t:can}($1, $4, 4)
+       WHEN $3 = 'member_of' THEN EXISTS (SELECT 1 FROM {t:me}($1) m WHERE m.a = $4) OR {t:can}($1, $5, 4)
+       WHEN $3 = 'acts_for' THEN EXISTS (SELECT 1 FROM {t:me}($1) m WHERE m.a = $4 OR m.a = $5)
+       ELSE {t:can}($1, $4, 1) AND {t:can}($1, $5, 1)
+     END
+   $$;`,
 ];
 
 /** The graph's schema with this plugin's tables and functions in it, prefixed `share_`. */
 function within(graph: Sql): Sql {
   return { ...graph, t: (name: string) => graph.t(`share_${name}`), close: async () => {} };
 }
+
+/** A name for an actor that has none yet, from its id: `person:pat@example.org` is Pat. */
+const nameIn = (id: string) => {
+  const bare = id.replace(/^[a-z]+:/, "").replace(/@.*$/, "");
+  return bare ? bare[0]!.toUpperCase() + bare.slice(1) : id;
+};
 
 const levelOf = (n: number): Level | null => (n >= 1 ? LEVELS[Math.min(n, 4) - 1]! : null);
 const isTrusted = (who: string | undefined) => !who || who.startsWith("plugin:");
@@ -167,6 +247,10 @@ const share: Plugin<ShareConfig> = {
     await sql.tx(async (q) => {
       await q.query(`DELETE FROM ${T.owners}`);
       for (const o of owners) await q.query(`INSERT INTO ${T.owners} (actor) VALUES ($1) ON CONFLICT DO NOTHING`, [o]);
+      await q.query(`DELETE FROM ${sql.t("lent")}`);
+      for (const [agent, person] of Object.entries(config.agents ?? {})) {
+        if (typeof agent === "string" && agent && typeof person === "string" && person) await q.query(`INSERT INTO ${sql.t("lent")} (agent, person) VALUES ($1, $2) ON CONFLICT (agent) DO UPDATE SET person = $2`, [agent, person]);
+      }
     });
 
     // Who made each item, from now on.
@@ -381,13 +465,18 @@ const share: Plugin<ShareConfig> = {
     register.register({
       name: "share.act_for",
       title: "Let an agent work with your rights",
-      doc: "Lends your rights to an agent: it sees and does what you may, no higher than can (default share), until until (an ISO date; none, until taken back with share.revoke).",
+      doc: "Lends your rights to an agent: it sees and does what you may, no higher than can (default share), until until (an ISO date; none, until taken back with share.revoke), and on the items in on and what is part of them only (none: everywhere you may).",
       input: {
         type: "object",
-        properties: { agent: { type: "string" }, can: { type: "string", enum: [...LEVELS] }, until: { type: "string", description: "An ISO date" } },
+        properties: {
+          agent: { type: "string" },
+          can: { type: "string", enum: [...LEVELS] },
+          until: { type: "string", description: "An ISO date" },
+          on: { type: "array", items: { type: "string" }, description: `Items (at most ${LIMIT_MAX}): only these and their parts` },
+        },
         required: ["agent"],
       },
-      async run(input: { agent: Id; can?: string; until?: string }, call) {
+      async run(input: { agent: Id; can?: string; until?: string; on?: Id[] }, call) {
         const me = call.caller.actor?.id;
         if (!me) refuse("share.no_one", "Only a person or an agent lends their rights: this call names no one.");
         await actorOrGroup(input.agent);
@@ -397,8 +486,21 @@ const share: Plugin<ShareConfig> = {
           if (Number.isNaN(Date.parse(input.until))) refuse("share.until", "until is a date, such as 2026-12-31.");
           fields.until = input.until;
         }
+        if (input.on !== undefined) {
+          if (!Array.isArray(input.on) || !input.on.length || input.on.length > LIMIT_MAX || input.on.some((x) => typeof x !== "string")) {
+            refuse("share.on", `on names the items it is for: one to ${LIMIT_MAX} ids.`);
+          }
+          const seen = await levels(me!, input.on);
+          const out = input.on.filter((_x, i) => !seen[i]);
+          if (out.length) refuse("share.on", `You can't lend rights on what you don't see: ${out.slice(0, 5).join(", ")}.`);
+          fields.on = [...new Set(input.on)];
+        }
         const id = newId();
-        call.write(linkFacts(id, fields));
+        // The person at a map without sign-in has no node of their own: it is made with the link, so the link holds.
+        const self: Fact[] = (await exists(me!))
+          ? []
+          : linkFacts(me!, { type: "actor", title: nameIn(me!), kind: call.caller.actor?.kind ?? "person", status: "active" });
+        call.write([...self, ...linkFacts(id, fields)]);
         return { link: id };
       },
     });
@@ -433,8 +535,43 @@ const share: Plugin<ShareConfig> = {
               `SELECT id, fields->>'title' AS title, type, fields->>'kind' AS kind FROM ${T.items} WHERE type IN ('actor', 'group') AND COALESCE(fields->>'status', 'active') = 'active' ORDER BY n LIMIT ${LIMIT_MAX}`,
             )
           : [];
-        const t = await titles([...new Set(rows.flatMap((r) => [r.dst, r.src]))]);
+        // A group: its members; an agent: whom it works for. Each as the caller may know: all with share, else their own.
+        const [it] = await sql.query<{ type: string; kind: string | null }>(`SELECT type, fields->>'kind' AS kind FROM ${T.items} WHERE id = $1`, [input.item]);
+        const kind = it?.type === "group" ? "group" : it?.type === "actor" ? (it.kind ?? "person") : undefined;
+        const members =
+          kind === "group"
+            ? await sql.query<{ link: string; id: string }>(
+                `SELECT l.id AS link, l.src AS id FROM ${T.items} l WHERE l.type = 'member_of' AND l.dst = $1
+                   AND ($2 OR l.src IN (SELECT a FROM ${fn("me")}($3))) ORDER BY l.n LIMIT ${LIMIT_MAX}`,
+                [input.item, all, who],
+              )
+            : [];
+        const lent =
+          kind === "agent"
+            ? await sql.query<{ link: string; to: string; can: string | null; until: string | null; on: Json | null }>(
+                `SELECT l.id AS link, l.dst AS to, l.fields->>'can' AS can, NULLIF(l.fields->>'until', '') AS until, l.fields->'on' AS on
+                 FROM ${T.items} l WHERE l.type = 'acts_for' AND l.src = $1
+                   AND ($2 OR l.dst IN (SELECT a FROM ${fn("me")}($3)) OR l.src IN (SELECT a FROM ${fn("me")}($3))) ORDER BY l.n LIMIT ${LIMIT_MAX}`,
+                [input.item, all, who],
+              )
+            : [];
+        const t = await titles([...new Set([...rows.flatMap((r) => [r.dst, r.src]), ...members.map((x) => x.id), ...lent.map((x) => x.to)])]);
         return {
+          ...(kind ? { kind } : {}),
+          ...(kind === "group" ? { members: members.map((x) => ({ link: x.link, id: x.id, name: t.get(x.id) ?? x.id, mine: x.id === who })) } : {}),
+          ...(kind === "agent"
+            ? {
+                lent: lent.map((x) => ({
+                  link: x.link,
+                  to: x.to,
+                  name: t.get(x.to) ?? x.to,
+                  can: levelOf(x.can ? LEVELS.indexOf(x.can as Level) + 1 : 4),
+                  ...(x.until ? { until: x.until } : {}),
+                  ...(Array.isArray(x.on) ? { on: x.on.length } : {}),
+                  mine: x.to === who,
+                })),
+              }
+            : {}),
           item: input.item,
           you: levelOf(mine!),
           owner: armed ? await open(who) : true,

@@ -1,7 +1,7 @@
 /**
  * graph: bounded reads, live watch, the write chain. See graph.md.
  */
-import type { ChangeSetId, Committed, Proposed } from "./changeset.ts";
+import type { ChangeSetId, Committed, Fact, Proposed } from "./changeset.ts";
 import type { Actor, Capability, Cursor, Dispose, Id, Json, Page, PageRequest, PluginId, Time } from "./common.ts";
 import type { Digest } from "./vault.ts";
 
@@ -182,6 +182,56 @@ export interface GraphForget {
   forget(changes: ForgetInSet[]): Promise<void>;
 }
 
+/**
+ * `graph.sight` (18): who the caller's reads are for, where sight is
+ * enforced (spec/share.md). A plugin that gives what it keeps of the map
+ * (a journal, a log) gives it through this, as the graph gives `since`.
+ */
+export interface GraphSight {
+  /** Whether the caller sees less than the whole map: false where nothing is enforced, or for an owner. */
+  restricted(): boolean;
+  /** Of these ids (at most LIMIT_MAX), those whose item the caller sees now. */
+  visible(ids: Id[]): Promise<Id[]>;
+}
+
+/** The links through which a reader saw an item: a whole it was part of, or someone it was shared with. */
+const REACH = new Set(["part_of", "shared_with"]);
+
+/** The ids whose sight `factsSeen` needs: those the facts touch, and the ends of the links they take away. */
+export function idsToSee(facts: readonly Fact[]): Id[] {
+  const ids = new Set<Id>();
+  for (const [op, id, field, value] of facts) {
+    ids.add(id);
+    if (op === "-" && (field === "from" || field === "to") && typeof value === "string") ids.add(value);
+  }
+  return [...ids];
+}
+
+/**
+ * The facts of one set a reader may have (edition 18): those on items it
+ * sees now (`visible`), and on what it saw just before the set took it
+ * away. A removed item was seen when the set also removes its `part_of` a
+ * whole the reader sees, or its `shared_with` someone the reader sees; a
+ * removed link, when the reader is given both its ends. `visible` must
+ * answer for every id of `idsToSee(facts)`. A pure function.
+ */
+export function factsSeen(facts: readonly Fact[], visible: ReadonlySet<Id>): Fact[] {
+  const gone = new Map<Id, Record<string, Json>>();
+  for (const [op, id, field, value] of facts) {
+    if (op !== "-" || visible.has(id)) continue;
+    let f = gone.get(id);
+    if (!f) gone.set(id, (f = {}));
+    f[field] = value;
+  }
+  const saw = new Set<Id>();
+  for (const f of gone.values()) {
+    if (REACH.has(f.type as string) && typeof f.from === "string" && typeof f.to === "string" && visible.has(f.to)) saw.add(f.from);
+  }
+  const given = (id: Id) => visible.has(id) || saw.has(id);
+  for (const [id, f] of gone) if (typeof f.from === "string" && typeof f.to === "string" && given(f.from) && given(f.to)) saw.add(id);
+  return facts.filter((f) => given(f[1]));
+}
+
 /** The context keys this file defines, and what each one is. */
 export interface Capabilities {
   "graph.read": GraphRead;
@@ -192,6 +242,7 @@ export interface Capabilities {
   "graph.scoped": GraphScoped;
   "graph.reads": GraphReads;
   "graph.forget": GraphForget;
+  "graph.sight": GraphSight;
 }
 
 export const capabilities: Capability[] = [
@@ -203,4 +254,5 @@ export const capabilities: Capability[] = [
   { key: "graph.scoped", since: 13, doc: "Bounded reads of the types granted to the calling plugin; any other is refused, and each read is recorded." },
   { key: "graph.reads", since: 13, doc: "The record of reads made through graph.scoped, newest first in bounded pages, and live: never an item's id or contents." },
   { key: "graph.forget", since: 15, doc: "Replaces forgotten values in the change sets the graph keeps for since and watch with their digests." },
+  { key: "graph.sight", since: 18, doc: "Whether the caller's reads are restricted, and which of some ids it sees: for a plugin giving what it keeps of the map." },
 ];
