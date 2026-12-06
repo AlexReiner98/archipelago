@@ -23,6 +23,15 @@ Provides `exchange.append`, `exchange.read` and `exchange.watch`
   at a time; so is the file on load. A journal of 182,000 events (321 MB)
   is 6 MB of heap; holding the events, without the acts' bodies, was 64 MB,
   growing with every run.
+- **Runs are kept for 90 days** after their last event (`config.keepDays`,
+  `KEEP_DAYS`), then dropped whole: on load and every hour. With a journal
+  the file is written again beside itself without their lines, then moved
+  over it (`prune`), in the same queue as the writes and the reads, so
+  nothing is read or written halfway. An event appended meanwhile is
+  written after it. A run heard from again before its turn is kept.
+  `keepDays: 0` keeps every run for good. What a run said is someone's
+  prompts and their agent's tool output; the record of it shouldn't
+  outlive its use.
 - `exchange.person` (edition 17) is the record as one person sees it on a
   shared map: a run is theirs by its fact `person`, read from its summary
   when it is asked for, so `runs`, `events`, `said` and `watch` skip every

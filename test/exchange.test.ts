@@ -4,10 +4,10 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import exchange, { FileLog, Log } from "../plugins/exchange/index.ts";
+import exchange, { FileLog, KEEP_DAYS, Log } from "../plugins/exchange/index.ts";
 import type { ExchangeAppend, ExchangeEvent, ExchangePerson, ExchangeRead } from "../spec/exchange.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader } from "../runtime/loader.ts";
@@ -225,5 +225,101 @@ test("exchange.person's watch hears only the person's own runs, and stops when d
     assert.equal(heard.length, 2);
   } finally {
     await p.close();
+  }
+});
+
+const DAY = 86_400_000;
+
+test("a run is kept for keepDays after its last event, then dropped whole, in memory", async () => {
+  const log = new Log();
+  log.add(begin("old", "2026-01-01T09:00:00Z"));
+  log.add(say("old", "2026-01-02T09:00:00Z"));
+  log.add(begin("recent", "2026-01-01T09:00:00Z"));
+  log.add(say("recent", "2026-03-01T09:00:00Z"));
+  // Before 1 Feb: only the run last heard from in January goes, its node events with it.
+  assert.deepEqual(await log.prune(Date.parse("2026-02-01T00:00:00Z")), ["old"]);
+  assert.deepEqual([...log.order], ["recent"]);
+  assert.equal(log.info("old"), undefined);
+  assert.deepEqual((await log.said("words/a")).items.map((e) => e.run), ["recent"]);
+  assert.deepEqual(await log.prune(Date.parse("2026-02-01T00:00:00Z")), []);
+});
+
+test("with a journal, a prune writes the file again without the old runs, and what is queued meanwhile lands after", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "exchange-"));
+  try {
+    const file = join(dir, "exchange.jsonl");
+    const log = new FileLog(file);
+    await log.load();
+    log.append(begin("old", "2026-01-01T09:00:00Z", "Old"));
+    log.append(act("old", "2026-01-01T09:01:00Z", "old output"));
+    log.append(begin("kept", "2026-01-01T09:00:00Z", "Kept"));
+    log.append(say("old", "2026-01-02T09:00:00Z"));
+    log.append(say("kept", "2026-03-01T09:00:00Z"));
+    const pruned = log.prune(Date.parse("2026-02-01T00:00:00Z"));
+    // Queued after the prune: indexed now, past the end, and written once it is done.
+    const late = log.append(act("kept", "2026-03-02T09:00:00Z", "late"));
+    assert.deepEqual(await pruned, ["old"]);
+    await late.done;
+    assert.equal(log.info("old"), undefined);
+    assert.deepEqual((await log.events("old")).items, []);
+    assert.deepEqual((await log.events("kept")).items.map((e) => [e.seq, e.kind]), [[1, "begin"], [2, "say"], [3, "act"]]);
+    assert.equal(((await log.events("kept")).items[2]!.act as { output: string }).output, "late");
+    assert.deepEqual((await log.said("words/a")).items.map((e) => e.run), ["kept"]);
+    assert.ok(!readFileSync(file, "utf8").includes("old output"));
+    // The file and its index agree, after a restart and after more is appended.
+    const again = new FileLog(file);
+    await again.load();
+    assert.equal(again.count, 3);
+    assert.deepEqual((await again.events("kept")).items, (await log.events("kept")).items);
+    await log.append(say("kept", "2026-03-03T09:00:00Z")).done;
+    assert.deepEqual((await log.events("kept")).items.map((e) => e.seq), [1, 2, 3, 4]);
+    const third = new FileLog(file);
+    await third.load();
+    assert.deepEqual((await third.events("kept")).items, (await log.events("kept")).items);
+    // A run heard from since a prune was queued is no longer old when its turn comes.
+    const second = log.prune(Date.parse("2026-03-10T00:00:00Z"));
+    log.append(say("kept", "2026-03-11T09:00:00Z"));
+    assert.deepEqual(await second, []);
+    assert.equal((await log.events("kept")).items.length, 5);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the plugin drops runs older than keepDays when it loads, 90 days by default, and keeps every run with 0", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "exchange-"));
+  try {
+    const file = join(dir, "exchange.jsonl");
+    const at = (daysAgo: number) => new Date(Date.now() - daysAgo * DAY).toISOString();
+    const write = async () => {
+      rmSync(file, { force: true });
+      const log = new FileLog(file);
+      for (const [run, ago] of [["a-year-ago", 365], ["last-month", 30], ["last-week", 7]] as const) {
+        await log.append(begin(run, at(ago))).done;
+        await log.append(say(run, at(ago))).done;
+      }
+    };
+    const runsWith = async (config: Record<string, unknown>) => {
+      const rt = new Runtime();
+      const probe: Plugin = { id: "probe", inject: ["exchange.read"], apply() {} };
+      const modules: Record<string, Plugin> = { "exchange.ts": exchange, "probe.ts": probe };
+      const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)]! }) });
+      await loader.apply([
+        { id: "exchange", plugin: "exchange.ts", config: { journal: file, ...config } },
+        { id: "probe", plugin: "probe.ts" },
+      ]);
+      const runs = (await loader.fiber("probe")!.ctx.get<ExchangeRead>("exchange.read").runs()).items.map((r) => r.run);
+      await loader.apply([]);
+      return runs;
+    };
+    assert.equal(KEEP_DAYS, 90);
+    await write();
+    assert.deepEqual(await runsWith({}), ["last-week", "last-month"]);
+    await write();
+    assert.deepEqual(await runsWith({ keepDays: 14 }), ["last-week"]);
+    await write();
+    assert.deepEqual(await runsWith({ keepDays: 0 }), ["last-week", "last-month", "a-year-ago"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
