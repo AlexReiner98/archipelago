@@ -114,7 +114,6 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     // Agents on one repository agree on a shared plan, kept on the map: a write to a file another live run holds is refused (plugins/claim).
     { id: "claim", plugin: "plugins/claim/index.ts" },
     { id: "words", plugin: "plugins/words/index.ts", config: { seed: SEED } },
-    { id: "call", plugin: "plugins/call/index.ts" },
     { id: "scripted", plugin: "plugins/scripted/index.ts" },
     {
       id: "claude-code",

@@ -31,17 +31,15 @@ reference for whoever builds a plugin.
 plugin of them. The style's own colours come from seeds too (`SEEDS` in
 tokens.ts: a violet accent over blue-tinted greys). A theme plugin lays
 its colours over these while it is on; type, space, marks and the
-verdicts' colours stay the style's, unless the theme names them. Six come with it, off until turned on from their cards in the
-Plugins view: [theme-ember](../theme-ember/README.md) and
-[theme-sea](../theme-sea/README.md) are seeds only;
-[theme-frost](../theme-frost/README.md), [theme-prism](../theme-prism/README.md),
-[theme-lavender](../theme-lavender/README.md) and
-[theme-night](../theme-night/README.md) set tokens of their own.
+verdicts' colours stay the style's, unless the theme names them. Six are in
+[archipelago-apps](https://github.com/AlexReiner98/archipelago-apps/tree/main/themes)
+(ember, sea, frost, prism, lavender, night), off until turned on from their
+cards in the Plugins view.
 
 To make your own, a folder of its own (a card is a folder) with one file:
 
 ```ts
-import { theme } from "../style/theme.ts";
+import { theme } from "archipelago/plugins/style/theme.ts"; // "../style/theme.ts" inside the core
 export default theme("theme-moss", "Moss green over warm greys.", { accent: 140, tint: 80 });
 ```
 
