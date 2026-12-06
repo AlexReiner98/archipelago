@@ -60,7 +60,11 @@
  * Point Claude Code at the adapter (plugins/claude-code/README.md) and open
  * http://127.0.0.1:5180/app/.
  *
- *   node app/server.ts [--map name [--from map|dir]] [--data dir] [--port 5180] [--no-watch] [--no-write] [--checkout dir] [--plugins dir]…
+ *   node app/server.ts [--map name [--from map|dir]] [--data dir] [--port 5180] [--no-watch] [--no-write] [--checkout dir] [--plugins dir]… [--shared]
+ *
+ * --shared loads the plugin folders as a team's map takes a member's: their
+ * `box` views only, and the bridge open to plugins at a distance, so their
+ * server side runs outside this process (sdk/shared.ts, `plugins try --shared`).
  */
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -85,6 +89,7 @@ const { values } = parseArgs({
     write: { type: "boolean", default: process.env.ARCHIPELAGO_WRITE !== "0" },
     checkout: { type: "string", default: process.env.ARCHIPELAGO_CHECKOUT || undefined },
     plugins: { type: "string", multiple: true },
+    shared: { type: "boolean", default: false },
   },
 });
 const map = values.map;
@@ -176,7 +181,8 @@ const tree = [...serverTree({
   write: values.write,
   serving: { root, ...(map ? { map } : {}), ...(commit ? { commit } : {}), folders: pluginFolders, hot },
   ...(values.checkout ? { checkout: values.checkout } : {}),
-}), ...serverEntries(folders, { write: values.write, data }), ...boxServer];
+  ...(values.shared ? { atDistance: true } : {}),
+}), ...(values.shared ? [] : serverEntries(folders, { write: values.write, data })), ...boxServer];
 
 const host = new NodeHost({
   tree,
@@ -207,7 +213,7 @@ const served = (page = await serve({
   files: join(data, "files"),
   bridge: PAGE + 2,
   mounts: mounts(folders),
-  plugins: [...pageEntries(folders), ...boxEntries(folders, BOX)],
+  plugins: [...(values.shared ? [] : pageEntries(folders)), ...boxEntries(folders, BOX)],
   tree: pageTree(),
   log: (line) => console.log(line),
   onUnwatched: unwatched("page"),

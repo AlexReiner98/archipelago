@@ -1,0 +1,5 @@
+{
+  "name": "my-plugin",
+  "server": [{ "id": "my-plugin", "plugin": "server.ts" }],
+  "box": [{ "name": "plants", "slot": "center", "title": "Plants", "src": "box/plants.html" }]
+}

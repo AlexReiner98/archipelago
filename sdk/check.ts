@@ -1,6 +1,9 @@
 /**
  * What a plugin folder may import (`plugins check`): the SDK, the spec,
  * Preact and htm on the page, Node's own modules off it, and its own files.
+ * A box view's scripts (spec/box.md), in the folder of a `box` entry's
+ * `src`, import only their own files and `/@box/frame.js`: the frame
+ * reaches nothing else.
  *
  * It reads the code with TypeScript's parser, so a comment or a string is
  * never taken for an import. It finds mistakes; it is not a sandbox. Node
@@ -8,7 +11,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
-import { join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type * as TS from "typescript";
 import { readFolder } from "../runtime/folders.ts";
@@ -17,7 +20,9 @@ import { coreEntries } from "./folder.ts";
 /** The packages the page has (app/index.html). */
 export const PAGE_PACKAGES = ["preact", "preact/hooks", "htm"];
 /** What of this repository a plugin may import, from its root. */
-const CORE = /^\/(spec\/[a-z]+\.ts|sdk\/(plugin|page|ui|testing)\.ts)$/;
+const CORE = /^\/(spec\/[a-z]+\.ts|sdk\/(plugin|page|ui|testing|remote)\.ts)$/;
+/** What a box view's script imports from its own server (spec/box.md). */
+export const BOX_FRAME = "/@box/frame.js";
 const CODE = /\.[cm]?[jt]sx?$/;
 /** Folders that aren't the plugin's own code. */
 const SKIP = new Set(["node_modules", ".git", ".archipelago"]);
@@ -105,17 +110,25 @@ export async function checkFolder(dir: string, core: string): Promise<string[]> 
     return seen;
   };
   const runs = { server: reach(starts.server), page: reach(starts.page) };
+  /** The folders a box view's files are in. */
+  const boxDirs = (folder.box ?? []).map((b) => dirname(resolve(root, b.src)));
+  const underBox = (file: string) => boxDirs.some((d) => file.startsWith(d + sep));
+  const inBox = (file: string) => !runs.server.has(file) && !runs.page.has(file) && underBox(file);
 
   for (const [file, imports] of all) {
     const test = /(^|\/)tests?\//.test(name(file)) || /\.test\.[cm]?[jt]s$/.test(file);
     for (const { name: spec, type, line } of imports) {
       const bad = (why: string) => problems.push(`${name(file)}:${line}: ${why}`);
       if (spec === undefined) bad("an import worked out as it runs can't be checked: write its path out");
-      else if (isOwn(spec)) {
+      else if (inBox(file)) {
+        const to = isOwn(spec) ? own(file, spec) : undefined;
+        if (spec !== BOX_FRAME && !(to && underBox(to))) bad(`${spec}: a box view imports only its own files, in its box's folder, and ${BOX_FRAME}`);
+      } else if (isOwn(spec)) {
         if (!own(file, spec)) bad(`${spec} is outside this folder's own code`);
       } else if (spec.startsWith("archipelago/")) {
         const at = new URL(spec.slice("archipelago/".length), "file:///").pathname;
-        if (!CORE.test(at)) bad(`${spec}: of the core, a plugin imports archipelago/spec/… and archipelago/sdk/plugin.ts, page.ts, ui.ts or testing.ts`);
+        if (!CORE.test(at)) bad(`${spec}: of the core, a plugin imports archipelago/spec/… and archipelago/sdk/plugin.ts, page.ts, ui.ts, testing.ts or remote.ts`);
+        else if (!type && at === "/sdk/remote.ts") bad(`${spec} is the bridge's client, which runs the plugin: import its types only (import type)`);
         else if (!existsSync(join(core, at))) bad(`${spec} isn't there`);
         else if (!type && at === "/sdk/testing.ts" && (!test || runs.server.has(file) || runs.page.has(file))) bad(`${spec} is for tests`);
         else if (!type && (at === "/sdk/page.ts" || at === "/sdk/ui.ts") && runs.server.has(file)) bad(`${spec} is for the page, and this file runs on the server`);

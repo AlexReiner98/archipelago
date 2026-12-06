@@ -10,9 +10,10 @@ is a file in this repository, so the guide is always the code's own.
 2. [First run](first-run.md)
 3. [Concepts](concepts.md)
 4. [Writing a plugin](writing-a-plugin.md)
-5. [Trust](trust.md)
-6. [Views that read calmly](ui.md)
-7. [The spec](../spec/README.md)
+5. [Plugins for a shared map](shared-maps.md)
+6. [Trust](trust.md)
+7. [Views that read calmly](ui.md)
+8. [The spec](../spec/README.md)
 
 The learning loop (profiles, verdicts and the Context interface) is a plugin
 folder of its own, `archipelago-loop`, with its own chapter.

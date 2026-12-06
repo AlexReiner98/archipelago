@@ -1,0 +1,8 @@
+/* The page's style, through its tokens (spec/style.md): /@box/frame.js sets them on this frame's root. */
+body { margin: 0; color: var(--fg); background: var(--bg); font: var(--text)/var(--leading) var(--font); }
+.plants { padding: var(--space-5); }
+.plants li, .plants form { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; margin: var(--space-3) 0; }
+.plants ul { padding: 0; }
+.plants time, .dim { color: var(--dim); }
+.plants button { font: inherit; background: var(--control); color: var(--control-fg); border: 1px solid var(--control-line); border-radius: var(--radius); }
+#problem { color: var(--failed); }

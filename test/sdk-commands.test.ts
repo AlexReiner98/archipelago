@@ -3,7 +3,7 @@
  * them: a plugin is made, checked and tested with no packages installed.
  */
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { run, tmp } from "./sdk-run.ts";
@@ -19,4 +19,18 @@ test("a new plugin passes its own check and tests, with no packages in its folde
   assert.equal(tested.code, 0, tested.out);
   assert.match(tested.out, /pass 3\b/);
   assert.ok(!existsSync(join(plants, "node_modules")));
+});
+
+test("a new shared plugin passes its own check and tests too, and is the kind a team's map runs at a distance", async () => {
+  const ferns = join(tmp, "fern-box");
+  const made = await run("plugins", "new", ferns, "--shared");
+  assert.equal(made.code, 0, made.out);
+  assert.match(made.out, /next: plugins try --shared/);
+  const manifest = JSON.parse(readFileSync(join(ferns, "archipelago.json"), "utf8"));
+  assert.deepEqual([manifest.page, manifest.box?.[0]?.src], [undefined, "box/plants.html"]);
+  const checked = await run("plugins", "check", ferns);
+  assert.equal(checked.code, 0, checked.out);
+  const tested = await run("plugins", "test", ferns);
+  assert.equal(tested.code, 0, tested.out);
+  assert.match(tested.out, /pass 4\b/);
 });
