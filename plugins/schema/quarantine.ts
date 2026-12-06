@@ -1,10 +1,19 @@
 /**
  * Quarantine: change sets that didn't fit, kept whole with what was wrong,
- * in SQLite (runtime/sqlite.ts), encrypted at rest when given its key. A held set stays until it is
- * released (sent again, and applied) or dropped by someone's choice; either
- * way the record stays.
+ * in the schema `schema` of the map's Postgres database (runtime/store.ts).
+ * A held set stays until it is released (sent again, and applied) or dropped
+ * by someone's choice; either way the record stays.
+ *
+ * - `quarantine`: one row per held set, `n` its number (`q<n>`), its body as
+ *   JSON, and `item`, the first item it touches, with `items`, all of them:
+ *   what row-level security will key on (a held set is seen by whoever sees
+ *   every item in it).
+ * - `record`: per type, items made of it and sets held for it.
+ * - `known`: each type as it was last seen defined, kept after it goes.
+ *
+ * `record` and `known` are about types, not items: their `item` is null.
  */
-import { openStore, type Db, type Statement } from "../../runtime/sqlite.ts";
+import { map, migrate, type Sql, type Where } from "../../runtime/store.ts";
 import type { ChangeSetId, Proposed } from "../../spec/changeset.ts";
 import type { Page, PageRequest } from "../../spec/common.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
@@ -22,29 +31,6 @@ export interface Held {
   released?: ChangeSetId;
   dropped?: { reason: string; by: string };
 }
-
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS quarantine (
-  n INTEGER PRIMARY KEY AUTOINCREMENT,
-  state TEXT NOT NULL,
-  body TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS quarantine_state ON quarantine (state, n);
-CREATE TABLE IF NOT EXISTS record (
-  type TEXT PRIMARY KEY,
-  made INTEGER NOT NULL DEFAULT 0,
-  misses INTEGER NOT NULL DEFAULT 0,
-  last_made TEXT,
-  last_miss TEXT
-);
-CREATE TABLE IF NOT EXISTS known (
-  type TEXT PRIMARY KEY,
-  plugin TEXT NOT NULL,
-  base TEXT,
-  at TEXT NOT NULL
-);
-`;
 
 /**
  * A type as it was last seen defined: by which plugin, and its base (`link`
@@ -67,56 +53,104 @@ export interface TypeRecord {
   lastMiss?: string;
 }
 
-const LAYOUT = "1";
+/** The store's layout, a step at a time (runtime/store.ts `migrate`). Only ever added to. */
+export const MIGRATIONS = [
+  `CREATE TABLE {t:quarantine} (
+     n integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+     state text NOT NULL,
+     item text,
+     items text[] NOT NULL DEFAULT '{}',
+     body json NOT NULL
+   );
+   CREATE INDEX ON {t:quarantine} (state, n);
+   CREATE INDEX ON {t:quarantine} (item);
+   CREATE TABLE {t:record} (
+     type text PRIMARY KEY,
+     item text,
+     made integer NOT NULL DEFAULT 0,
+     misses integer NOT NULL DEFAULT 0,
+     last_made text,
+     last_miss text
+   );
+   CREATE TABLE {t:known} (
+     type text PRIMARY KEY,
+     item text,
+     plugin text NOT NULL,
+     base text,
+     at text NOT NULL
+   );`,
+];
+
+type Body = Omit<Held, "id">;
 
 export class Quarantine {
-  readonly db: Db;
-  private readonly q: Record<string, Statement>;
+  readonly sql: Sql;
+  private readonly T: { quarantine: string; record: string; known: string };
 
-  constructor(file: string = ":memory:", key?: string) {
-    this.db = openStore(file, key ? { key } : {});
-    this.db.exec(SCHEMA);
-    const layout = this.db.prepare("SELECT value FROM meta WHERE key = 'layout'").get() as { value: string } | undefined;
-    if (!layout) this.db.prepare("INSERT INTO meta (key, value) VALUES ('layout', ?)").run(LAYOUT);
-    else if (layout.value !== LAYOUT) throw new Error(`schema quarantine ${file} has layout ${layout.value}; this plugin reads ${LAYOUT}`);
-    const p = (sql: string) => this.db.prepare(sql);
-    this.q = {
-      add: p("INSERT INTO quarantine (state, body) VALUES ('held', ?)"),
-      one: p("SELECT n, body FROM quarantine WHERE n = ?"),
-      set: p("UPDATE quarantine SET state = ?, body = ? WHERE n = ?"),
-      list: p("SELECT n, body FROM quarantine WHERE (? IS NULL OR state = ?) AND n < ? ORDER BY n DESC LIMIT ?"),
-      made: p("INSERT INTO record (type, made, last_made) VALUES (?, ?, ?) ON CONFLICT (type) DO UPDATE SET made = made + excluded.made, last_made = excluded.last_made"),
-      missed: p("INSERT INTO record (type, misses, last_miss) VALUES (?, 1, ?) ON CONFLICT (type) DO UPDATE SET misses = misses + 1, last_miss = excluded.last_miss"),
-      record: p("SELECT type, made, misses, last_made, last_miss FROM record ORDER BY type"),
-      knew: p("INSERT INTO known (type, plugin, base, at) VALUES (?, ?, ?, ?) ON CONFLICT (type) DO UPDATE SET plugin = excluded.plugin, base = excluded.base, at = excluded.at"),
-      known: p("SELECT type, plugin, base, at FROM known ORDER BY type"),
-    };
+  private constructor(sql: Sql) {
+    this.sql = sql;
+    this.T = { quarantine: sql.t("quarantine"), record: sql.t("record"), known: sql.t("known") };
+  }
+
+  /** Opens the quarantine in the map's database at `where` (none: a fresh map in memory), or in a store already open. */
+  static async open(where: Where | Sql = {}): Promise<Quarantine> {
+    const sql = "tx" in where ? where : await map(where)("schema");
+    await migrate(sql, MIGRATIONS);
+    return new Quarantine(sql);
   }
 
   /** Remembers each type defined now, by whom; one that was known already takes its newest definer. */
-  knew(types: Omit<Known, "at">[], at: string): void {
-    for (const t of types) this.q.knew!.run(t.type, t.plugin, t.base, at);
+  async knew(types: Omit<Known, "at">[], at: string): Promise<void> {
+    if (!types.length) return;
+    await this.sql.tx(async (q) => {
+      for (const t of types)
+        await q.query(
+          `INSERT INTO ${this.T.known} (type, plugin, base, at) VALUES ($1, $2, $3, $4)
+           ON CONFLICT (type) DO UPDATE SET plugin = excluded.plugin, base = excluded.base, at = excluded.at`,
+          [t.type, t.plugin, t.base, at],
+        );
+    });
   }
 
   /** Every type ever seen defined, with whom it was last defined by. */
-  known(): Known[] {
-    return this.q.known!.all() as unknown as Known[];
+  async known(): Promise<Known[]> {
+    return this.sql.query<Known>(`SELECT type, plugin, base, at FROM ${this.T.known} ORDER BY type`);
   }
 
   /** Counts items made, by type, as of `at`. */
-  made(types: string[], at: string): void {
+  async made(types: string[], at: string): Promise<void> {
     const counts = new Map<string, number>();
     for (const t of types) counts.set(t, (counts.get(t) ?? 0) + 1);
-    for (const [t, n] of counts) this.q.made!.run(t, n, at);
+    if (!counts.size) return;
+    await this.sql.tx(async (q) => {
+      for (const [t, n] of counts)
+        await q.query(
+          `INSERT INTO ${this.T.record} (type, made, last_made) VALUES ($1, $2, $3)
+           ON CONFLICT (type) DO UPDATE SET made = ${this.T.record}.made + excluded.made, last_made = excluded.last_made`,
+          [t, n, at],
+        );
+    });
   }
 
   /** Counts one held set against each type it had a misfitting item of. */
-  missed(types: string[], at: string): void {
-    for (const t of new Set(types)) this.q.missed!.run(t, at);
+  async missed(types: string[], at: string): Promise<void> {
+    const once = [...new Set(types)];
+    if (!once.length) return;
+    await this.sql.tx(async (q) => {
+      for (const t of once)
+        await q.query(
+          `INSERT INTO ${this.T.record} (type, misses, last_miss) VALUES ($1, 1, $2)
+           ON CONFLICT (type) DO UPDATE SET misses = ${this.T.record}.misses + 1, last_miss = excluded.last_miss`,
+          [t, at],
+        );
+    });
   }
 
-  record(): TypeRecord[] {
-    return (this.q.record!.all() as { type: string; made: number; misses: number; last_made: string | null; last_miss: string | null }[]).map((r) => ({
+  async record(): Promise<TypeRecord[]> {
+    const rows = await this.sql.query<{ type: string; made: number; misses: number; last_made: string | null; last_miss: string | null }>(
+      `SELECT type, made, misses, last_made, last_miss FROM ${this.T.record} ORDER BY type`,
+    );
+    return rows.map((r) => ({
       type: r.type,
       made: r.made,
       misses: r.misses,
@@ -125,43 +159,60 @@ export class Quarantine {
     }));
   }
 
-  close(): void {
-    if (this.db.open) this.db.close();
+  close(): Promise<void> {
+    return this.sql.close();
   }
 
-  hold(change: Proposed, problems: Problem[]): Held {
+  async hold(change: Proposed, problems: Problem[]): Promise<Held> {
     const at = new Date().toISOString();
-    const { lastInsertRowid } = this.q.add!.run(JSON.stringify({ at, state: "held", change, problems }));
-    return { id: `q${lastInsertRowid}`, at, state: "held", change, problems };
+    const body: Body = { at, state: "held", change, problems };
+    const items = [...new Set(change.facts.map((f) => f[1]))];
+    const [row] = await this.sql.query<{ n: number }>(
+      `INSERT INTO ${this.T.quarantine} (state, item, items, body) VALUES ('held', $1, $2, $3::json) RETURNING n`,
+      [items[0] ?? null, items, JSON.stringify(body)],
+    );
+    return { id: `q${row!.n}`, ...body };
   }
 
-  get(id: string): Held | undefined {
+  async get(id: string): Promise<Held | undefined> {
     const n = Number(/^q(\d+)$/.exec(id)?.[1]);
     if (!Number.isFinite(n)) return undefined;
-    const r = this.q.one!.get(n) as { n: number; body: string } | undefined;
-    return r ? { id, ...(JSON.parse(r.body) as Omit<Held, "id">) } : undefined;
+    const [r] = await this.sql.query<{ body: Body }>(`SELECT body FROM ${this.T.quarantine} WHERE n = $1`, [n]);
+    return r ? { id, ...r.body } : undefined;
   }
 
-  private put(h: Held): void {
-    const { id, ...body } = h;
-    this.q.set!.run(h.state, JSON.stringify(body), Number(id.slice(1)));
+  /**
+   * Moves a held set to `state`, only while it is held: two servers releasing
+   * or dropping one set at once, one wins. Says whether this one did.
+   */
+  private async settle(id: string, change: (h: Held) => Held): Promise<boolean> {
+    const n = Number(/^q(\d+)$/.exec(id)?.[1]);
+    if (!Number.isFinite(n)) return false;
+    return this.sql.tx(async (q) => {
+      const [r] = await q.query<{ body: Body }>(`SELECT body FROM ${this.T.quarantine} WHERE n = $1 AND state = 'held' FOR UPDATE`, [n]);
+      if (!r) return false;
+      const { id: _id, ...body } = change({ id, ...r.body });
+      await q.query(`UPDATE ${this.T.quarantine} SET state = $1, body = $2::json WHERE n = $3`, [body.state, JSON.stringify(body), n]);
+      return true;
+    });
   }
 
-  released(id: string, change: ChangeSetId): void {
-    const h = this.get(id);
-    if (h) this.put({ ...h, state: "released", released: change });
+  released(id: string, change: ChangeSetId): Promise<boolean> {
+    return this.settle(id, (h) => ({ ...h, state: "released", released: change }));
   }
 
-  dropped(id: string, reason: string, by: string): void {
-    const h = this.get(id);
-    if (h) this.put({ ...h, state: "dropped", dropped: { reason, by } });
+  dropped(id: string, reason: string, by: string): Promise<boolean> {
+    return this.settle(id, (h) => ({ ...h, state: "dropped", dropped: { reason, by } }));
   }
 
-  list(state: State | undefined, page?: PageRequest): Page<Held> {
+  async list(state: State | undefined, page?: PageRequest): Promise<Page<Held>> {
     const limit = Math.max(1, Math.min(page?.limit ?? 50, LIMIT_MAX));
-    const before = page?.after ? Number(page.after) : Number.MAX_SAFE_INTEGER;
-    const rows = this.q.list!.all(state ?? null, state ?? null, before, limit + 1) as { n: number; body: string }[];
-    const items = rows.slice(0, limit).map((r) => ({ id: `q${r.n}`, ...(JSON.parse(r.body) as Omit<Held, "id">) }));
+    const before = page?.after ? Number(page.after) : 2 ** 31 - 1;
+    const rows = await this.sql.query<{ n: number; body: Body }>(
+      `SELECT n, body FROM ${this.T.quarantine} WHERE ($1::text IS NULL OR state = $1) AND n < $2 ORDER BY n DESC LIMIT $3`,
+      [state ?? null, before, limit + 1],
+    );
+    const items = rows.slice(0, limit).map((r) => ({ id: `q${r.n}`, ...r.body }));
     return rows.length > limit ? { items, next: String(rows[limit - 1]!.n) } : { items };
   }
 }

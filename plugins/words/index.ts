@@ -465,6 +465,8 @@ const words: Plugin<WordsConfig> = {
           reason: "Seed a node so a run has something to hear",
         });
         if (!out.ok) ctx.runtime.report(ctx.fiber, new Error(out.refused.message));
+        // The watcher hears the seed after the commit; the node is registered before the plugin is up, not some time later.
+        else if (out.committed) await resync([...new Set(out.committed.facts.map((f) => f[1]))]);
       }
     }
   },

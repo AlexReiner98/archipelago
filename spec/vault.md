@@ -12,10 +12,11 @@ edition seals that content with a key per item, kept apart from the log,
 so destroying the key forgets the item everywhere the log is kept, while
 every entry stays where it was and replay and verify still pass.
 
-Under that, every store a map keeps in its data folder (the graph, the
-journal, the vault, the exchange, sync, any plugin's own) is encrypted as a
-whole with a key of the map's, so a copied folder, a stolen disk or a
-backup gives up nothing without it ("Encryption at rest", below). The two
+Under that, the map's database (one Postgres database a map, each plugin's
+store a schema in it: the graph, the journal, schema, sync, any plugin's
+own) is encrypted as a whole with a key of the map's, and so is every file
+beside it, so a copied folder, a stolen disk or a backup gives up nothing
+without it ("Encryption at rest", below). The two
 layers do different work: the map's key protects everything at once, and
 a backup opens with it; an item's key is what lets one item be erased even
 from a backup. Both hang from one root key.
@@ -33,7 +34,7 @@ says so (below, "Departures").
 | `vault.seal` (15) | Seal values with their item's key, made with them; open them |
 | `vault.forget` (15) | Destroy keys for real (the forget's provider only, and the exchange's from edition 17) |
 | `vault.forgotten` (15) | Which keys are gone, in order and live |
-| `vault.store` (15) | A store's key, to open it encrypted at rest; where the keys are (`about`), never a key |
+| `vault.store` (15) | A file store's key, to keep it encrypted at rest; where the keys are (`about`), never a key. The map's database is opened with its key by the vault itself (Stores) |
 | `graph.forget` (15) | Forgotten values out of the sets the graph keeps ([graph](graph.md)) |
 
 ## What is sealed, and with which key
@@ -125,8 +126,8 @@ assertion is sealed fresh, with a new nonce, every time, an undo's too.
   net facts keep the entries' sealed forms). The layout of the journal
   changes, so a journal says which it is (`LAYOUT`), and one sealed never
   opens as one that isn't.
-- **Not the graph**: its tables are the projection, not sealed (their
-  file is encrypted at rest as a whole, as every store is), so every
+- **Not the graph**: its tables are the projection, not sealed (the
+  database is encrypted at rest as a whole), so every
   read of the map stays as fast and as simple as it is. Its last kept sets
   (`graph.since`, for watchers) are plaintext too, and a forget reaches
   them (`graph.forget`).
@@ -136,15 +137,25 @@ assertion is sealed fresh, with a new nonce, every time, an undo's too.
   `at`, `diff`), where a forgotten value reads as its digest.
 
 Sealing is for forgetting. The graph's tables hold the map as it is now
-in clear inside their file, and that file, like every store, is encrypted
-at rest as a whole (below).
+in clear inside the database, and the database is encrypted at rest as a
+whole (below).
 
 ## The vault
 
-- **Keys outside the log.** One row per key: `(id, version, wrapped,
-  made)`, in a store of the vault's own beside the map (`vault.sqlite`),
-  never in the journal's database or its backups, so the vault's backups
-  can be kept for less time than the log's.
+- **Keys outside the log, and outside the map's database.** One row per
+  key: `(id, version, wrapped, made)`, in a store of the vault's own beside
+  the map (`vault.sqlite`), never in the map's database or its backups, so
+  a backup of the map holds no item key and a forget reaches every backup
+  of the log at once; the vault's own backups can be kept for less time.
+  It stays a SQLite file, encrypted with its store key, when the map's
+  stores moved to Postgres (5 Dec 2026), for one reason: a forgotten key
+  must be gone from the disk when the forget returns, and SQLite zeroes
+  what it deletes (`secure_delete`, its write-ahead log truncated after),
+  while Postgres keeps a deleted row's bytes in its page until a vacuum
+  and in its write-ahead log until the segment is reused, with nothing to
+  zero them. Hosted, where many servers serve one map, the same store
+  becomes the host's key service (step 5): apart from the database, with
+  real deletion.
 - **Wrapped.** Each item's key is stored wrapped (AES-256-GCM, its own
   nonce, the additional data `<map>\0<id>\0<version>`) with the map's
   **data key** (below), and the vault's store is itself encrypted at rest
@@ -177,8 +188,10 @@ run"), destroyed by `exchange.forget` on a person's word.
 ```
 root key      outside the data folder: the system's key store, or the host's key service
  └ data key   one per map, random, kept wrapped by the root key, beside it, never in a backup
-    ├ store key  per store: HKDF-SHA256(data key, "archipelago-store\0<map>\0<store>")
-    └ item key   per item, link or change set: random, wrapped by the data key (the vault)
+    ├ database key  the map's database: HKDF-SHA256(data key, "archipelago-store\0<map>\0postgres")
+    ├ backup key    the map's backups: the same, for "backup"
+    ├ store key     per file store: the same, for the store's file (vault.sqlite, exchange.jsonl)
+    └ item key      per item, link or change set: random, wrapped by the data key (the vault)
 ```
 
 - **The root key** is never in the data folder, the map's folder or any
@@ -194,12 +207,14 @@ root key      outside the data folder: the system's key store, or the host's key
   so destroying it (and its recovery copy) makes the map and every backup
   of it unreadable: the end of a map, or of a firm's contract, is one
   deletion that reaches every copy.
-- **A store key** is derived from the data key and the store's name, so
-  no two stores share one and a store's key opens nothing else. The vault
-  gives it (`vault.store`) to the plugin that owns the store.
+- **The database key, the backup key and a store key** are derived from
+  the data key and a name, so no two share one and each opens nothing
+  else. The vault opens the database with its key itself; it gives a file
+  store's key (`vault.store`) to the plugin that owns the file.
 - **Rotating the root key** wraps the data key again; nothing else is
-  rewritten. **Rotating the data key** re-encrypts every store (SQLite's
-  `rekey`) and wraps every item key again.
+  rewritten. **Rotating the data key** writes the database again under the
+  new database key (a backup restored into a new folder: Stores, Backups),
+  re-encrypts each file store, and wraps every item key again.
 - **Recovery.** Because the data key is not in a backup, a backup opens
   only where its key is. A person or firm that wants to restore elsewhere
   keeps a recovery copy of the data key, wrapped under a recovery secret
@@ -207,49 +222,116 @@ root key      outside the data folder: the system's key store, or the host's key
 
 ### Stores
 
-- **A SQLite store** is a database encrypted page by page in the SQLCipher
-  4 format (AES-256-CBC, an HMAC-SHA512 on every page, a random salt in the
-  first page), opened with its store key as a raw key, so no key
-  derivation runs on open. The database, its write-ahead log and its
-  rollback journal are all encrypted; temporary tables stay in memory
-  (`temp_store = MEMORY`), and deleted content is zeroed (`secure_delete`).
-  A file in this format has no SQLite header: it is not a database to a
-  reader without the key.
+A map is one Postgres database (runtime/store.ts), each plugin's store a
+schema in it. How it is encrypted at rest depends on where it runs, and
+the strongest that works there is taken (decided 5 Dec 2026, below):
+
+- **A map on this machine** (PGlite in its data folder, `<data>/postgres`,
+  on Windows, macOS and Linux alike) is encrypted by the filesystem PGlite
+  runs on (plugins/vault/pgfs.ts): every file of the database, its
+  write-ahead log included, is kept as a header and blocks of 8192 bytes
+  (Postgres's page), each AES-256-GCM with a key of the file's own
+  (HKDF-SHA256 of the database key with the file's random id, kept in its
+  header), a fresh random nonce at every write, and the file's id and the
+  block's number as additional data, so a block changed, or moved within
+  or between files, doesn't open. The header carries a check of the
+  database key (an HMAC of the file's id), so a folder opened with another
+  map's key is refused before Postgres starts, with words; one opened with
+  none is refused too (store.ts, `refuseWithoutKey`), and one in clear
+  given a key is refused with the command that moves it. Nothing reaches
+  the disk in clear but the names of the files and folders, their sizes
+  and times: which tables a map has and roughly how big, not what they
+  hold.
+- **A map on a server** (`url`): Postgres's own transparent data
+  encryption where the host runs our Postgres (Percona's TDE extension, its
+  principal key in the firm's key service through KMIP or Vault), else the
+  host's encryption of the database's disks and backups with **the firm's
+  own key** in the host's key service (a customer-managed key: one per
+  firm, which the firm or the host revokes to stop the map opening, and
+  its backups with it). Either way the key is the firm's and revocable;
+  the vault holds the item keys apart, as locally. Not built yet: which
+  key service, and binding a server's database to its map's chain (a
+  check the vault writes in it, so another map's chain is refused, as
+  pgfs.ts's check does locally) come with step 5.
 - **Any other file** a plugin keeps in the data folder (an append-only
   log such as the exchange's) is written as sealed records, one a line:
   `{ "$n", "$c" }`, AES-256-GCM with the store key, the additional data
   `archipelago-record\0<store>`. Nothing in a data folder is written in
-  clear but each store's name, its layout and the version of its key, and
-  `vault.json`: the vault's id and its data key's version, which say which
-  key opens the folder (store keys are derived with the id, so it can't be
-  inside a store).
-- **What a plugin owns, it opens.** A plugin opens its own store with the
-  key `vault.store` gives it for its name; the vault keeps the names
-  given, so a store is never opened with another's key. A plugin that
-  writes content into the data folder any other way breaks this contract,
-  as one that writes past the action plugin does.
-- **Backups** are copies of encrypted files, and stay encrypted: a SQLite
-  copy is made with `VACUUM INTO`, which keeps the key (the backup call
-  refuses to copy an encrypted store into a plain one).
+  clear but the database's file names, each file store's name and the
+  version of its key, and `vault.json`: the vault's id and its data key's
+  version, which say which key opens the folder.
+- **The vault's own store**, `vault.sqlite`, stays a SQLite file apart from
+  the database, encrypted with its store key in the SQLCipher 4 format
+  (The vault, above, says why).
+- **A plugin opens the map's database through runtime/store.ts**, which
+  the vault gives the database key while it runs (the folder's filesystem,
+  `unlock`); a plugin never holds the key. A plugin that writes content
+  into the data folder any other way breaks this contract, as one that
+  writes past the action plugin does.
 - **Not covered**: the server's memory while it runs (it must open the
-  map to serve it); files the map writes for agents into people's own
-  folders (skills, memory, hooks), which agents read as they are; and the
-  server's own output, which carries ids and never content.
+  map to serve it); a server's host while it runs (it holds the keys to
+  serve); files the map writes for agents into people's own folders
+  (skills, memory, hooks), which agents read as they are; and the server's
+  own output, which carries ids and never content.
 
-### Tried (3 Dec 2026)
+**Why not one way for both** (weighed 5 Dec 2026):
 
-`node:sqlite` can't open these files: the cipher is a build of SQLite
-(SQLite3MultipleCiphers), not an extension it can load. The package
-`better-sqlite3-multiple-ciphers` (MIT, prebuilt for Windows, macOS and
-Linux, x64 and arm64, so nothing is compiled) opened a SQLCipher 4 store
-with a raw key from Node 24, in WAL mode: no plaintext in the database or
-its WAL; no key or a wrong one refused ("not a database"), as was the old
-key after a `rekey`; `VACUUM INTO` gave an encrypted copy. It takes the
-calls the stores make (`prepare`, `get`, `all`, `run` with `changes` and
-`lastInsertRowid`, `iterate`, `exec`, `json_each`). 20,000 inserts in one
-transaction took 181 ms against 71 plain (65 with `node:sqlite`); 20,000
-reads by id 93 against 84 (146); 50 opens 207 against 186. One run on one
-laptop: the cost is in writing, a few microseconds a row.
+| | Local (PGlite, Windows too) | Hosted, our Postgres | Hosted, managed Postgres |
+|---|---|---|---|
+| Percona TDE | no: a Linux build of Postgres 17 (Percona's), not PGlite's WebAssembly | yes, the strongest there | no: the provider runs its own build |
+| PGlite's storage encrypted (pgfs.ts) | **yes**: every file, WAL included, keyed from the chain | no: not PGlite | no |
+| The host's disk encryption, the firm's key | BitLocker or FileVault guard a stolen laptop, but not a copied folder or a backup, and not with the map's key | yes, under Percona TDE | **yes**: the only layer there, per firm, revocable |
+
+So: pgfs.ts locally, keyed from the vault's chain; Percona TDE with the
+firm's key where we run Postgres; the host's encryption with the firm's
+key where we don't.
+
+### Backups
+
+- **A backup** is a consistent copy of the map's database (a checkpoint,
+  then the database copied while no query runs), encrypted a chunk of a
+  MiB at a time (gzipped first) with the map's backup key: AES-256-GCM, a fresh nonce a
+  chunk, bound to the map and the chunk's place, the last chunk marked, so
+  a copy cut short, changed or another map's doesn't restore. Its first
+  line says, in clear, which map and when; nothing else, not even its
+  files' names. It holds no key: it restores only where the map's data
+  key is, so destroying the data key and its recovery copy ends every
+  backup too. `npm run vault -- backup --data <map folder> --out <file>`,
+  with the server stopped (plugins/vault/db.ts).
+- **A restore** puts a backup into an empty folder, encrypted with the
+  map's database key, and checks it opens before it takes the database's
+  place: `npm run vault -- restore-backup --file <file> --data <map folder>`.
+  Nothing is overwritten: the old database is moved away by hand first.
+- **Point in time, on a server**: where the host offers WAL archiving,
+  the map's database is backed up continuously (a base backup and its
+  archived WAL, by the host's tools or pgBackRest, encrypted with the
+  firm's key), and restored to any moment the archive covers, the
+  journal's seq telling which change set was last. That is the host's,
+  not this plugin's; locally a backup is whole, not to a moment.
+- **A backup is out of a forget's reach only for what it holds in clear
+  within the map**: the graph's tables. The journal's content in it is
+  sealed with item keys that are never in it, so a forget reaches it.
+  How long backups are kept is open (Open questions, 1).
+
+### Tried (3 Dec 2026, SQLite)
+
+The SQLite stores were encrypted in the SQLCipher 4 format, through
+`better-sqlite3-multiple-ciphers` (prebuilt for Windows, macOS and Linux):
+no plaintext in a database or its WAL, a wrong key refused, `VACUUM INTO`
+an encrypted copy, a few microseconds a row on writing. It is kept for
+`vault.sqlite` and for reading a map's SQLite files when it is moved.
+
+### Tried (5 Dec 2026, Postgres)
+
+PGlite 0.6 runs Postgres on a filesystem of our own (its `basefs`): every
+read and write of a file by position. pgfs.ts ran initdb, 20,000 rows, a
+checkpoint, a close and a reopen on Windows, with no plaintext in any of
+the database's 977 files, and refused the folder with another key before
+Postgres started. One laptop: starting a new database 4.7 s against 2.7
+(initdb, once a map), 2,000 inserts each in its own transaction 412 ms
+against 425, 2,000 reads by key 775 against 352, a reopen 0.3 s.
+Windows gives folders no execute bit; the filesystem reports a folder as
+`0700` and a file as `0600`, as Postgres wants them.
 
 ## Forget
 
@@ -348,36 +430,40 @@ sealed layout must:
 - end with `history.verify` giving what it gave before (`complete`, no
   difference), and refuse to switch layout otherwise, leaving the old
   journal as it was;
-- leave no plaintext of the journal on the disk: written to a new file,
-  which replaces the old, the old file and its write-ahead log deleted. A
-  backup taken before still holds plaintext until it expires (step 6);
 - be resumable: stopped anywhere, it starts again from the old journal.
 
-Every store is moved to encryption at rest the same way: each encrypted
-into a new file with its store key, checked by opening it and, for the
-graph and journal, by `history.verify`; then the plaintext file and its
-write-ahead log deleted. A map is on one layout or the other, never half.
+**A map kept in SQLite files** (the graph, the journal, schema, sync; in
+clear, or encrypted with their store keys) moves into its Postgres
+database with `npm run vault -- migrate --data <folder>`, its server
+stopped (plugins/vault/migrate.ts):
 
-Built in two parts (step 4):
+1. Each store's write-ahead log folded in, and the log checked against
+   the graph as `history.verify` does.
+2. The map's chain read, or for a map in clear made; the database built in
+   `<folder>/migrating/postgres`, encrypted with the database key. Each
+   store's rows moved into its schema by its plugin's mover (`fromSqlite`
+   in `plugins/<plugin>/move.ts`, the graph's in migrate.ts), keeping
+   every seq, id and order; a store whose plugin gives none is refused by
+   name and nothing moves. `vault.sqlite` stays a store apart, as it is;
+   a map in clear gets one. The exchange's journal moves into the database
+   where its plugin gives `fromFile` (plugins/exchange/move.ts), its file
+   kept with the SQLite files; else it stays a file, sealed a record a line
+   if it was in clear.
+3. `history.verify`, run by the map's plugins on the moved database, gives
+   what step 1 gave, else the move is refused and its copy dropped (with a
+   key made for it), the SQLite files as they were.
+4. `migrating/READY`; then the database takes its place
+   (`<folder>/postgres`) and the SQLite files go, as they are, to
+   `<folder>/sqlite/`, kept until the person deletes them (a note there
+   says whether they hold the map in clear). Stopped before READY it
+   starts again; after, it finishes. While `migrating/` is there the map
+   doesn't open, and a folder whose map is still in SQLite and whose
+   database is empty is refused by the vault, with this command: served,
+   it would look empty.
 
-- **`npm run vault -- migrate --data <folder>`**, with the map's server
-  stopped (plugins/vault/migrate.ts): each store's write-ahead log folded
-  in, the log checked against the graph's tables as `history.verify`
-  does; a data key made and each store copied encrypted into
-  `<folder>/migrating/` (the exchange's journal a sealed record a line,
-  read back), with `vault.sqlite` and `vault.json`; the copies checked
-  the same way, else refused, the copies and the new key deleted. Then
-  `migrating/READY`, and each copy replaces its old file, the old file's
-  write-ahead log deleted, and the folder goes. Stopped before READY, a
-  run starts again from the old files; after it, a run finishes the
-  switch. While `migrating/` is there the map doesn't open.
-- **The journal's content sealed on its first load at rest**
-  (plugins/history/upgrade.ts): a journal of layout 1 in an encrypted
-  store is sealed in place by the history plugin, which knows the types
-  that decide what is sealed, in one transaction, in log order; it
-  commits only when the sealed log, replayed and opened, makes every item
-  as the log in clear made it, else rolls back and the plugin doesn't
-  load. Then the store is vacuumed and its write-ahead log truncated.
+A journal moved in clear is sealed per item by the history plugin on its
+first load, when the types that decide what is sealed are known
+(plugins/history/upgrade.ts).
 
 ## Departures from the old core
 
@@ -394,15 +480,16 @@ Built in two parts (step 4):
   and a forget reaches it through its own set (its fields retracted) and
   `graph.forget`.
 - **The vault is a store of its own**, not a table in the log's database:
-  the journal and the graph are separate SQLite files, and a forget is
-  made safe by its order (the log first, then keys, then digests), not by
-  one transaction.
+  the item keys are never in the map's database or its backups, and a
+  forget is made safe by its order (the log first, then keys, then
+  digests), not by one transaction.
 - **Keys don't travel.** The old download carried the vault, its keys
   wrapped under a one-time key. Sync opens and reseals instead; how a
   backup carries keys is step 6's.
-- **Whole stores are encrypted too.** The old core sealed content only;
-  its projections were in clear in Postgres. Here every store is
-  encrypted at rest under a data key that never travels in a backup.
+- **The whole database is encrypted too.** The old core sealed content
+  only; its projections were in clear in Postgres. Here the database is
+  encrypted at rest under a key from a data key that never travels in a
+  backup.
 - **Fields are sealed by kind**, not by a fixed list of names: this map's
   types declare kinds (types.ts), and anything undeclared is sealed.
 
@@ -426,7 +513,15 @@ And on the second draft, the same day, every default it took:
    or firm keeps, offered when the map is set up.
 8. **The dependency**: every store moves from `node:sqlite` to
    `better-sqlite3-multiple-ciphers`, behind one small module of our own
-   so it can be swapped.
+   so it can be swapped. (Superseded 5 Dec 2026: the stores moved to
+   Postgres; SQLite is kept for `vault.sqlite` and to read a map being
+   moved.)
+
+And on the move to Postgres, 5 Dec 2026 (issue #99):
+
+9. **Every store moves to Postgres**, a database per map, encrypted at
+   rest from the start. How, locally and hosted, is in Stores (decided in
+   building, on the map as the answer to the step's open question).
 
 ## Changed while building (step 2, 3 Dec 2026)
 
@@ -497,6 +592,21 @@ And on the second draft, the same day, every default it took:
 - A set the journal has folded into a snapshot while the graph still keeps
   it (a journal `keep` below the graph's) keeps its plaintext in the
   graph: the journal holds no sealed form of it to name.
+
+## Changed while building (Postgres, 5 Dec 2026)
+
+- The graph no longer takes a store key: the database is encrypted as a
+  whole, keyed by the vault (the database key), not store by store.
+- `vault.store` gives keys for file stores only (`vault.sqlite`,
+  `exchange.jsonl`); the database's key is given to runtime/store.ts for
+  the database's folder, never to a plugin.
+- A map in clear is no longer served as it is: with its graph in SQLite
+  and an empty database, it would be served empty, so the vault refuses to
+  start, saying how to move it. `VaultAbout.migrate` is no longer set.
+- The move keeps the SQLite files (`<folder>/sqlite/`) instead of
+  deleting them: the person deletes them once the moved map is what they
+  expect. A map that was in clear has them in clear until then, and the
+  note beside them says so.
 
 ## Open questions
 

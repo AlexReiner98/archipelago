@@ -13,7 +13,7 @@ stripping) and in the browser (the dev server strips types).
 | [node.ts](node.ts) | Node host: resolve hook, HMR of the directories it is given | |
 | [serve.ts](serve.ts) | Dev server for the browser: types stripped, HMR pushed; with `files`, that folder's raster images at `/files/`; with `mounts`, plugin folders at `/ext/<name>/`, watched too | |
 | [folders.ts](folders.ts) | Plugin folders kept outside this repository: their `<folder>/archipelago.json`, read into server and page entries, and boxes (spec/box.md) | |
-| [sqlite.ts](sqlite.ts) | Every SQLite store opens here (`better-sqlite3-multiple-ciphers`): encrypted at rest with its store key (spec/vault.md, `storePragmas`), or plain without one; a store in clear refused with a key, an encrypted one without; copies by `VACUUM INTO` | |
+| [sqlite.ts](sqlite.ts) | Kept for the vault's keys (`vault.sqlite`) and for reading a map's SQLite files while it moves to Postgres. Every SQLite store opens here (`better-sqlite3-multiple-ciphers`): encrypted at rest with its store key (spec/vault.md, `storePragmas`), or plain without one; a store in clear refused with a key, an encrypted one without; copies by `VACUUM INTO` | |
 | [guard.ts](guard.ts) | What every local server checks first: its own Host, and no foreign Origin | |
 | [browser.ts](browser.ts) | Browser host | |
 

@@ -70,6 +70,6 @@ A node whose item has `held` (a reason) is held as written: `words.set`,
 `words.title` and `words.retire` refuse it, with the reason (`words.held`). The
 [written](https://github.com/AlexReiner98/archipelago-loop/blob/main/written/README.md) plugin sets it for the files the map writes.
 
-`config.seed` lists nodes made through `words.add` when the graph has none.
+`config.seed` lists nodes made through `words.add` when the graph has none; each is registered before the plugin is up.
 Injects `graph.read`, `graph.watch`, `agent.node`, `action.register`,
 `action.invoke`.

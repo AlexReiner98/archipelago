@@ -1,12 +1,13 @@
 /**
  * history.forget (spec/vault.md, "Forget", edition 15): the item's content,
- * its links' and the chosen sets' reasons gone for good. Every store's
- * pages are decrypted with its key here, the freed ones and the
- * write-ahead log's frames too, and searched for what was forgotten.
+ * its links' and the chosen sets' reasons gone for good. Every file of the
+ * map's Postgres folder is decrypted with the database key here (the
+ * tables, their free space and the write-ahead log alike), and the vault's
+ * own store page by page, and searched for what was forgotten.
  */
 import assert from "node:assert/strict";
 import { createDecipheriv, randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -19,6 +20,9 @@ import { CODES, FORGET, isDigest } from "../spec/vault.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry as TreeEntry } from "../runtime/loader.ts";
 import { openStore } from "../runtime/sqlite.ts";
+import { map as mapAt, unlock, type Sql } from "../runtime/store.ts";
+import { dbKey } from "../plugins/vault/db.ts";
+import { EncryptedFs, readClear } from "../plugins/vault/pgfs.ts";
 import action from "../plugins/action/index.ts";
 import graphAtRest from "../plugins/graph/at-rest.ts";
 import historyAtRest from "../plugins/history/at-rest.ts";
@@ -75,12 +79,12 @@ async function setup(data: string, keys: string, root: string) {
   const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)] }) });
   const tree: TreeEntry[] = [
     { id: "vault", plugin: "vault.ts", config: { data, keys, root } },
-    { id: "graph", plugin: "graph.ts", config: { db: join(data, "graph.sqlite") } },
+    { id: "graph", plugin: "graph.ts", config: { store: { dir: join(data, "postgres") } } },
     { id: "types", plugin: "types.ts" },
     { id: "work", plugin: "work.ts" },
     { id: "action", plugin: "action.ts" },
-    { id: "history", plugin: "history.ts", config: { db: join(data, "history.sqlite") } },
-    { id: "schema", plugin: "schema.ts", config: { db: join(data, "schema.sqlite") } },
+    { id: "history", plugin: "history.ts", config: { store: { dir: join(data, "postgres") } } },
+    { id: "schema", plugin: "schema.ts", config: { store: { dir: join(data, "postgres") } } },
     { id: "probe", plugin: "probe.ts" },
   ];
   await loader.apply(tree);
@@ -139,7 +143,41 @@ function pages(file: string, keyHex: string): Buffer {
   return Buffer.concat(out);
 }
 
-const STORES = ["graph.sqlite", "history.sqlite", "schema.sqlite", "vault.sqlite"];
+/** The map's database key, as the vault derives it. */
+function databaseKey(data: string, keys: string, root: string): Buffer {
+  const chain = openChain({ data, keys, root: rootKey({ keys, given: root }), create: false });
+  try {
+    return dbKey(chain.dataKey, chain.map);
+  } finally {
+    chain.dataKey.fill(0);
+  }
+}
+
+/** Every file under `dir`. */
+const filesOf = (dir: string): string[] =>
+  existsSync(dir) ? readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? filesOf(join(dir, n)) : [join(dir, n)])) : [];
+
+/** Every file of the map's Postgres folder decrypted: tables, free space, the write-ahead log, all of it. */
+function database(data: string, key: Buffer): Buffer {
+  return Buffer.concat(filesOf(join(data, "postgres")).map((f) => readClear(f, key)));
+}
+
+/** The map's database opened from outside its server, unlocked with its key as the vault does: a map's stores. */
+async function opened(data: string, keys: string, root: string): Promise<{ store: (name: string) => Promise<Sql>; done: () => void }> {
+  const dir = join(data, "postgres");
+  const key = databaseKey(data, keys, root);
+  const done = unlock(dir, () => new EncryptedFs(dir, key));
+  return { store: mapAt({ dir }), done };
+}
+
+/** Writes what the open database holds in memory to its files, so the files can be searched. */
+async function flushed(data: string): Promise<void> {
+  const s = await mapAt({ dir: join(data, "postgres") })("graph");
+  await s.exec("CHECKPOINT");
+  await s.close();
+}
+
+const STORES = ["postgres", "vault.sqlite"];
 
 test("forget: the item's content, its links' and the chosen reasons are gone from every store's pages, the free ones and the write-ahead log too", async () => {
   const home = mkdtempSync(join(tmpdir(), "forget-"));
@@ -155,17 +193,20 @@ test("forget: the item's content, its links' and the chosen reasons are gone fro
     await h.ok(h.write([["-", "w1", "title", SECRET], ["+", "w1", "title", `${SECRET} (revised)`]], `the w1 title was short`));
     const status = await h.ok(h.write([["-", "w1", "status", "todo"], ["+", "w1", "status", "doing"]], "begun"));
 
-    const keyOf = Object.fromEntries(STORES.map((s) => [s, s === "vault.sqlite" ? storeKey(openChain({ data, keys, root: rootKey({ keys, given: root }), create: false }).dataKey, JSON.parse(readFileSync(join(data, "vault.json"), "utf8")).map, s).toString("hex") : keyFor(data, keys, root, s)]));
-    const holds = (needle: string | Buffer) => STORES.filter((s) => pages(join(data, s), keyOf[s]!).includes(needle));
-    // Before: the graph holds the content in clear inside its encrypted pages; nothing is in clear on disk.
-    assert.ok(holds(SECRET).includes("graph.sqlite"), "the decryption reads the pages: the graph holds the title before");
+    const vaultKey = keyFor(data, keys, root, "vault.sqlite");
+    const dbk = databaseKey(data, keys, root);
+    const holds = (needle: string | Buffer) => STORES.filter((s) => (s === "postgres" ? database(data, dbk) : pages(join(data, s), vaultKey)).includes(needle));
+    await flushed(data);
+    // Before: the database holds the content in clear inside its encrypted files; nothing is in clear on disk.
+    assert.ok(holds(SECRET).includes("postgres"), "the decryption reads the files: the database holds the title before");
+    for (const f of filesOf(join(data, "postgres"))) assert.ok(!readFileSync(f).includes(SECRET), `${f} holds the title in clear`);
     // The journal's sealed forms of w1's title, and the wrapped key, as their bytes sit in the stores.
-    const j0 = new Journal(join(data, "history.sqlite"), { key: keyOf["history.sqlite"], sealed: true });
-    const sealedTitle = j0.get("c1")!.facts.find((f) => f[2] === "title")![3] as unknown as { $c: string };
-    const sealedWhy = j0.get("c1")!.header.reason as unknown as { $c: string };
-    j0.close();
-    assert.ok(holds(sealedTitle.$c).includes("history.sqlite"));
-    const vdb = openStore(join(data, "vault.sqlite"), { key: keyOf["vault.sqlite"]!, readOnly: true });
+    const j0 = await Journal.open({ dir: join(data, "postgres") }, { sealed: true });
+    const sealedTitle = (await j0.get("c1"))!.facts.find((f) => f[2] === "title")![3] as unknown as { $c: string };
+    const sealedWhy = (await j0.get("c1"))!.header.reason as unknown as { $c: string };
+    await j0.close();
+    assert.ok(holds(sealedTitle.$c).includes("postgres"));
+    const vdb = openStore(join(data, "vault.sqlite"), { key: vaultKey, readOnly: true });
     const wrapped = (vdb.prepare("SELECT wrapped FROM keys WHERE id = 'w1'").get() as { wrapped: string }).wrapped;
     vdb.close();
     assert.ok(holds(JSON.parse(wrapped).c).includes("vault.sqlite"));
@@ -190,11 +231,12 @@ test("forget: the item's content, its links' and the chosen reasons are gone fro
     assert.deepEqual(l1!.fields, { from: "w2", to: "w1" });
 
     // Every store, decrypted, page by page, free pages and the write-ahead log too: no plaintext, no sealed form, no key.
+    await flushed(data);
     for (const needle of [SECRET, NOTE, WHY, sealedTitle.$c, sealedWhy.$c, JSON.parse(wrapped).c]) {
       assert.deepEqual(holds(needle), [], `${needle.slice(0, 24)}: still held while open`);
     }
     // What was not forgotten is still there: the check reads what it should.
-    assert.ok(holds(KEPT).includes("graph.sqlite"));
+    assert.ok(holds(KEPT).includes("postgres"));
 
     // Reads give digests.
     const first = (await h.ok(h.call<any>("history.get", { change: "c1" }))).output;
@@ -256,32 +298,32 @@ test("forget: a crash between its set and its keys is finished on the next start
 
     // The stores as a crash between the forget's commit and its keys leaves them: the set in the graph and the
     // journal, the item marked, the chosen sets kept as pending; no key destroyed, nothing digested.
-    const hk = keyFor(data, keys, root, "history.sqlite");
-    const gk = keyFor(data, keys, root, "graph.sqlite");
-    const g = openStore(join(data, "graph.sqlite"), { key: gk });
-    const row = g.prepare("SELECT fields FROM items WHERE id = 'w1'").get() as { fields: string };
-    const fields = JSON.parse(row.fields);
+    const db = await opened(data, keys, root);
+    const g = await db.store("graph");
+    const [row] = await g.query<{ fields: Record<string, Json> }>(`SELECT fields FROM ${g.t("items")} WHERE id = 'w1'`);
+    const fields = { ...row!.fields };
     delete fields.title;
     fields.forgotten = true;
-    g.prepare("UPDATE items SET fields = ? WHERE id = 'w1'").run(JSON.stringify(fields));
-    g.close();
-    const j = new Journal(join(data, "history.sqlite"), { key: hk, sealed: true });
-    const c1 = j.get("c1")!;
+    await g.query(`UPDATE ${g.t("items")} SET fields = $1::json WHERE id = 'w1'`, [JSON.stringify(fields)]);
+    const j = await Journal.open(await db.store("history"), { sealed: true });
+    const c1 = (await j.get("c1"))!;
     const title = c1.facts.find((f) => f[2] === "title")![3];
-    j.record({
+    await j.record({
       id: "c2",
       seq: 2,
       committed: new Date().toISOString(),
       header: { ...c1.header, action: FORGET, reason: "forget it" },
       facts: [["-", "w1", "title", title], ["+", "w1", "forgotten", true]],
     });
-    j.forgetting("w1", ["c1"]);
-    j.close();
+    await j.forgetting("w1", ["c1"]);
+    await j.close();
     // The graph's seq and kept sets as the commit left them.
-    const g2 = openStore(join(data, "graph.sqlite"), { key: gk });
-    g2.prepare("INSERT INTO changes (seq, body) VALUES (2, ?)").run(JSON.stringify({ id: "c2", seq: 2, committed: new Date().toISOString(), header: { ...c1.header, action: FORGET, reason: "forget it" }, facts: [["-", "w1", "title", SECRET], ["+", "w1", "forgotten", true]] }));
-    g2.prepare("UPDATE meta SET value = '2' WHERE key = 'seq'").run();
-    g2.close();
+    await g.query(`INSERT INTO ${g.t("changes")} (seq, body) VALUES (2, $1::json)`, [
+      JSON.stringify({ id: "c2", seq: 2, committed: new Date().toISOString(), header: { ...c1.header, action: FORGET, reason: "forget it" }, facts: [["-", "w1", "title", SECRET], ["+", "w1", "forgotten", true]] }),
+    ]);
+    await g.query(`UPDATE ${g.t("meta")} SET value = 2 WHERE key = 'seq'`);
+    await g.close();
+    db.done();
 
     const again = await setup(data, keys, root);
     assert.deepEqual(await again.rt.root.get<VaultForgotten>("vault.forgotten").has(["w1", "c1"]).then((x) => x.sort()), ["c1", "w1"], "the keys are destroyed on start");
@@ -293,12 +335,15 @@ test("forget: a crash between its set and its keys is finished on the next start
     const v = (await again.ok(again.call<any>("history.verify", {}))).output;
     assert.equal(v.differ, 0, JSON.stringify(v.examples));
     await again.refused(again.call("history.undo", { change: "c2" }), CODES.forgotten);
+    await flushed(data);
     await again.stop();
-    for (const s of ["graph.sqlite", "history.sqlite"]) assert.ok(!pages(join(data, s), keyFor(data, keys, root, s)).includes(SECRET), `${s} after resume`);
+    assert.ok(!database(data, databaseKey(data, keys, root)).includes(SECRET), "the database after resume");
     // Nothing left pending.
-    const j2 = new Journal(join(data, "history.sqlite"), { key: hk, sealed: true });
-    assert.deepEqual(j2.pendingForgets(), []);
-    j2.close();
+    const db2 = await opened(data, keys, root);
+    const j2 = await Journal.open(await db2.store("history"), { sealed: true });
+    assert.deepEqual(await j2.pendingForgets(), []);
+    await j2.close();
+    db2.done();
   } finally {
     clean(home);
   }
@@ -313,17 +358,21 @@ test("forget: a pending forget whose set never committed is dropped on start, an
     const h = await setup(data, keys, root);
     await h.ok(h.write([["+", "w1", "type", "work"], ["+", "w1", "title", SECRET], ["+", "w1", "status", "todo"]]));
     await h.stop();
-    const j = new Journal(join(data, "history.sqlite"), { key: keyFor(data, keys, root, "history.sqlite"), sealed: true });
-    j.forgetting("w1", []);
-    j.close();
+    const db = await opened(data, keys, root);
+    const j = await Journal.open(await db.store("history"), { sealed: true });
+    await j.forgetting("w1", []);
+    await j.close();
+    db.done();
     const again = await setup(data, keys, root);
     assert.deepEqual(await again.rt.root.get<VaultForgotten>("vault.forgotten").has(["w1"]), []);
     const [w1] = await again.read.get(["w1"]);
     assert.equal(w1!.fields.title, SECRET);
     await again.stop();
-    const j2 = new Journal(join(data, "history.sqlite"), { key: keyFor(data, keys, root, "history.sqlite"), sealed: true });
-    assert.deepEqual(j2.pendingForgets(), []);
-    j2.close();
+    const db2 = await opened(data, keys, root);
+    const j2 = await Journal.open(await db2.store("history"), { sealed: true });
+    assert.deepEqual(await j2.pendingForgets(), []);
+    await j2.close();
+    db2.done();
   } finally {
     clean(home);
   }

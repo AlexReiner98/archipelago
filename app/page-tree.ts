@@ -38,6 +38,8 @@ export function pageTree(): Entry[] {
     // In the header and the Plugins view: whether the map is encrypted at rest, and where its keys are (plugins/vault).
     { id: "vault", plugin: "plugins/vault/view.ts" },
     { id: "sync", plugin: "plugins/sync/view.ts" },
+    // In the header on a shared map: who is signed in; nobody signed in is sent to sign in (plugins/signin).
+    { id: "signin", plugin: "plugins/signin/view.ts" },
     { id: "document", plugin: "plugins/document/index.ts" },
     { id: "item", plugin: "plugins/item/index.ts" },
     // On the item page: merge it with its twin, after a confirm that says what stays and what goes (plugins/items).

@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -60,14 +60,14 @@ async function map(home: string, name: string) {
   const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)] }) });
   await loader.apply([
     { id: "vault", plugin: "vault.ts", config: { data, keys, root } },
-    { id: "graph", plugin: "graph.ts", config: { db: join(data, "graph.sqlite") } },
+    { id: "graph", plugin: "graph.ts", config: { store: { dir: join(data, "postgres") } } },
     { id: "types", plugin: "types.ts" },
     { id: "work", plugin: "work.ts" },
     { id: "action", plugin: "action.ts" },
-    { id: "history", plugin: "history.ts", config: { db: join(data, "history.sqlite") } },
-    { id: "schema", plugin: "schema.ts", config: { db: join(data, "schema.sqlite") } },
+    { id: "history", plugin: "history.ts", config: { store: { dir: join(data, "postgres") } } },
+    { id: "schema", plugin: "schema.ts", config: { store: { dir: join(data, "postgres") } } },
     { id: "interchange", plugin: "interchange.ts" },
-    { id: "sync", plugin: "sync.ts", config: { name, db: join(data, "sync.sqlite") } },
+    { id: "sync", plugin: "sync.ts", config: { name, store: { dir: join(data, "postgres") } } },
     { id: "probe", plugin: "probe.ts" },
   ]);
   await rt.settle();
@@ -112,7 +112,8 @@ async function map(home: string, name: string) {
 const make = (id: string, title: string, note?: string): Fact[] => [["+", id, "type", "work"], ["+", id, "title", title], ["+", id, "status", "todo"], ...(note ? ([["+", id, "note", note]] as Fact[]) : [])];
 
 /** No file of a map's folder holds `needle` in clear. */
-const inClear = (data: string, needle: string) => readdirSync(data).filter((f) => readFileSync(join(data, f)).includes(needle));
+const inClear = (data: string, needle: string) =>
+  (readdirSync(data, { recursive: true }) as string[]).filter((f) => statSync(join(data, f)).isFile() && readFileSync(join(data, f)).includes(needle));
 
 test("sync between two maps at rest: each takes the other's changes opened, and seals them with its own keys", async () => {
   const home = mkdtempSync(join(tmpdir(), "sync-sealed-"));

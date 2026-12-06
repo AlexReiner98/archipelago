@@ -173,7 +173,8 @@ After a restart the transcript is read from its start, and the loads the
 exchange already holds are skipped.
 
 The run is the session id; each run has its own context, intercepted with
-the agent as actor and the run, and its hooks are handled one at a time in
+the agent as actor and the run, so everything a call of the run reaches is
+for that agent, however deep (spec/agent.md, "Who a call is for"), and its hooks are handled one at a time in
 the order they came. Long tool inputs and results are cut at 4000
 characters per string before they're recorded. The reply comes from the
 hook, or from the transcript's last assistant text.
@@ -343,13 +344,13 @@ one ([serving](../serving/README.md)).
 ## Running it
 
 ```
-node plugins/claude-code/host.ts [--port 5281] [--demo] [--journal file]
+node plugins/claude-code/host.ts [--port 5281] [--demo] [--data dir]
 ```
 
 starts exchange, agent and this plugin in one hot-reloaded process, with a
 live tail of the exchange on the console. `--demo` adds a few nodes
-([dev/demo.ts](dev/demo.ts)) so there is something to say. The journal
-defaults to `plugins/claude-code/.data/exchange.jsonl`.
+([dev/demo.ts](dev/demo.ts)) so there is something to say. The map's database (graph and
+exchange) is in `<data>/postgres`, by default `plugins/claude-code/.data/postgres`.
 
 Point Claude Code at it with [settings.json](settings.json) (the hooks) and
 [mcp.json](mcp.json) (the MCP server). Both name 5281, the dev port, so

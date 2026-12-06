@@ -70,6 +70,15 @@ passages steering agents between types; with bases and flavours, a
 refusal says what would pass (the statuses of a type, its fields, the kinds
 of link), and that is said only when it is needed.
 
+## Read as the run
+
+`get` and `query` read the map as the run's agent, never as this plugin:
+through a context intercepted with the run's actor and run, so the graph is
+told who the read is for (`caller.as`, the database's `app.actor`). `query`
+finds in its copy (below), then reads what it found again as the run and
+answers only what that read returns. A call whose run isn't known reads as
+the plugin, as before. Tested in `test/mcp.test.ts`.
+
 ## The query's copy
 
 `query` reads a copy of the map: every item and link of a type defined

@@ -2,7 +2,7 @@
  * Runs the adapter: graph, action, exchange, agent and claude-code in one Node process,
  * hot-reloaded, with a live tail of the exchange on the console.
  *
- *   node plugins/claude-code/host.ts [--port 5281] [--demo] [--journal file]
+ *   node plugins/claude-code/host.ts [--port 5281] [--demo] [--data dir]
  *
  * Point Claude Code at it with the hooks and MCP server in settings.json
  * (see README.md).
@@ -20,15 +20,16 @@ const { values } = parseArgs({
   options: {
     port: { type: "string", default: "5281" },
     demo: { type: "boolean", default: false },
-    journal: { type: "string", default: join(here, ".data", "exchange.jsonl") },
+    data: { type: "string", default: join(here, ".data") },
   },
 });
-mkdirSync(dirname(values.journal), { recursive: true });
+mkdirSync(values.data, { recursive: true });
+const store = { dir: join(values.data, "postgres") };
 
 const tree: Entry[] = [
-  { id: "graph", plugin: "plugins/graph/index.ts", config: { db: join(dirname(values.journal), "graph.sqlite") } },
+  { id: "graph", plugin: "plugins/graph/index.ts", config: { store } },
   { id: "action", plugin: "plugins/action/index.ts" },
-  { id: "exchange", plugin: "plugins/exchange/index.ts", config: { journal: values.journal } },
+  { id: "exchange", plugin: "plugins/exchange/index.ts", config: { store } },
   { id: "agent", plugin: "plugins/agent/index.ts" },
   ...(values.demo ? [{ id: "demo-nodes", plugin: "plugins/claude-code/dev/demo.ts" }] : []),
   {

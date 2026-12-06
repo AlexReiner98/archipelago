@@ -616,7 +616,7 @@ test("at Stop, the turn's failed tool calls no hook saw are read from the transc
 
 test("a restart mid-turn records each call once: Stop reads back what is on the record", async () => {
   const dir = await mkdtemp(join(tmpdir(), "cc-restart-"));
-  const journal = join(dir, "exchange.jsonl");
+  const store = { dir: join(dir, "postgres") };
   const transcriptPath = join(dir, "t.jsonl");
   const begun = new Date(Date.now() - 1000).toISOString();
   const line = (o: object) => JSON.stringify(o);
@@ -641,7 +641,7 @@ test("a restart mid-turn records each call once: Stop reads back what is on the 
   const tree = [
     { id: "graph", plugin: "graph.ts" },
     { id: "action", plugin: "action.ts" },
-    { id: "exchange", plugin: "exchange.ts", config: { journal } },
+    { id: "exchange", plugin: "exchange.ts", config: { store } },
     { id: "agent", plugin: "agent.ts" },
     { id: "claude-code", plugin: "cc.ts", config: { port: 0, onListen: (p: number) => (port = p) } },
     { id: "probe", plugin: "probe.ts" },

@@ -56,7 +56,7 @@ function setup() {
 }
 
 const tree = (file?: string, seed = [{ title: "Spec", kind: "reflex", at: ["file:spec/**"], words: "Ask Owner first." }]): Entry[] => [
-  { id: "graph", plugin: "graph.ts", config: { db: file } },
+  { id: "graph", plugin: "graph.ts", config: file ? { store: { dir: file } } : {} },
   { id: "action", plugin: "action.ts" },
   { id: "exchange", plugin: "exchange.ts" },
   { id: "agent", plugin: "agent.ts" },
@@ -117,7 +117,9 @@ test("words.title renames a node: one change set, and the tree shows the new nam
   const out = await act({ node: node!.source, title: "The spec is the contract" });
   assert.ok(out.ok && out.committed);
   if (out.ok) assert.deepEqual(out.committed!.facts, [["-", node!.source, "title", "Spec"], ["+", node!.source, "title", "The spec is the contract"]]);
-  await rt.settle();
+  // The tree hears the rename through the graph's watch, after the commit: it shows it once that has run.
+  const renamed = () => person.tree.nodes().filter((n) => n.source)[0]?.title === "The spec is the contract";
+  for (let i = 0; i < 200 && !renamed(); i++) await new Promise((r) => setTimeout(r, 5));
   assert.equal(person.tree.nodes().filter((n) => n.source)[0]?.title, "The spec is the contract");
   const empty = await act({ node: node!.source, title: "  " });
   assert.ok(!empty.ok && empty.refused.code === "words.title");
@@ -182,7 +184,7 @@ test("the graph refuses a retraction of a value it doesn't hold, whole", async (
 
 test("the graph is kept on disk and read back; watchers hear each change set", async () => {
   const dir = await mkdtemp(join(tmpdir(), "graph-"));
-  const file = join(dir, "graph.sqlite");
+  const file = join(dir, "postgres");
   try {
     const one = setup();
     await one.loader.apply(tree(file));

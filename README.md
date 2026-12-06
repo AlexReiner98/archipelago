@@ -41,7 +41,8 @@ More is coming over the next weeks, built on the map in the open.
 ## Quickstart
 
 - [Node.js](https://nodejs.org/) 22.18 or later (it runs the TypeScript
-  directly and keeps the map in `node:sqlite`; no build step).
+  directly and keeps the map in Postgres, run in-process by PGlite or on a
+  server; no build step).
 - [Claude Code](https://docs.claude.com/en/docs/claude-code), to connect an
   agent to it.
 
