@@ -20,10 +20,11 @@
  */
 import type { ActionContext, ActionRegister, UndoInput } from "../../spec/action.ts";
 import { UNDO } from "../../spec/action.ts";
-import type { Json } from "../../spec/common.ts";
+import type { Id, Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
-import type { GraphAll, GraphForget, GraphRead, GraphStage } from "../../spec/graph.ts";
-import { LIMIT_MAX } from "../../spec/graph.ts";
+import { inverse } from "../../spec/changeset.ts";
+import type { GraphAll, GraphForget, GraphRead, GraphSight, GraphStage } from "../../spec/graph.ts";
+import { factsSeen, idsToSee, LIMIT_MAX } from "../../spec/graph.ts";
 import type { TypesRead } from "../../spec/types.ts";
 import type { ForgetInput, VaultForget, VaultForgotten, VaultSeal } from "../../spec/vault.ts";
 import { FORGET } from "../../spec/vault.ts";
@@ -60,7 +61,7 @@ const history: Plugin<HistoryConfig> = {
   id: "history",
   about: "Keeps every change to the map, and undoes any of them.",
   category: "system",
-  inject: ["graph.stage", "graph.read", "graph.all", "action.register"],
+  inject: ["graph.stage", "graph.read", "graph.all", "graph.sight", "action.register"],
   async apply(ctx: Context, config: HistoryConfig = {}) {
     if ("db" in config) {
       throw new Error("history: config.db was the SQLite file; the journal is the schema history in the map's database, config.store now ({ dir } or { url }, as the graph's). Move a map with npm run vault -- migrate.");
@@ -78,8 +79,34 @@ const history: Plugin<HistoryConfig> = {
     const journal = await Journal.open(config.store ?? {}, { sealed: sealing, upgrade: sealing, key: chainKey(config.sign) });
     const keep = config.keep === undefined ? undefined : Math.max(1, config.keep);
     const fold = Math.max(1, config.fold ?? 1000);
-    const graph = ctx.get<GraphRead>("graph.read");
-    const all = ctx.get<GraphAll>("graph.all");
+    // The journal's own reads of the graph are whole: run in this plugin's context, never as the person whose call
+    // they happen in (a set is sealed inside its writer's call). What a person is given is filtered by `graph.sight`.
+    const own = <T extends object>(o: T): T =>
+      new Proxy(o, { get: (t, k) => (typeof (t as Record<PropertyKey, unknown>)[k] === "function" ? (...a: unknown[]) => ctx.enter(() => ((t as Record<PropertyKey, (...x: unknown[]) => unknown>)[k]!)(...a)) : (t as Record<PropertyKey, unknown>)[k]) });
+    const graph = own(ctx.get<GraphRead>("graph.read"));
+    const all = own(ctx.get<GraphAll>("graph.all"));
+    const sight = ctx.get<GraphSight>("graph.sight");
+    /** Of these ids, those the caller sees now, read LIMIT_MAX at a time. */
+    const visibleIn = async (ids: Id[]): Promise<Set<Id>> => {
+      const want = [...new Set(ids)];
+      const out = new Set<Id>();
+      for (let i = 0; i < want.length; i += LIMIT_MAX) for (const id of await sight.visible(want.slice(i, i + LIMIT_MAX))) out.add(id);
+      return out;
+    };
+    /** Entries as the caller may have them (spec/graph.ts `factsSeen`): an entry left with nothing is left out. */
+    const seenEntries = async <P extends { items: Entry[] }>(page: P): Promise<P> => {
+      if (!sight.restricted()) return page;
+      const visible = await visibleIn(page.items.flatMap((e) => idsToSee(e.facts)));
+      const items = page.items.flatMap((e) => {
+        const facts = factsSeen(e.facts, visible);
+        return !facts.length ? [] : [facts.length === e.facts.length ? e : { ...e, facts, inverse: inverse(facts) }];
+      });
+      return { ...page, items };
+    };
+    /** Refuses a read of the whole map to a caller who sees only part of it. */
+    const whole = (what: string) => {
+      if (sight.restricted()) throw new Refused({ code: "history.whole", message: `${what} reads the whole map; only an owner of this map may.`, by });
+    };
     const sealer = sealing ? new Sealer(ctx.get<VaultSeal>("vault.seal"), ctx.get<TypesRead>("types.read"), graph, journal) : undefined;
     // A journal kept in clear, its store just moved to encryption at rest: sealed in place, once, before it takes a set (upgrade.ts).
     if (sealer && journal.needsSealing) {
@@ -250,6 +277,7 @@ const history: Plugin<HistoryConfig> = {
           required: ["item"],
         },
         async run(input: ForgetInput, call: ActionContext) {
+          whole("Forgetting");
           return forget.run(input, call);
         },
       });
@@ -264,6 +292,7 @@ const history: Plugin<HistoryConfig> = {
           required: ["item"],
         },
         async run(input: { item: string; limit?: number; after?: string }) {
+          whole("What forgetting takes");
           const mentions = await forget.mentions(input.item, { limit: input.limit, after: input.after });
           if (input.after) return { mentions } as unknown as Json;
           return { ...(await forget.plan(input.item)), mentions } as unknown as Json;
@@ -283,7 +312,7 @@ const history: Plugin<HistoryConfig> = {
       input: { type: "object", properties: { run: { type: "string" }, item: { type: "string", description: "An item's id: the sets that touch it" }, ...pageInput } },
       async run(input: { run?: string; item?: string; limit?: number; after?: string }) {
         const only = input.item ? { item: input.item } : input.run ? { run: input.run } : {};
-        return (await opened(await journal.entries(only, { limit: input.limit, after: input.after }))) as unknown as Json;
+        return (await seenEntries(await opened(await journal.entries(only, { limit: input.limit, after: input.after })))) as unknown as Json;
       },
     });
 
@@ -293,7 +322,7 @@ const history: Plugin<HistoryConfig> = {
       doc: "Committed change sets in full, in the order they were committed, after `after` (a seq; absent, from the start). `begins` is the first seq the journal holds: above 1, the start is in a snapshot or was never kept. Writes nothing.",
       input: { type: "object", properties: pageInput },
       async run(input: { limit?: number; after?: string }) {
-        const page = await opened(await journal.since({ limit: input.limit, after: input.after }));
+        const page = await seenEntries(await opened(await journal.since({ limit: input.limit, after: input.after })));
         const begins = await journal.begins();
         const cp = await journal.checkpoint();
         return { ...page, ...(begins !== undefined ? { begins } : {}), ...(cp ? { checkpoint: { seq: cp.seq, items: cp.items, at: cp.at } } : {}) } as unknown as Json;
@@ -306,6 +335,7 @@ const history: Plugin<HistoryConfig> = {
       doc: "Reads every item (graph.all, a page at a time) and keeps them as the log's checkpoint at the seq they were read at: from then on the log is the checkpoint and every entry after it. Made on load when the log doesn't reach back to the first change. Writes nothing to the map.",
       input: { type: "object", properties: {} },
       async run() {
+        whole("A checkpoint");
         return (await checkpoint()) as unknown as Json;
       },
     });
@@ -316,6 +346,7 @@ const history: Plugin<HistoryConfig> = {
       doc: "The whole map at the latest checkpoint's seq, a page of items at a time (`{ id, fields }`, by id), with that `seq`. Nothing when there is none. Writes nothing.",
       input: { type: "object", properties: pageInput },
       async run(input: { limit?: number; after?: string }) {
+        whole("The checkpoint");
         const cp = await journal.checkpoint();
         if (!cp) return { items: [] };
         const page = await journal.checkpointItems(cp.n, { limit: input.limit, after: input.after });
@@ -329,6 +360,7 @@ const history: Plugin<HistoryConfig> = {
       doc: "Checks the log's chain, then replays it (snapshots, then entries) into items and compares each with the graph's tables, read by id, LIMIT_MAX at a time. `chain`: whether every set is chained to the one before and signed by a key this map trusts, how many are signed, and `broken`, the first set (or snapshot, or checkpoint) that doesn't hold and why: changed, removed or put in outside the journal. `complete`: the log begins at the first change and holds every one the graph committed. `differ`: how many items the tables hold otherwise than the log makes them, with up to 20. Writes nothing.",
       input: { type: "object", properties: {} },
       async run() {
+        whole("Verify");
         const chain = await journal.verifyChain();
         const { items, sets, from } = await journal.replay();
         const begins = await journal.begins();
@@ -417,6 +449,11 @@ const history: Plugin<HistoryConfig> = {
       async run(input: { at?: Json; ids?: string[]; limit?: number; after?: string }) {
         const at = await point(input.at, "at");
         const { items } = await journal.walk(at.seq);
+        // Restricted: only items the caller sees now, the rest as if they had no fields then.
+        if (sight.restricted()) {
+          const visible = await visibleIn([...items.keys()]);
+          for (const id of [...items.keys()]) if (!visible.has(id)) items.delete(id);
+        }
         if (Array.isArray(input.ids)) {
           if (input.ids.length > LIMIT_MAX) throw new Refused({ code: "history.ids", message: `At most ${LIMIT_MAX} ids.`, by });
           const out = input.ids.filter((id) => items.has(id)).map((id) => ({ id, fields: items.get(id)! }));
@@ -448,7 +485,9 @@ const history: Plugin<HistoryConfig> = {
         const from = await point(input.from, "from");
         const to = await point(input.to, "to");
         if (from.seq > to.seq) throw new Refused({ code: "history.order", message: `from (c${from.seq}) is after to (c${to.seq}).`, by });
-        const d = sealer ? await openedDiff(from.seq, to.seq) : await journal.diff(from.seq, to.seq);
+        const raw = sealer ? await openedDiff(from.seq, to.seq) : await journal.diff(from.seq, to.seq);
+        const visible = sight.restricted() ? await visibleIn(raw.items.map((x) => x.id)) : undefined;
+        const d = visible ? { ...raw, items: raw.items.filter((x) => visible.has(x.id)) } : raw;
         const limit = limitOf(input.limit);
         const rest = d.items.filter((x) => !input.after || x.id > input.after);
         const page = rest.slice(0, limit);
@@ -462,8 +501,9 @@ const history: Plugin<HistoryConfig> = {
       input: { type: "object", properties: { change: { type: "string" } }, required: ["change"] },
       async run(input: { change: string }) {
         const entry = await journal.get(input.change);
-        if (!entry) throw new Refused({ code: "history.unknown", message: `${input.change} is not in the journal.`, by });
-        return (sealer ? (await sealer.openEntries([entry]))[0]! : entry) as unknown as Json;
+        const [seen] = entry ? (await seenEntries({ items: sealer ? await sealer.openEntries([entry]) : [entry] })).items : [];
+        if (!seen) throw new Refused({ code: "history.unknown", message: `${input.change} is not in the journal.`, by });
+        return seen as unknown as Json;
       },
     });
 
@@ -473,6 +513,7 @@ const history: Plugin<HistoryConfig> = {
       doc: "Each snapshot: the seqs it covers, who and what made them, and their net facts. Newest first. Writes nothing.",
       input: { type: "object", properties: pageInput },
       async run(input: { limit?: number; after?: string }) {
+        whole("The snapshots");
         const page = await journal.snapshots({ limit: input.limit, after: input.after });
         return (sealer ? { ...page, items: await sealer.openSnapshots(page.items) } : page) as unknown as Json;
       },

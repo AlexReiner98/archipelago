@@ -3,8 +3,11 @@
  * `item.actions`. It says who the item is shared with and what each may
  * do, directly or through what it is part of (`share.who`); with share on
  * it, a person or group and a level to share it with (`share.grant`), and
- * Remove on each share made on it (`share.revoke`). Each runs as the person
- * at the page, and says what happened, with Undo (`history.undo`).
+ * Remove on each share made on it (`share.revoke`). On a group, its members
+ * and Add to group (`share.join`); on an agent, whom it works for and Lend
+ * my rights (`share.act_for`); a new group from the share form
+ * (`share.group`). Each runs as the person at the page, and says what
+ * happened, with Undo (`history.undo`).
  *
  * Injects here.read, slot.fill, action.invoke.
  */
@@ -31,10 +34,31 @@ export interface Who {
   enforced: boolean;
   shared: { link: Id; to: Id; name: string; can: Level; through?: Id; through_name?: string }[];
   choices?: { id: Id; name: string; kind: string }[];
+  /** What the item is, when it is a group or a person or agent. */
+  kind?: string;
+  /** A group's members, as you may know them. */
+  members?: { link: Id; id: Id; name: string; mine: boolean }[];
+  /** Whom an agent works for, as you may know it. */
+  lent?: { link: Id; to: Id; name: string; can: Level; until?: string; on?: number; mine: boolean }[];
+}
+
+/** A date as the person reads it; a bare date (2026-12-31) is that day where they are, not in UTC. */
+const dayOf = (iso: string) => {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return (d ? new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3])) : new Date(iso)).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+};
+
+/** A lending in words: "can edit what you may, until 31 Dec 2026, on 2 items and what is in them". */
+export function sayLent(l: { can: Level; until?: string; on?: number }, whose = "they"): string {
+  const until = l.until ? `, until ${dayOf(l.until)}` : "";
+  const on = l.on ? `, on ${l.on === 1 ? "one item" : `${l.on} items`} and what is in ${l.on === 1 ? "it" : "them"}` : "";
+  return `${CAN[l.can]} what ${whose} may${until}${on}`;
 }
 
 /** What each level lets someone do, in a few words. */
 export const CAN: Record<Level, string> = { see: "can see", add: "can add to", edit: "can edit", share: "can share" };
+/** The share form's choice that makes a group first. */
+const NEW = "share:new-group";
 const LEVEL_CHOICES: readonly (readonly [Level, string])[] = [
   ["see", "See"],
   ["add", "Add to"],
@@ -57,12 +81,15 @@ const STYLE = sheet(`
 .sh-list { display:flex; flex-direction:column; }
 .sh-row { display:flex; gap:var(--space-2); align-items:baseline; padding:var(--space-1) 0; border-top:1px solid var(--line); }
 .sh-row:first-child { border-top:0; }
-.sh-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sh-name { flex:0 0 auto; max-width:50%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sh-row > .sh-dim { flex:1 1 auto; min-width:0; }
 .sh-dim { color:var(--dim); }
 .sh-row .ui-btn { margin-left:auto; }
 .sh select { font:inherit; background:var(--control); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:var(--space-1) var(--space-2); }
 .sh-said { color:var(--dim); display:flex; gap:var(--space-2); align-items:baseline; }
 .sh-no { color:var(--failed); }
+.sh-part { font-weight:var(--bold); margin-top:var(--space-2); }
+.sh input[type=date], .sh input[type=text] { font:inherit; background:var(--control); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:var(--space-1) var(--space-2); }
 .sh .ui-field { grid-template-columns:minmax(0, 1fr); gap:var(--space-1); margin:var(--space-2) 0; }
 .sh .ui-hint { grid-column:1; }
 .sh .ui-choice { display:flex; }
@@ -84,6 +111,10 @@ const view: Plugin = {
       const [who, setWho] = useState<Who | string | undefined>();
       const [to, setTo] = useState<Id>("");
       const [can, setCan] = useState<Level>("see");
+      const [title, setTitle] = useState("");
+      const [member, setMember] = useState<Id>("");
+      const [lendCan, setLendCan] = useState<Level>("edit");
+      const [until, setUntil] = useState("");
       const [said, setSaid] = useState<{ text: string; undo?: string; bad?: boolean } | undefined>();
       const [n, again] = useState(0);
       useEffect(() => {
@@ -110,15 +141,83 @@ const view: Plugin = {
       const mine = who.you === "share";
       const nameOf = (i: Id) => who.choices?.find((c) => c.id === i)?.name ?? i;
       const grant = async () => {
-        const out = await call("share.grant", { item: id, to, can }, `Share it with ${nameOf(to)}, who ${CAN[can]} it`);
-        done(out, `Shared with ${nameOf(to)}, who ${CAN[can]} it.`);
-        if (out.ok) setTo("");
+        let target = to;
+        let named = nameOf(to);
+        if (to === NEW) {
+          const made = await call("share.group", { title: title.trim() }, `Make the group ${title.trim()}`);
+          if (!made.ok) return done(made, "");
+          target = (made.output as { group: Id }).group;
+          named = title.trim();
+        }
+        const out = await call("share.grant", { item: id, to: target, can }, `Share it with ${named}, who ${CAN[can]} it`);
+        done(out, `Shared with ${named}, who ${CAN[can]} it.`);
+        if (out.ok) {
+          setTo("");
+          setTitle("");
+        }
       };
+      const join = async () => {
+        const out = await call("share.join", { actor: member, group: id }, `Add ${nameOf(member)} to the group`);
+        done(out, `${nameOf(member)} is in the group now: what is shared with it is shared with them.`);
+        if (out.ok) setMember("");
+      };
+      const lend = async () => {
+        const out = await call("share.act_for", { agent: id, can: lendCan, ...(until ? { until } : {}) }, "Let this agent work with my rights");
+        done(out, `It works for you now: it ${sayLent({ can: lendCan, ...(until ? { until } : {}) }, "you")}.`);
+        if (out.ok) setUntil("");
+      };
+      const isGroup = who.kind === "group";
+      const isAgent = who.kind === "agent";
+      const ready = !!to && (to !== NEW || !!title.trim());
       const remove = async (s: Who["shared"][number]) =>
         done(await call("share.revoke", { link: s.link }, `Stop sharing it with ${s.name}`), `${s.name} no longer has it from here.`);
+      const unjoin = async (x: NonNullable<Who["members"]>[number]) =>
+        done(await call("share.revoke", { link: x.link }, `Take ${x.name} out of the group`), x.mine ? "You left the group." : `${x.name} is out of the group.`);
+      const takeBack = async (x: NonNullable<Who["lent"]>[number]) =>
+        done(await call("share.revoke", { link: x.link }, `Take back the rights lent by ${x.name}`), `It no longer works with ${x.mine ? "your" : `${x.name}'s`} rights.`);
+      const inGroup = new Set((who.members ?? []).map((x) => x.id));
+      const joinable = (who.choices ?? []).filter((c) => c.id !== id && !inGroup.has(c.id));
       return html`<div class="sh">
         ${head}
         <div>${sayWho(who)}</div>
+        ${isGroup &&
+        html`<div class="sh-part">Members</div>
+          ${who.members!.length
+            ? html`<div class="sh-list">
+                ${who.members!.map(
+                  (x) => html`<div class="sh-row">
+                    <span class="sh-name" title=${x.id}>${x.mine ? "You" : x.name}</span>
+                    ${mine || x.mine ? html`<${Button} link onClick=${() => unjoin(x)}>${x.mine ? "Leave" : "Remove"}</${Button}>` : null}
+                  </div>`,
+                )}
+              </div>`
+            : html`<div class="sh-dim">No one is in it yet.</div>`}
+          ${mine &&
+          (joinable.length
+            ? html`<${Field} label="Add to the group">${(fid: string) => html`<select id=${fid} value=${member} onChange=${(e: Event) => setMember((e.target as HTMLSelectElement).value)}>
+                  <option value="">Choose a person or agent</option>
+                  ${joinable.map((c) => html`<option value=${c.id}>${c.name}${c.kind === "group" ? " (group)" : c.kind === "agent" ? " (agent)" : ""}</option>`)}
+                </select>`}</${Field}>
+                <div class="sh-head"><${Button} primary disabled=${!member} onClick=${join}>Add to group</${Button}>${!member && html`<span class="sh-dim">Choose who first.</span>`}</div>`
+            : html`<div class="sh-dim">Everyone on this map is in it.</div>`)}`}
+        ${isAgent &&
+        html`<div class="sh-part">Works for</div>
+          ${who.lent!.length
+            ? html`<div class="sh-list">
+                ${who.lent!.map(
+                  (x) => html`<div class="sh-row">
+                    <span class="sh-name" title=${x.to}>${x.mine ? "You" : x.name}</span>
+                    <span class="sh-dim">${sayLent(x, x.mine ? "you" : "they")}</span>
+                    ${mine || x.mine ? html`<${Button} link onClick=${() => takeBack(x)}>Take back</${Button}>` : null}
+                  </div>`,
+                )}
+              </div>`
+            : html`<div class="sh-dim">No one: it sees only what is shared with it.</div>`}
+          ${!(who.lent ?? []).some((x) => x.mine) &&
+          html`<${Field} label="It" hint="What you may do, it may do too, no more.">${(fid: string) => html`<${Choice} id=${fid} options=${LEVEL_CHOICES} value=${lendCan} onPick=${setLendCan} />`}</${Field}>
+            <${Field} label="Until" hint="Leave it empty to keep it until you take it back.">${(fid: string) => html`<input id=${fid} type="date" value=${until} onInput=${(e: Event) => setUntil((e.target as HTMLInputElement).value)} />`}</${Field}>
+            <div class="sh-head"><${Button} primary onClick=${lend}>Lend my rights</${Button}></div>`}`}
+        ${(isGroup || isAgent) && html`<div class="sh-part">Shared with</div>`}
         ${who.shared.length > 0 &&
         html`<div class="sh-list">
           ${who.shared.map(
@@ -136,9 +235,12 @@ const view: Plugin = {
           ? html`<${Field} label="Share with" hint="They see it and everything part of it.">${(fid: string) => html`<select id=${fid} value=${to} onChange=${(e: Event) => setTo((e.target as HTMLSelectElement).value)}>
               <option value="">Choose a person or group</option>
               ${who.choices!.map((c) => html`<option value=${c.id}>${c.name}${c.kind === "group" ? " (group)" : c.kind === "agent" ? " (agent)" : ""}</option>`)}
+              <option value=${NEW}>A new group…</option>
             </select>`}</${Field}>
+            ${to === NEW &&
+            html`<${Field} label="Group name">${(fid: string) => html`<input id=${fid} type="text" value=${title} placeholder="Advisors" onInput=${(e: Event) => setTitle((e.target as HTMLInputElement).value)} />`}</${Field}>`}
             <${Field} label="They">${(fid: string) => html`<${Choice} id=${fid} options=${LEVEL_CHOICES} value=${can} onPick=${setCan} />`}</${Field}>
-            <div class="sh-head"><${Button} primary disabled=${!to} onClick=${grant}>Share</${Button}>${!to && html`<span class="sh-dim">Choose who first.</span>`}</div>`
+            <div class="sh-head"><${Button} primary=${!isGroup && !isAgent} disabled=${!ready} onClick=${grant}>${to === NEW ? "Make the group and share" : "Share"}</${Button}>${!ready && html`<span class="sh-dim">${to === NEW ? "Name the group first." : "Choose who first."}</span>`}</div>`
           : html`<div class="sh-dim">To share it with someone else, ask an owner of this map.</div>`}
         ${said &&
         html`<div class=${said.bad ? "sh-no" : "sh-said"} role="status">${said.text}${said.undo ? html`<${Button} link onClick=${() => undo(said.undo!)}>Undo</${Button}>` : null}</div>`}

@@ -19,7 +19,7 @@ read like anything else.
 |---|---|---|
 | `shared_with` `{can}` | item → person, agent or group | They may do `can` with the item and everything `part_of` it |
 | `member_of` | actor → group | In the group, and so in what is shared with it. Groups nest |
-| `acts_for` `{can?, until?}` | agent → person | Has that person's rights, no higher than `can`, until `until` |
+| `acts_for` `{can?, until?, on?}` | agent → person | Has that person's rights, no higher than `can`, until `until`, on `on` and its parts only |
 
 `can` is one of four levels, each including the ones before it:
 
@@ -38,7 +38,7 @@ A group is an actor of the flavour `group`.
 - **Everyone else** sees an item when it, or anything it is `part_of`, is
   shared with them, with a group they are in, or with a person they act
   for. They see themselves and their groups too.
-- **Makers** may edit what they made.
+- **Makers** may edit what they made, and share a group they made.
 - **A link** is seen when both its ends are. An access link (`shared_with`,
   `member_of`) is seen by the actor it names and by those who may `share`
   its item or group; an `acts_for` by the agent and the person.
@@ -61,6 +61,17 @@ change set is checked before it is stored: a change to an item needs
 both ends, and sharing needs `share`. A refusal says, in words, what was
 needed.
 
-Not yet under the policies (the next steps of issue #99): the change sets
-`graph.read.since` and `graph.watch` give, the journal's own reads, and
-the exchange's runs beyond each person's own.
+The change sets `since` and `watch` give, and the journal's, carry only
+the facts on what the caller sees (spec [graph](graph.md), "Who may
+read"); the journal's reads of the whole map (verify, checkpoints,
+snapshots, forgetting) are the owners'.
+
+## Agents
+
+An `acts_for` with `on` (a list of items) gives the agent the person's
+rights on those items and what is part of them only. A group's maker may
+share it, and so add people to it. A map's config may name agents that act
+for a person without a link (`agents`): the server names Claude Code on its
+own machine for the person at it.
+
+Not yet: the exchange's runs beyond each person's own.

@@ -17,11 +17,13 @@
 import type { Committed, Proposed } from "../../spec/changeset.ts";
 import type { Caller, Cursor, Dispose } from "../../spec/common.ts";
 import { byPosition } from "../../spec/common.ts";
-import type { GraphAll, GraphCommit, GraphForget, GraphRead, GraphStage, GraphWatch, Stage, WatchFilter } from "../../spec/graph.ts";
+import type { GraphAll, GraphCommit, GraphForget, GraphRead, GraphSight, GraphStage, GraphWatch, Stage, WatchFilter } from "../../spec/graph.ts";
+import { LIMIT_MAX } from "../../spec/graph.ts";
 import { Refused } from "../../spec/common.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import type { Sql, Where } from "../../runtime/store.ts";
 import { Store, type Sight } from "./store.ts";
+import { sighted, sightedPage, visibleOf } from "./sight.ts";
 
 export { applyFacts } from "./store.ts";
 
@@ -137,6 +139,16 @@ const graph: Plugin<GraphConfig> = {
       };
     });
 
+    ctx.provide<GraphSight>("graph.sight", (caller) => ({
+      restricted: () => sight(caller) !== undefined,
+      async visible(ids) {
+        const s = sight(caller);
+        const want = ids.slice(0, LIMIT_MAX);
+        if (!s) return want;
+        return [...(await visibleOf(want, (part) => store.get(part, s)))];
+      },
+    }));
+
     ctx.provide<GraphRead>("graph.read", (caller) => ({
       async get(ids) {
         return store.get(ids, sight(caller));
@@ -148,7 +160,10 @@ const graph: Plugin<GraphConfig> = {
         return store.links(id, opts, page, sight(caller));
       },
       async since(page) {
-        return store.since(page);
+        // For a restricted reader, only the facts on what it sees (sight.ts).
+        const s = sight(caller);
+        const got = await store.since(page);
+        return s ? sightedPage(got, (ids) => store.get(ids, s)) : got;
       },
       async now() {
         return store.now();
@@ -161,12 +176,27 @@ const graph: Plugin<GraphConfig> = {
       },
     }));
 
-    ctx.provide<GraphWatch>("graph.watch", (_caller, from) => ({
+    ctx.provide<GraphWatch>("graph.watch", (caller, from) => ({
       watch(filter, watched): Dispose {
         let on = watched;
+        // Who it watches for, as the call that began it was for: a restricted reader hears only what it sees.
+        const s = sight(caller);
         return from.effect(() => {
           // A watcher hears in its own context, not the one of the call that committed: what it reads then is its own.
-          on = ((c: Committed, cursor: Cursor) => from.enter(() => watched(c, cursor))) as typeof on;
+          const hear = (c: Committed, cursor: Cursor) => from.enter(() => watched(c, cursor));
+          if (!s) on = hear as typeof on;
+          else {
+            // Sets are filtered one after another, so they arrive in order.
+            let line: Promise<unknown> = Promise.resolve();
+            on = ((c: Committed, cursor: Cursor) => {
+              line = line
+                .then(async () => {
+                  const [given] = await sighted([c], (ids) => store.get(ids, s));
+                  if (given) hear(given, cursor);
+                })
+                .catch((err) => ctx.runtime.report(ctx.fiber, err));
+            }) as typeof on;
+          }
           if (filter.after === undefined) {
             const w = { filter, on };
             watchers.add(w);

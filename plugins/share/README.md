@@ -16,14 +16,16 @@ plugin.**
 |---|---|---|
 | `shared_with` `{can}` | item → person, agent or group | They may do `can` (see, add, edit, share) with it and everything `part_of` it |
 | `member_of` | actor → group | In the group. Groups nest |
-| `acts_for` `{can, until}` | agent → person | The agent has the person's rights, no higher than `can`, until `until` |
+| `acts_for` `{can, until, on}` | agent → person | The agent has the person's rights, no higher than `can`, until `until`, on the items in `on` and their parts only |
 
 A group is an `actor` of the flavour `group`. Owners are named in
 `config.owners` (`person:<email>`); on a map with sign-in, the server's
 tree names its sign-in owners and the person at the machine's own page
 (app/tree.ts). **Without owners nothing is enforced**: one person's own
 map stays open, everyone may share, and the links are kept for when it is
-shared.
+shared. `config.agents` names agents that act for a person without a link:
+the server's tree names Claude Code on its own machine for the person at
+it.
 
 ## Actions
 
@@ -33,10 +35,10 @@ Each is one change set, undone like any (`history.undo`).
 |---|---|---|
 | `share.grant {item, to, can}` | Shares the item with a person, agent or group; given again, changes the level in place | `share` on the item |
 | `share.revoke {link}` | Takes a share, a membership or a lending away | `share` on its item or group; your own membership or lending, yours |
-| `share.group {title}` | Makes a group | (anyone; its maker may edit it) |
+| `share.group {title}` | Makes a group | (anyone; its maker may share it, and so add people) |
 | `share.join {actor, group}` | Adds someone to a group | `share` on the group |
-| `share.act_for {agent, can?, until?}` | Lends your rights to an agent | (your own rights only) |
-| `share.who {item}` | Who it is shared with, at what level, directly or `through` a whole it is part of; what you may do; with `share`, who it could be shared with | `see` on the item; others' shares only with `share` |
+| `share.act_for {agent, can?, until?, on?}` | Lends your rights to an agent, on some items only with `on`; makes your own node when you have none (the person at a map without sign-in) | (your own rights only; `on`, what you see) |
+| `share.who {item}` | Who it is shared with, at what level, directly or `through` a whole it is part of; what you may do; with `share`, who it could be shared with; a group's `members`, an agent's `lent` | `see` on the item; others' shares, members and lendings only with `share` |
 
 ## How it is enforced
 
@@ -60,23 +62,26 @@ Each is one change set, undone like any (`history.undo`).
   of both ends, and an access link `share`. A refusal (`share.denied`)
   names the item and what was needed. A trigger keeps who made each item
   (a table beside the items), from the change set's actor.
+- **Change sets.** `since`, `watch` and the journal give a restricted
+  caller only the facts on what it sees (spec/graph.md, "Who may read").
 - **Unloading** takes the policy, the trigger, the check and the guard
   down: the graph reads and writes whole again.
 
+## On the page
+
+**Share…** on an item's page: who it is shared with, and a person or group
+(or a new group) to share it with. On a group: its members, and Add to
+group. On an agent: whom it works for, with Take back, and Lend my rights
+(a level, and a day it ends).
+
 ## Not yet
 
-- `graph.read.since` and `graph.watch` give change sets whole: a person's
-  page, which follows the map through them, still hears of changes to
-  items it can't read (issue #99, step 4: re-read through the policy).
-- The journal's own reads (`history.list`, `history.since`) aren't under
-  the policy yet.
-- An agent's run in a connected folder acts for no one until its person
-  lends it their rights (`share.act_for`); writing that link when a folder
-  is connected is next.
-- `acts_for`'s `on` (only some items) isn't read yet.
-- Making a group, adding someone to it and lending rights to an agent are
-  actions with no page yet: **Share…** shares items with the people and
-  groups already on the map.
+- A person's open page keeps an item whose share was taken away until it
+  reads it again.
+- Agents other than Claude Code on the server's machine (another harness,
+  an agent elsewhere) act for no one until a person lends them rights.
+- `on` is set through `share.act_for`; the page lends everywhere.
+- The exchange's runs beyond each person's own.
 
 Tested in `test/share.test.ts`: the Northwind example of issue #99, read
 and written as each person.

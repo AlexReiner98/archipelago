@@ -7,15 +7,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ActionInvoke, Outcome } from "../spec/action.ts";
-import type { Fact } from "../spec/changeset.ts";
+import type { Committed, Fact } from "../spec/changeset.ts";
 import type { Actor, Json } from "../spec/common.ts";
-import type { GraphRead, Item } from "../spec/graph.ts";
+import type { GraphRead, GraphWatch, Item } from "../spec/graph.ts";
 import type { ShareCan } from "../spec/share.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
 import action from "../plugins/action/index.ts";
 import actor from "../plugins/actor/index.ts";
 import graph from "../plugins/graph/index.ts";
+import history from "../plugins/history/index.ts";
 import items from "../plugins/items/index.ts";
 import links from "../plugins/links/index.ts";
 import record from "../plugins/record/index.ts";
@@ -35,10 +36,10 @@ const HELPER = "agent:sam-helper";
 const person = (id: string): Actor => ({ id, kind: id.startsWith("agent:") ? "agent" : "person" });
 
 /** The plugins, with share's owners as given; a probe that writes raw facts as whoever it is told. */
-async function setup(owners: string[] | null = [OLIVE]) {
+async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, string>) {
   const probe: Plugin = {
     id: "probe",
-    inject: ["action.invoke", "action.register", "graph.read"],
+    inject: ["action.invoke", "action.register", "graph.read", "graph.watch"],
     apply(ctx) {
       ctx.get<{ register(d: unknown): void }>("action.register").register({
         name: "probe.facts",
@@ -52,11 +53,11 @@ async function setup(owners: string[] | null = [OLIVE]) {
     },
   };
   const asks: Plugin = { id: "asks", inject: ["share.can"], apply() {} };
-  const modules: Record<string, Plugin> = { graph, action, types, work, record, actor, links, items, share, probe, asks };
-  const tree: Entry[] = ["graph", "action", "types", "work", "record", "actor", "links", "items", "share", "probe", "asks"].map((id) => ({
+  const modules: Record<string, Plugin> = { graph, action, types, work, record, actor, links, items, share, history, probe, asks };
+  const tree: Entry[] = ["graph", "action", "types", "work", "record", "actor", "links", "items", "share", "history", "probe", "asks"].map((id) => ({
     id,
     plugin: `${id}.ts`,
-    ...(id === "share" && owners ? { config: { owners } } : {}),
+    ...(id === "share" && owners ? { config: { owners, ...(agents ? { agents } : {}) } } : {}),
   }));
   const rt = new Runtime();
   const errors: unknown[] = [];
@@ -79,11 +80,17 @@ async function setup(owners: string[] | null = [OLIVE]) {
     return r.ok ? "ok" : r.refused.code;
   };
   const read = (id: string) => as(id).get<GraphRead>("graph.read");
+  /** What a person's watch hears, from now on. */
+  const hears = (id: string) => {
+    const heard: Committed[] = [];
+    const stop = as(id).get<GraphWatch>("graph.watch").watch({}, (c) => void heard.push(c));
+    return { heard, stop };
+  };
   const ids = (list: (Item | null)[]) => list.map((i) => i?.id ?? null);
   const can = (who: string, ids: string[]) => loader.fiber("asks")!.ctx.intercept({ actor: person(who) }).get<ShareCan>("share.can").can(ids);
   /** The same tree without share, and what asks it. */
   const unshare = () => loader.apply(tree.filter((e) => e.id !== "share" && e.id !== "asks"));
-  return { as, invoke, ok, refused, read, ids, can, unshare, errors, stop: () => loader.apply([]) };
+  return { as, invoke, ok, refused, read, hears, ids, can, unshare, errors, stop: () => loader.apply([]) };
 }
 
 const node = (id: string, type: string, title: string, more: Record<string, Json> = {}): Fact[] => [
@@ -253,6 +260,11 @@ test("groups and agents: a group made, someone added, an agent lent rights that 
     // Lending someone else's rights is refused.
     const lent = await m.invoke(TESS, "probe.facts", { facts: link("a_tess", "acts_for", HELPER, SAM) });
     assert.ok(!lent.ok && lent.refused.code === "share.denied" && /must lead to you/.test(lent.refused.message), JSON.stringify(lent));
+    // A group's maker may add people to it: Ari makes one, adds Lee, and shares the room with it.
+    const desk = (await m.ok(ARI, "share.group", { title: "Advice desk" })).group as string;
+    await m.ok(ARI, "share.join", { actor: LEE, group: desk });
+    assert.equal(await m.refused(ARI, "share.grant", { item: "r_room", to: desk, can: "see" }), "share.denied", "Ari may edit the room, not share it");
+    assert.equal(await m.refused(TESS, "share.join", { actor: TESS, group: desk }), "share.denied");
     assert.deepEqual(m.errors, []);
   } finally {
     await m.stop();
@@ -285,6 +297,117 @@ test("unloaded, share takes its policy, its trigger and its check down: the grap
     await new Promise((r) => setTimeout(r, 50));
     assert.deepEqual(m.ids(await m.read(SAM).get(FOUR)), FOUR);
     assert.equal(await m.refused(SAM, "items.set", { id: "r_val", fields: { value: 1 } }), "ok");
+  } finally {
+    await m.stop();
+  }
+});
+
+/** The ids each set touches, set by set. */
+const touched = (sets: Committed[]) => sets.map((c) => [...new Set(c.facts.map((f) => f[1]))].sort());
+
+test("since and watch: a person hears only of what they see; an item taken away is heard of by those who saw it", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    const from = await m.read(SAM).now();
+    const sam = m.hears(SAM);
+    const ari = m.hears(ARI);
+    // One set touching what Sam sees and what he doesn't, one touching only what he doesn't.
+    await m.ok(OLIVE, "probe.facts", { facts: [["-", "r_val", "value", 12_000_000], ["+", "r_val", "value", 13_000_000], ["+", "w_plan", "note", "sell in 2028"]] });
+    await m.ok(OLIVE, "probe.facts", { facts: [["+", "w_inv7", "note", "paid"]] });
+    // Sam's holding goes, with every link it had.
+    const gone: Fact[] = [
+      ...(["type", "record", "title", "Sam's holding", "value", 30] as const).reduce<Fact[]>((a, _v, i, l) => (i % 2 ? a : [...a, ["-", "r_h_sam", l[i] as string, l[i + 1] as Json]]), []),
+      ["-", "p_h_sam", "type", "part_of"], ["-", "p_h_sam", "from", "r_h_sam"], ["-", "p_h_sam", "to", "w_books"],
+      ["-", "s_h_sam", "type", "shared_with"], ["-", "s_h_sam", "from", "r_h_sam"], ["-", "s_h_sam", "to", SAM], ["-", "s_h_sam", "can", "see"],
+      ["-", "ab_sam", "type", "about"], ["-", "ab_sam", "from", "r_h_sam"], ["-", "ab_sam", "to", "r_val"],
+    ];
+    await m.ok(OLIVE, "probe.facts", { facts: gone });
+    await new Promise((r) => setTimeout(r, 100));
+    sam.stop();
+    ari.stop();
+
+    // Sam: the valuation's change, not the plan's; nothing of the invoice; his holding, its share and its about, not
+    // its part_of the books he never saw.
+    const forSam = [["r_val"], ["ab_sam", "r_h_sam", "s_h_sam"]];
+    assert.deepEqual(touched(sam.heard), forSam);
+    assert.deepEqual(touched((await m.read(SAM).since({ after: from })).items), forSam);
+    // Ari, an advisor: the books and all in them, not the plan; the holding's share with Sam is not his to see.
+    assert.deepEqual(touched(ari.heard), [["r_val"], ["w_inv7"], ["ab_sam", "p_h_sam", "r_h_sam"]]);
+    // Olive hears it all.
+    assert.equal((await m.read(OLIVE).since({ after: from })).items.length, 3);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("the journal: each person's history.list and history.get give only what they see; the whole map's reads are the owners'", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    await m.ok(OLIVE, "probe.facts", { facts: [["+", "w_plan", "note", "sell in 2028"]] });
+    const plan = (await m.ok(OLIVE, "history.list", { limit: 1 })) as { items: { id: string; facts: Fact[] }[] };
+    const set = plan.items[0]!.id;
+    // Sam: the set that made Northwind, with only what he sees; the plan's set not at all.
+    const list = (await m.ok(SAM, "history.list", { limit: 10 })) as { items: { id: string; facts: Fact[]; inverse: Fact[] }[] };
+    assert.equal(list.items.length, 1);
+    const ids = new Set(list.items[0]!.facts.map((f) => f[1]));
+    assert.ok(ids.has("r_h_sam") && ids.has("r_val") && ids.has(SAM));
+    for (const hidden of ["w_plan", "w_books", "r_h_tess", "g_adv", OLIVE]) assert.ok(!ids.has(hidden), hidden);
+    assert.equal(list.items[0]!.inverse.length, list.items[0]!.facts.length);
+    assert.equal(await m.refused(SAM, "history.get", { change: set }), "history.unknown");
+    assert.equal(await m.refused(OLIVE, "history.get", { change: set }), "ok");
+    // The past, as at: only what Sam sees now.
+    const at = (await m.ok(SAM, "history.at", { ids: ["r_h_sam", "w_plan"] })) as { items: { id: string }[]; missing?: string[] };
+    assert.deepEqual(at.items.map((i) => i.id), ["r_h_sam"]);
+    assert.deepEqual(at.missing, ["w_plan"]);
+    // Reads of the whole map.
+    for (const a of ["history.verify", "history.state", "history.snapshots", "history.checkpoint"]) {
+      assert.equal(await m.refused(SAM, a, {}), "history.whole", a);
+      assert.equal(await m.refused(OLIVE, a, {}), "ok", a);
+    }
+  } finally {
+    await m.stop();
+  }
+});
+
+test("acts_for's on: an agent lent rights on some items has them on those and their parts only", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    const AGENT = "agent:tess-helper";
+    await m.ok(OLIVE, "probe.facts", { facts: node(AGENT, "actor", "Tess's agent", { kind: "agent", status: "active" }) });
+    assert.equal(await m.refused(TESS, "share.act_for", { agent: AGENT, on: ["r_h_sam"] }), "share.on");
+    await m.ok(TESS, "share.act_for", { agent: AGENT, on: ["r_h_tess"] });
+    // Tess sees her holding and the valuation; her agent only her holding.
+    assert.deepEqual(m.ids(await m.read(TESS).get(["r_h_tess", "r_val"])), ["r_h_tess", "r_val"]);
+    assert.deepEqual(m.ids(await m.read(AGENT).get(["r_h_tess", "r_val"])), ["r_h_tess", null]);
+    assert.deepEqual(await m.can(AGENT, ["r_h_tess", "r_val"]), ["see", null]);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("agents the config names act for their person: an agent on the machine has the rights of the person at it", async () => {
+  const m = await setup([OLIVE], { "agent:machine": SAM });
+  try {
+    await northwind(m);
+    assert.deepEqual(m.ids(await m.read("agent:machine").get(FOUR)), m.ids(await m.read(SAM).get(FOUR)));
+    assert.deepEqual(m.ids(await m.read("agent:other").get(FOUR)), [null, null, null, null]);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("lending as someone with no node of their own (the person at a map without sign-in) makes it with the link", async () => {
+  const m = await setup(null);
+  try {
+    await northwind(m);
+    const NEW = "person:pat@example.org";
+    const { link: id } = (await m.ok(NEW, "share.act_for", { agent: HELPER })) as { link: string };
+    const [me, lent] = await m.read(OLIVE).get([NEW, id]);
+    assert.equal(me?.fields.title, "Pat");
+    assert.equal(lent?.fields.to, NEW);
   } finally {
     await m.stop();
   }
