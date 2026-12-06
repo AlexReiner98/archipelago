@@ -24,6 +24,10 @@ export interface BridgeClientConfig {
   url?: string;
   /** Milliseconds before a closed stream is opened again, doubling to 30 s. Default 1000. */
   retry?: number;
+  /** Provide only these of the keys the server serves (a plugin at a distance, sdk/shared.ts). Absent, all of them. */
+  keys?: string[];
+  /** An agent every `/call` is made as (`{ "id": "agent:<name>", "kind": "agent" }`), instead of the page's actor. */
+  actor?: { id: string; kind: "agent" };
 }
 
 /** `bridge.link`: whether the page reaches the server now. */
@@ -51,12 +55,17 @@ const client: Plugin<BridgeClientConfig> = {
       return res.json();
     };
     const call = async (key: string, method: string, args: unknown[]) => {
-      const out = await post("call", { key, method, args });
+      const out = await post("call", { key, method, args, ...(config.actor ? { actor: config.actor } : {}) });
       if ("error" in out) throw Object.assign(new Error(out.error), out.refusal ? { refusal: out.refusal } : {});
       return out.value;
     };
 
     const caps = (await (await fetch(url + "caps")).json()) as { keys: string[]; sync: Record<string, string>; signin?: string };
+    if (config.keys) {
+      const only = new Set(config.keys);
+      caps.keys = caps.keys.filter((k) => only.has(k));
+      caps.sync = Object.fromEntries(Object.entries(caps.sync).filter(([k]) => only.has(k)));
+    }
     if (caps.signin && typeof location !== "undefined") {
       location.assign(new URL(caps.signin, url).href);
       throw new Error("Sign in first: going to the sign-in page.");

@@ -11,7 +11,8 @@
 import type { ActionInvoke, ActionList, Outcome } from "../spec/action.ts";
 import { UNDO } from "../spec/action.ts";
 import type { Actor, Json } from "../spec/common.ts";
-import type { GraphRead } from "../spec/graph.ts";
+import { Refused } from "../spec/common.ts";
+import type { GraphRead, GraphStage } from "../spec/graph.ts";
 import type { FillDef, SlotFill } from "../spec/slot.ts";
 import { fillKey } from "../spec/slot.ts";
 import type { TypesRead } from "../spec/types.ts";
@@ -28,6 +29,41 @@ import record from "../plugins/record/index.ts";
 import schema from "../plugins/schema/index.ts";
 import types from "../plugins/types/index.ts";
 import work from "../plugins/work/index.ts";
+import { SHARED_KEYS, type BoxCheck } from "./remote.ts";
+
+/**
+ * `box.check` on a map in memory, for a plugin written to run at a
+ * distance (`testMap(plugins, { shared: true })`): before a change set
+ * touching an item of one of its types is saved, the check answers, and
+ * its words refuse it, as the bridge does on a team's map.
+ */
+const boxCheck: Plugin = {
+  id: "test-box-check",
+  inject: ["graph.stage", "graph.read"],
+  apply(ctx) {
+    const stage = ctx.get<GraphStage>("graph.stage");
+    const graph = ctx.get<GraphRead>("graph.read");
+    ctx.provide("box.check", (caller, from): BoxCheck => ({
+      check: (name, types, fn) => {
+        const off = from.effect(() =>
+          stage.stage(async (change, next) => {
+            if (change.header.undoes === undefined) {
+              const touched = new Set(change.facts.filter((f) => f[2] === "type").map((f) => String(f[3])));
+              const ids = [...new Set(change.facts.map((f) => f[1]))].slice(0, 100);
+              for (const item of await graph.get(ids)) if (item) touched.add(item.type);
+              if (types.some((t) => touched.has(t))) {
+                const said = await fn(change);
+                if (said !== true) throw new Refused({ code: "bridge.refused", message: `${caller.plugin}'s check ${name}: ${String(said)}`, by: { plugin: caller.plugin, node: name } });
+              }
+            }
+            return next(change);
+          }),
+        );
+        return async () => void (await off());
+      },
+    }));
+  },
+};
 
 /** The plugins every test map has. */
 const BASE: Plugin[] = [graph, action, types, work, question, record, actor, links, items, schema, history];
@@ -65,9 +101,17 @@ export interface TestMap {
 /**
  * Starts a map with `plugins` on it, server and page sides alike. `extra`
  * loads before them: a stand-in for something else they inject, say.
- * Throws when one of them doesn't load, saying why.
+ * `shared` tests plugins written to run at a distance: it refuses one that
+ * injects a key outside `SHARED_KEYS` (sdk/remote.ts), and gives
+ * `box.check`. Throws when one of them doesn't load, saying why.
  */
-export async function testMap(plugins: Plugin[], { extra = [] }: { extra?: Plugin[] } = {}): Promise<TestMap> {
+export async function testMap(plugins: Plugin[], { extra = [], shared = false }: { extra?: Plugin[]; shared?: boolean } = {}): Promise<TestMap> {
+  // At a distance a plugin is given SHARED_KEYS and nothing else: a key outside them would leave it waiting on a team's map.
+  if (shared) {
+    const outside = plugins.flatMap((p) => (p.inject ?? []).filter((k) => !SHARED_KEYS.includes(k)).map((k) => `${p.id} injects ${k}`));
+    if (outside.length) throw new Error(`not loaded at a distance: ${outside.join("; ")}; a team's map gives a plugin there only ${SHARED_KEYS.join(", ")}`);
+    extra = [boxCheck, ...extra];
+  }
   const errors: unknown[] = [];
   const runtime = new Runtime();
   runtime.onError = (_fiber, error) => void errors.push(error);

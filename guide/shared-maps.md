@@ -27,11 +27,12 @@ At a distance, a plugin injects only what the bridge carries for it:
   ([types](../spec/types.md)).
 - `action.register`: its own actions, named `<plugin>.…`. An action
   writes only its own facts (`ctx.write`); `ctx.call` isn't offered.
-- A **check**: before a change set touching some types is saved, it
+- `box.check`: before a change set touching some types is saved, it
   answers `true` or the words of a refusal. A check that doesn't answer in
   time refuses. Undo is never asked.
-- Reads and watches of the graph and the types, and `action.invoke`, as
-  the host serves them. Every read is bounded ([graph](../spec/graph.md)).
+- To read, watch and call: `graph.read`, `graph.all`, `graph.watch`,
+  `types.read`, `action.list`, `action.refusals` and `action.invoke`.
+  Every read is bounded ([graph](../spec/graph.md)).
 
 Nothing else: no `loader.*`, no files, no processes, no network of its
 own. A key it asks for that isn't there leaves it inactive. Everything it
@@ -56,23 +57,21 @@ of its own, no network and none of the page's cookies or storage:
 
 ## Building one
 
-1. `npm run map -- plugins new <dir>` makes a trusted plugin
-   ([SDK](../sdk/README.md)). Change its `page` entry into a `box` entry,
-   and keep its server side's `inject` to the keys above.
-2. `plugins try <dir>` serves its boxes from their own origin, as a
-   shared map would, so the views run as they will there.
-3. `plugins check` and `plugins test`: tests are input in, what it records
-   or answers out, like any plugin's.
+1. `npm run map -- plugins new <dir> --shared` makes a small one written
+   this way: a type, an action, a check and a `box` view
+   ([SDK](../sdk/README.md#for-a-shared-map)).
+2. `plugins try <dir> --shared` runs it as a shared map would: its server
+   side in a process of its own, given only the keys above, and its views
+   as boxes. A line names any entry that injects something else.
+3. `plugins check` and `plugins test`: `testMap(…, { shared: true })` holds
+   it as a shared map does. Tests are input in, what it records or answers
+   out, like any plugin's.
 4. Push it to a repository the member can connect. The host fetches it,
    installs it and runs it; the member connects it, reloads it after a
    push, and takes it off.
 
 ## What isn't here yet
 
-- **A local run at a distance.** `try` loads the server side as a trusted
-  folder, so it will run there even if it injects a key a shared map
-  won't give it. Check `inject` by hand against the list above.
-- **A template for it.** `plugins new` makes the trusted kind.
 - **A live watch in a box view.** Read again after each action, or on a
   timer.
 

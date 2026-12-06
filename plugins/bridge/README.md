@@ -4,7 +4,10 @@ Server capabilities in the browser. [server.ts](server.ts) (Node) serves
 `agent.tree`, `exchange.read`, `exchange.watch`,
 `action.list`, `action.invoke`, `action.refusals` (edition 13), `graph.read`, `graph.all`, `graph.watch`, `types.read`, `types.mark` (edition 10), `docs.read` and `claim.read` over HTTP and
 one event stream; [client.ts](client.ts) (the page) provides the same keys
-by calling it. Plugins in the page inject them as if they ran there.
+by calling it. Plugins in the page inject them as if they ran there. The
+client's `config.keys` provides only some of them, and `config.actor` names
+an agent every `/call` is made as: so the SDK runs a plugin at a distance
+on a map's keys and as itself ([sdk/shared.ts](../../sdk/shared.ts)).
 
 - The bridge waits for each of those keys. A plugin from elsewhere (a
   plugin folder's) has it serve one more with `bridge.serve`:
@@ -110,3 +113,10 @@ plugin's id in the change set's header. Every refusal is recorded by the
 action plugin (`action.refusals`), and shown on the action plugin's page
 in Plugins. Behind a host that signs people in (`config.personHeader`),
 these calls need the person too. Tested in `test/bridge-plugin.test.ts`.
+
+The plugin's own side, the client of this protocol, is the SDK's
+([sdk/remote.ts](../../sdk/remote.ts)): `npm run map -- plugins try <dir>
+--shared` runs a folder's server side that way, against a map whose
+bridge takes plugins at a distance (`app/server.ts --shared`, the tree's
+`atDistance`), tested in `test/sdk-shared.test.ts` and
+`test/sdk-try-shared.test.ts`.
