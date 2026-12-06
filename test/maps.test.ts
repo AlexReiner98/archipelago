@@ -117,8 +117,7 @@ function serveMap(map: string): Promise<{ served?: Served; code?: number | null;
         }
         await wait(250);
       }
-      if (child.exitCode === null) ok({ out: `${out}
-(no answer from ${map} after 90 seconds)` });
+      if (child.exitCode === null) ok({ out: `${out}\n(no answer from ${map} after 90 seconds)` });
     };
     void poll();
   });
@@ -251,8 +250,7 @@ test("go with map live running sets nothing up again: it connects the folder it 
       child.stderr.on("data", (c) => (out += c));
       // A go that hangs ends at a minute, and fails the test with what it said.
       const limit = setTimeout(() => {
-        out += "
-(go was still running after 60 seconds)";
+        out += "\n(go was still running after 60 seconds)";
         child.kill();
       }, 60_000);
       child.on("exit", (code) => {
