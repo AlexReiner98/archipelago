@@ -135,8 +135,10 @@ journal does: `restricted()` says whether the caller sees less than the
 whole map, `visible(ids)` which of some ids it sees. With `factsSeen` it
 gives each caller the same as `since`.
 
-A caller's page keeps an item it no longer sees (a share taken away) until
-it reads it again: a read then gives nothing for it.
+A caller keeps an item it no longer sees (a share taken away) until it
+reads it again: a read then gives nothing for it, and a watch gives no set
+that says it went. A page that follows the map reads again when an access
+link changes (spec/share.md, "Agents").
 
 ## The write chain
 

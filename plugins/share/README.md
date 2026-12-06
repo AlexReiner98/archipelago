@@ -74,14 +74,17 @@ Each is one change set, undone like any (`history.undo`).
 group. On an agent: whom it works for, with Take back, and Lend my rights
 (a level, and a day it ends).
 
+A person's open page follows what they see (plugins/find): a share, a
+membership or a lending given or taken away makes it read the map again,
+and an item taken out of a whole it no longer sees leaves it. The page's
+Lend my rights lends everywhere; to lend on some items only, share those
+items with the agent (or `share.act_for` with `on`). The exchange is
+already each person's own (`exchange.person`).
+
 ## Not yet
 
-- A person's open page keeps an item whose share was taken away until it
-  reads it again.
 - Agents other than Claude Code on the server's machine (another harness,
   an agent elsewhere) act for no one until a person lends them rights.
-- `on` is set through `share.act_for`; the page lends everywhere.
-- The exchange's runs beyond each person's own.
 
 Tested in `test/share.test.ts`: the Northwind example of issue #99, read
 and written as each person.

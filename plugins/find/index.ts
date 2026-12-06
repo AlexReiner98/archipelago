@@ -25,6 +25,7 @@ import type { LinkInfo, TypeInfo, TypesMark, TypesRead } from "../../spec/types.
 import type { MarkShape } from "../../spec/style.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { KEYS } from "../../spec/here.ts";
+import { LINKS } from "../../spec/share.ts";
 import { closed, run, type Index, type Result, type Row, type Wire } from "./query.ts";
 import { jumpQuery, type Offer } from "./suggest.ts";
 import { makeLine, STYLE, type LineProps } from "./line.ts";
@@ -106,8 +107,16 @@ const find: Plugin = {
       if (typeof f.from === "string" && typeof f.to === "string") links.set(it.id, { id: it.id, type: it.type, fields: f, from: f.from, to: f.to });
       else items.set(it.id, { id: it.id, type: it.type, fields: f });
     };
+    /** The links that say who sees what (spec/share.md): one changing may change what this page's reads give. */
+    const ACCESS = new Set<string>([LINKS.sharedWith, LINKS.memberOf, LINKS.actsFor]);
     /** Applies a committed set's facts to the copy, item by item. */
     const apply = (c: Committed) => {
+      // Who sees what changed: where sight is enforced, the page may now see more or less, so it reads its copy again
+      // (rare: a share, a membership or a lending given or taken away).
+      if (c.facts.some(([, , field, value]) => field === "type" && ACCESS.has(value as string))) {
+        void follow();
+        return;
+      }
       const touched = new Map<Id, Record<string, Json> | null>();
       // An item the index didn't hold (its type wasn't shown) that this set gives a shown type: read it whole, since
       // the set holds only what changed (a node moved to a record keeps its title).
@@ -133,6 +142,21 @@ const find: Plugin = {
         put({ id, type: String(type), fields });
         if (unseen.has(id)) whole.push(id);
       }
+      // An item taken out of a whole may leave the page's sight with it: read again, and dropped when it can't be.
+      const out = new Set<Id>();
+      const went = gone(c);
+      for (const f of went.values()) if (f.type === LINKS.partOf && typeof f.from === "string" && !went.has(f.from)) out.add(f.from);
+      if (out.size) {
+        const ids = [...out];
+        void graph.get(ids.slice(0, 500)).then((got) => {
+          got.forEach((it, k) => {
+            if (it) return;
+            items.delete(ids[k]!);
+            links.delete(ids[k]!);
+          });
+          changed();
+        });
+      }
       changed();
       for (let i = 0; i < whole.length; i += 500) {
         void graph.get(whole.slice(i, i + 500)).then((got) => {
@@ -140,6 +164,19 @@ const find: Plugin = {
           changed();
         });
       }
+    };
+
+    /** The fields each id a set takes away entirely had: its retractions, for ids it adds nothing to. */
+    const gone = (c: Committed): Map<Id, Record<string, Json>> => {
+      const added = new Set(c.facts.filter((f) => f[0] === "+").map((f) => f[1]));
+      const out = new Map<Id, Record<string, Json>>();
+      for (const [op, id, field, value] of c.facts) {
+        if (op !== "-" || added.has(id)) continue;
+        const f = out.get(id) ?? {};
+        f[field] = value;
+        out.set(id, f);
+      }
+      return out;
     };
 
     const loadTypes = () => {
