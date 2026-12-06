@@ -32,6 +32,23 @@ Provides `exchange.append`, `exchange.read` and `exchange.watch`
   `keepDays: 0` keeps every run for good. What a run said is someone's
   prompts and their agent's tool output; the record of it shouldn't
   outlive its use.
+- **Sealed per run** (edition 17). From the `at-rest.ts` entry, with the
+  vault, each event's content (`text`, `act`, `detail`) is sealed with its
+  run's own key (`vault.seal`, id `run:<run>`, field `exchange.event`)
+  before the line is written, and opened as a page is read; a line from
+  before is read as it is. On load the sealed begins are opened a page at
+  a time to make each run's summary. An event is numbered and summarised at
+  once, and sealed, written and indexed in the queue, so a read never sees
+  a line that isn't written.
+- **`exchange.forget { run }`**, an action, on a person's word only
+  (`exchange.authority` otherwise); on a run with the fact `person`, only
+  that person (`exchange.not_yours`). It destroys the run's key
+  (`vault.forget`), so a backup of the journal no longer opens what the
+  run said, then writes the journal again without its lines, as a prune
+  does. Anything more the run sends is not kept, after a restart too (the
+  vault refuses to seal under a forgotten key). On a map in memory, or one
+  kept in clear, there is no key: the run's events still go. Activity's
+  run row offers it ("Forget this run…", said twice).
 - `exchange.person` (edition 17) is the record as one person sees it on a
   shared map: a run is theirs by its fact `person`, read from its summary
   when it is asked for, so `runs`, `events`, `said` and `watch` skip every

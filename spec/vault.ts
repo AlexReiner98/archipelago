@@ -199,7 +199,10 @@ export interface Place {
   field: string;
 }
 
-/** `vault.seal`. Given to the journal's provider and to what reads the log for a person or a peer. */
+/**
+ * `vault.seal`. Given to the journal's provider and to what reads the log for a person or a peer;
+ * edition 17, also to the exchange, which seals each run's events under the run's key (`run:<run>`, exchange.md).
+ */
 export interface VaultSeal {
   /** The id the vault makes once and seals under (`aad`): not a map's name, which can change. */
   map(): Promise<string>;
@@ -223,7 +226,7 @@ export interface Tombstone {
   at: string;
 }
 
-/** `vault.forget`. Given only to the provider of `history.forget`. */
+/** `vault.forget`. Given only to the provider of `history.forget`, and (edition 17) to the exchange's `exchange.forget`, for a run's key. */
 export interface VaultForget {
   /**
    * Destroys every version of these ids' keys and writes their

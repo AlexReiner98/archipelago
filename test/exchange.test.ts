@@ -7,7 +7,17 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import exchange, { FileLog, KEEP_DAYS, Log } from "../plugins/exchange/index.ts";
+import exchange, { FileLog, FORGET_RUN, KEEP_DAYS, Log, personOf, runKeyId, type RunSealer } from "../plugins/exchange/index.ts";
+import exchangeAtRest from "../plugins/exchange/at-rest.ts";
+import vault from "../plugins/vault/index.ts";
+import { recordCodec } from "../plugins/vault/records.ts";
+import action from "../plugins/action/index.ts";
+import graph from "../plugins/graph/index.ts";
+import types from "../plugins/types/index.ts";
+import work from "../plugins/work/index.ts";
+import type { ActionInvoke, Outcome } from "../spec/action.ts";
+import type { Json } from "../spec/common.ts";
+import type { Sealed, VaultForgotten, VaultSeal, VaultStore } from "../spec/vault.ts";
 import type { ExchangeAppend, ExchangeEvent, ExchangePerson, ExchangeRead } from "../spec/exchange.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader } from "../runtime/loader.ts";
@@ -320,6 +330,161 @@ test("the plugin drops runs older than keepDays when it loads, 90 days by defaul
     await write();
     assert.deepEqual(await runsWith({ keepDays: 0 }), ["last-week", "last-month", "a-year-ago"]);
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** A RunSealer in memory: a run's key is a flag, its content kept beside the line by a token; forgetting drops them all. */
+function fakeSealer() {
+  const keys = new Map<string, Map<string, Json>>();
+  const forgotten = new Set<string>();
+  let n = 0;
+  const sealer: RunSealer = {
+    async seal(run, content) {
+      if (forgotten.has(run)) return undefined;
+      const k = keys.get(run) ?? new Map();
+      keys.set(run, k);
+      const token = `t${++n}`;
+      k.set(token, content);
+      return { $k: 1, $n: run, $c: token };
+    },
+    async open(items) {
+      return items.map((i) => keys.get(i.run)?.get(i.value.$c));
+    },
+    async forget(run) {
+      forgotten.add(run);
+      keys.delete(run);
+    },
+  };
+  return { sealer, forgotten };
+}
+
+test("with a sealer, an event's content is sealed with its run's key: read back opened, its run's title from a sealed begin after a restart", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "exchange-"));
+  try {
+    const file = join(dir, "exchange.jsonl");
+    const { sealer } = fakeSealer();
+    const log = new FileLog(file, undefined, sealer);
+    await log.load();
+    await log.append(beginAs("r", "2026-12-06T09:00:00Z", "acc_pat")).done;
+    await log.append(act("r", "2026-12-06T09:01:00Z", "the tool's secret output")).done;
+    await log.append(say("r", "2026-12-06T09:02:00Z")).done;
+    const text = readFileSync(file, "utf8");
+    // What was said and done is not in the line; what routes it is.
+    assert.ok(!text.includes("secret") && !text.includes("acc_pat"));
+    assert.ok(text.includes('"node":"words/a"') && text.includes('"kind":"act"'));
+    const events = (await log.events("r")).items;
+    assert.equal((events[1]!.act as { output: string }).output, "the tool's secret output");
+    assert.equal(events[2]!.text, "x");
+    const again = new FileLog(file, undefined, sealer);
+    await again.load();
+    assert.equal(again.info("r")?.title, "r");
+    assert.equal(personOf(again.info("r")), "acc_pat");
+    assert.deepEqual((await again.events("r")).items, events);
+    // A file with sealed events and no way to open them says so.
+    await assert.rejects(new FileLog(file).load(), /no vault/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("forgetting a run destroys its key and takes its lines out; a copy made before can't open it, and what it sends after isn't kept", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "exchange-"));
+  try {
+    const file = join(dir, "exchange.jsonl");
+    const { sealer, forgotten } = fakeSealer();
+    const log = new FileLog(file, undefined, sealer);
+    await log.load();
+    await log.append(beginAs("gone", "2026-12-06T09:00:00Z", "acc_pat")).done;
+    await log.append(act("gone", "2026-12-06T09:01:00Z", "forget me")).done;
+    await log.append(beginAs("kept", "2026-12-06T09:00:00Z", "acc_pat")).done;
+    await log.append(say("kept", "2026-12-06T09:02:00Z")).done;
+    const backup = join(dir, "backup.jsonl");
+    writeFileSync(backup, readFileSync(file));
+    await log.forget("gone");
+    assert.ok(forgotten.has("gone"));
+    assert.deepEqual([...log.order], ["kept"]);
+    assert.equal(log.info("gone"), undefined);
+    assert.deepEqual((await log.events("gone")).items, []);
+    assert.equal(log.count, 2);
+    assert.equal(readFileSync(file, "utf8").split("\n").filter(Boolean).length, 2);
+    // Anything more it sends is not kept.
+    assert.equal(await log.append(say("gone", "2026-12-06T09:03:00Z")).done, false);
+    assert.deepEqual((await log.events("gone")).items, []);
+    // The copy keeps its lines, and none of what they said opens.
+    const old = new FileLog(backup, undefined, sealer);
+    await old.load();
+    assert.equal(old.info("gone")?.title, undefined);
+    const lost = (await old.events("gone")).items;
+    assert.equal(lost.length, 2);
+    assert.ok(lost.every((e) => e.act === undefined && e.detail === undefined));
+    assert.equal((await old.events("kept")).items[1]!.text, "x");
+    // After a restart the vault still refuses the run's key: its events still aren't kept.
+    const again = new FileLog(file, undefined, sealer);
+    await again.load();
+    assert.equal(await again.append(say("gone", "2026-12-06T09:04:00Z")).done, false);
+    assert.deepEqual([...again.order], ["kept"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("exchange.forget at rest: on a person's word, their own run only; the vault tombstones the run's key and what it sealed reads as its digest", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "exchange-"));
+  const rt = new Runtime();
+  const probe: Plugin = { id: "probe", inject: ["exchange.append", "exchange.read", "action.invoke", "vault.seal", "vault.forgotten"], apply() {} };
+  const modules: Record<string, Plugin> = { vault: vault as Plugin, graph: graph as Plugin, types, work, action, exchange: exchangeAtRest as Plugin, probe };
+  const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length, -3)]! }) });
+  const file = join(dir, "exchange.jsonl");
+  try {
+    await loader.apply([
+      { id: "vault", plugin: "vault.ts" },
+      { id: "graph", plugin: "graph.ts" },
+      { id: "types", plugin: "types.ts" },
+      { id: "work", plugin: "work.ts" },
+      { id: "action", plugin: "action.ts" },
+      { id: "exchange", plugin: "exchange.ts", config: { journal: file } },
+      { id: "probe", plugin: "probe.ts" },
+    ]);
+    await rt.settle();
+    const waiting = loader.status().filter((s) => s.state !== "active");
+    assert.deepEqual(waiting, []);
+    const ctx = loader.fiber("probe")!.ctx;
+    const append = ctx.get<ExchangeAppend>("exchange.append");
+    await append.append(beginAs("pat-1", "2026-12-06T09:00:00Z", "acc_pat"));
+    await append.append(act("pat-1", "2026-12-06T09:01:00Z", "pat's tool output"));
+    await append.append(beginAs("sam-1", "2026-12-06T09:00:00Z", "acc_sam"));
+    // The line's content is sealed with the run's key, inside the store's own sealing.
+    const key = await loader.fiber("exchange")!.ctx.get<VaultStore>("vault.store").key("exchange.jsonl");
+    const codec = recordCodec(key.key, "exchange.jsonl", file);
+    const lines = readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(codec.decode(l)) as { run: string; $s?: Sealed; act?: unknown });
+    const sealed = lines[1]!;
+    assert.ok(sealed.$s && sealed.act === undefined);
+    const seal = ctx.get<VaultSeal>("vault.seal");
+    const place = { id: runKeyId("pat-1"), field: "exchange.event", value: sealed.$s! };
+    assert.ok("value" in (await seal.open([place]))[0]!);
+
+    const as = (id: string, of: "human" | "agent" = "human") =>
+      ctx.intercept({ actor: { id, kind: of === "human" ? "person" : "agent" } }).get<ActionInvoke>("action.invoke");
+    const forget = (id: string, run: string, of: "human" | "agent" = "human") =>
+      as(id, of).invoke({ action: FORGET_RUN, input: { run }, authority: { of, basis: "they chose Forget" }, reason: "forget a run" });
+    const refused = async (p: Promise<Outcome>) => {
+      const o = await p;
+      return o.ok ? "ok" : o.refused.code;
+    };
+    assert.equal(await refused(forget("agent:x", "pat-1", "agent")), "exchange.authority");
+    assert.equal(await refused(forget("person:acc_sam", "pat-1")), "exchange.not_yours");
+    assert.equal(await refused(forget("person:acc_pat", "nope")), "exchange.unknown");
+    const out = await forget("person:acc_pat", "pat-1");
+    assert.ok(out.ok);
+    assert.deepEqual(out.ok && out.output, { forgotten: "pat-1" });
+    // Its key is gone for good, what it sealed reads as its digest, and its lines are out of the journal.
+    assert.deepEqual(await ctx.get<VaultForgotten>("vault.forgotten").has([runKeyId("pat-1")]), [runKeyId("pat-1")]);
+    assert.ok("digest" in (await seal.open([place]))[0]!);
+    assert.deepEqual((await ctx.get<ExchangeRead>("exchange.read").runs()).items.map((r) => r.run), ["sam-1"]);
+    assert.equal(readFileSync(file, "utf8").split("\n").filter(Boolean).length, 1);
+  } finally {
+    await loader.apply([]);
     rmSync(dir, { recursive: true, force: true });
   }
 });

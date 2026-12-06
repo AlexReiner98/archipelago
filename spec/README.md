@@ -41,7 +41,10 @@ context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 Edition 17, proposed and not accepted yet, adds `exchange.person`: on a
 map several people share behind a host that names each person, the record
 as one person sees it, only the runs whose fact `person` is theirs
-([exchange](exchange.md)).
+([exchange](exchange.md)). It also seals each run's events with the run's
+own key where the map is encrypted, and reserves `exchange.forget`, which
+destroys that key on a person's word; `vault.seal` and `vault.forget` are
+given to the exchange for it ([vault](vault.md)).
 Edition 16, proposed and not accepted yet (#95), adds six style tokens
 so a theme can change more than colour: `surface`, `shadow`, `glass`,
 `radius-control`, `pick-fg`, `accent-2`, `chosen` and `chosen-fg`

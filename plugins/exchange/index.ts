@@ -21,7 +21,11 @@
  * several people share: only the runs whose fact `person` is theirs.
  */
 import type { RunId, RunInfo } from "../../spec/agent.ts";
-import type { Dispose, Page, PageRequest } from "../../spec/common.ts";
+import type { Dispose, Json, Page, PageRequest } from "../../spec/common.ts";
+import { Refused } from "../../spec/common.ts";
+import type { ActionRegister } from "../../spec/action.ts";
+import type { Sealed, VaultForget, VaultSeal } from "../../spec/vault.ts";
+import { CODES } from "../../spec/vault.ts";
 import type {
   ExchangeAppend,
   ExchangeEvent,
@@ -45,6 +49,9 @@ export interface ExchangeConfig {
    */
   keepDays?: number;
 }
+
+/** The action that forgets a run (its events, and its key where they are sealed). */
+export const FORGET_RUN = "exchange.forget";
 
 /** How many days a run is kept after its last event, unless the config says otherwise. */
 export const KEEP_DAYS = 90;
@@ -76,13 +83,15 @@ function pageOf<T>(list: T[], page?: PageRequest): Page<T> {
 interface Record {
   readonly order: Set<RunId>;
   info(run: RunId): RunInfo | undefined;
-  /** Records an event; `done` once it is kept (written, with a journal). */
-  append(e: NewEvent): { event: ExchangeEvent; done: Promise<void> };
+  /** Records an event; `done` once it is kept (written, with a journal), false when it isn't (its run is forgotten). */
+  append(e: NewEvent): { event: ExchangeEvent; done: Promise<boolean> };
   events(run: RunId, page?: PageRequest): Promise<Page<ExchangeEvent>>;
   /** A node's events, newest first; with `keep`, only those of the runs it keeps. */
   said(node: string, page?: PageRequest, keep?: (run: RunId) => boolean): Promise<Page<ExchangeEvent>>;
   /** Drops every run whose last event is before `before` (ms since 1970), whole; gives the runs dropped. */
   prune(before: number): Promise<RunId[]>;
+  /** Forgets a run for good: its events gone, and any it sends later not kept. */
+  forget(run: RunId): Promise<void>;
 }
 
 /** The person a run is, by its fact `person` (spec/exchange.ts, ExchangePerson); undefined for a run with none. */
@@ -158,8 +167,20 @@ export class Log implements Record {
     return this.summaries.get(run)?.info();
   }
 
+  /** Runs forgotten: their events are not kept. */
+  private readonly forgotten = new Set<RunId>();
+
   append(e: NewEvent) {
-    return { event: this.add(e), done: Promise.resolve() };
+    if (this.forgotten.has(e.run)) {
+      const seq = e.seq ?? (this.runs.get(e.run)?.length ?? 0) + 1;
+      return { event: { ...e, seq, id: e.id ?? `${e.run}:${seq}` }, done: Promise.resolve(false) };
+    }
+    return { event: this.add(e), done: Promise.resolve(true) };
+  }
+
+  async forget(run: RunId) {
+    this.forgotten.add(run);
+    this.drop(new Set([run]));
   }
 
   async events(run: RunId, page?: PageRequest) {
@@ -172,7 +193,10 @@ export class Log implements Record {
   }
 
   async prune(before: number) {
-    const gone = expired(this.summaries, before);
+    return this.drop(expired(this.summaries, before));
+  }
+
+  private drop(gone: Set<RunId>): RunId[] {
     if (!gone.size) return [];
     for (const run of gone) {
       this.runs.delete(run);
@@ -196,10 +220,75 @@ function expired(summaries: Map<RunId, RunSummary>, before: number): Set<RunId> 
 }
 
 /**
+ * How a journal seals each event's content with its run's own key, so
+ * forgetting the run (destroying the key) makes it unreadable wherever the
+ * journal is kept, backups too. Made from `vault.seal` and `vault.forget`
+ * (`runSealer`); a test may give its own.
+ */
+export interface RunSealer {
+  /** Seals one event's content under its run's key; undefined when the run is forgotten. */
+  seal(run: RunId, content: Json): Promise<Sealed | undefined>;
+  /** Opens contents, in order: the content, or undefined where its run is forgotten or it doesn't open. At most LIMIT_MAX. */
+  open(items: { run: RunId; value: Sealed }[]): Promise<(Json | undefined)[]>;
+  /** Destroys the run's key, for good. */
+  forget(run: RunId): Promise<void>;
+}
+
+/** The id a run's key is kept under in the vault: never an item's. */
+export const runKeyId = (run: RunId): string => `run:${run}`;
+
+/** A RunSealer over the vault: each run's key under `run:<run>`, field `exchange.event`. */
+export function runSealer(seal: VaultSeal, forget: VaultForget): RunSealer {
+  const FIELD = "exchange.event";
+  return {
+    async seal(run, content) {
+      try {
+        const [s] = await seal.seal([{ id: runKeyId(run), field: FIELD, value: content }]);
+        return s;
+      } catch (err) {
+        if ((err as { refusal?: { code?: string } }).refusal?.code === CODES.forgotten) return undefined;
+        throw err;
+      }
+    },
+    async open(items) {
+      if (!items.length) return [];
+      const out = await seal.open(items.map((i) => ({ id: runKeyId(i.run), field: FIELD, value: i.value })));
+      return out.map((o) => ("value" in o ? o.value : undefined));
+    },
+    async forget(run) {
+      await forget.forget([runKeyId(run)]);
+    },
+  };
+}
+
+/** What of an event is sealed: what was said and done, and the begin's run (its title, task, checkout). */
+const CONTENT = ["text", "act", "detail"] as const;
+
+/** An event as a line keeps it: its content under `$s` when sealed. */
+type Kept = Omit<ExchangeEvent, (typeof CONTENT)[number]> & Partial<Pick<ExchangeEvent, (typeof CONTENT)[number]>> & { $s?: Sealed };
+
+function contentOf(e: ExchangeEvent): Json | undefined {
+  const c: { [k: string]: Json } = {};
+  for (const k of CONTENT) if (e[k] !== undefined) c[k] = e[k] as Json;
+  return Object.keys(c).length ? c : undefined;
+}
+
+function withoutContent(e: ExchangeEvent): Kept {
+  const out = { ...e } as Kept;
+  for (const k of CONTENT) delete out[k];
+  return out;
+}
+
+/**
  * The record in a journal file. Memory holds, per event, where its line is
  * (its first byte and its length) and its seq; per run and per node, its
  * events' numbers in order; and each run's summary. Events are read back
  * from the file a page at a time.
+ *
+ * With a `RunSealer`, each event's content (`text`, `act`, `detail`) is
+ * sealed with its run's key before it is written, and opened as a page is
+ * read; a line from before is read as it is. An event of a run whose key is
+ * forgotten is not kept.
  */
 export class FileLog implements Record {
   readonly file: string;
@@ -208,21 +297,29 @@ export class FileLog implements Record {
   readonly runs = new Map<RunId, number[]>();
   readonly byNode = new Map<string, number[]>();
   private readonly summaries = new Map<RunId, RunSummary>();
+  /** Per run, the seq the last event appended was given: written or still queued. */
+  private readonly seqOf = new Map<RunId, number>();
+  /** Runs forgotten while this runs: their events are not kept. */
+  private readonly forgotten = new Set<RunId>();
   /** Per event, by its number: where its line starts, how long it is (newline left out), its seq. */
   private at: number[] = [];
   private len: number[] = [];
   private seqs: number[] = [];
   /** Per event, by its number: its run. */
   private runOf: RunId[] = [];
-  /** Where the next line goes, counted as each is queued, so a line's place is known before it is written. */
+  /** The file's length: every line indexed is written. */
   private size = 0;
-  /** How many events, and bytes, are in the file now: those queued and not yet written come after. */
-  private written = 0;
-  private writtenSize = 0;
   private queue: Promise<unknown> = Promise.resolve();
 
   /** How a line is kept: as it is, or sealed with the store's key (`recordCodec`). */
   private readonly codec: LineCodec;
+  private readonly sealer: RunSealer | undefined;
+
+  constructor(file: string, codec: LineCodec = PLAIN, sealer?: RunSealer) {
+    this.file = file;
+    this.codec = codec;
+    this.sealer = sealer;
+  }
 
   /** Runs `fn` once everything queued before it is done, and holds what is queued after until it is. */
   private exclusive<T>(fn: () => Promise<T>): Promise<T> {
@@ -231,13 +328,17 @@ export class FileLog implements Record {
     return p;
   }
 
-  constructor(file: string, codec: LineCodec = PLAIN) {
-    this.file = file;
-    this.codec = codec;
+  /** A run's summary sees an event: its order among runs, its begins, its end, its last time. */
+  private see(e: ExchangeEvent): void {
+    this.order.delete(e.run);
+    this.order.add(e.run);
+    const s = this.summaries.get(e.run) ?? new RunSummary();
+    s.see(e);
+    this.summaries.set(e.run, s);
   }
 
   /** Indexes an event at its line's place. */
-  private index(e: ExchangeEvent, at: number, len: number): void {
+  private place(e: Pick<ExchangeEvent, "run" | "seq" | "node">, at: number, len: number): void {
     const n = this.at.length;
     this.at.push(at);
     this.len.push(len);
@@ -251,11 +352,6 @@ export class FileLog implements Record {
       byNode.push(n);
       this.byNode.set(e.node, byNode);
     }
-    this.order.delete(e.run);
-    this.order.add(e.run);
-    const s = this.summaries.get(e.run) ?? new RunSummary();
-    s.see(e);
-    this.summaries.set(e.run, s);
   }
 
   /** An event as the record gives it: a seq and an id even on a line from before they were written. */
@@ -264,7 +360,11 @@ export class FileLog implements Record {
     return { ...e, seq: s, id: e.id ?? `${e.run}:${s}` };
   }
 
-  /** Streams the file in, a line at a time. A missing file is an empty record. */
+  /**
+   * Streams the file in, a line at a time. A missing file is an empty
+   * record. A sealed begin is opened after, a page at a time, and each
+   * run's summary is made from its begins and ends in order.
+   */
   async load(): Promise<void> {
     const { createReadStream } = await import("node:fs");
     const { stat } = await import("node:fs/promises");
@@ -273,13 +373,26 @@ export class FileLog implements Record {
     } catch {
       return;
     }
+    /** Per run, its begins and ends in order (a sealed begin opened later), and its last time. */
+    const marks = new Map<RunId, { kind: "begin" | "end"; time: string; detail?: Json; sealed?: Sealed }[]>();
+    const last = new Map<RunId, string>();
     let at = 0;
     let rest = Buffer.alloc(0);
     const take = (line: Buffer, start: number) => {
       const text = line.toString("utf8");
       if (!text.trim()) return;
-      const raw = eventNow(JSON.parse(this.codec.decode(text)) as ExchangeEvent);
-      this.index(this.complete(raw, (this.runs.get(raw.run)?.length ?? 0) + 1), start, line.length);
+      const raw = eventNow(JSON.parse(this.codec.decode(text)) as ExchangeEvent) as Kept;
+      const seq = raw.seq ?? (this.runs.get(raw.run)?.length ?? 0) + 1;
+      this.place({ run: raw.run, seq, ...(raw.node ? { node: raw.node } : {}) }, start, line.length);
+      this.seqOf.set(raw.run, seq);
+      this.order.delete(raw.run);
+      this.order.add(raw.run);
+      if (raw.kind === "begin" || raw.kind === "end") {
+        const m = marks.get(raw.run) ?? [];
+        m.push({ kind: raw.kind, time: raw.time, ...(raw.$s ? { sealed: raw.$s } : raw.detail !== undefined ? { detail: raw.detail } : {}) });
+        marks.set(raw.run, m);
+      }
+      last.set(raw.run, raw.time);
     };
     for await (const chunk of createReadStream(this.file) as AsyncIterable<Buffer>) {
       const buf = rest.length ? Buffer.concat([rest, chunk]) : chunk;
@@ -293,46 +406,89 @@ export class FileLog implements Record {
     }
     if (rest.length) take(rest, at);
     this.size = at + rest.length;
-    this.written = this.at.length;
-    this.writtenSize = this.size;
+    // The sealed begins, opened a page at a time: a run's title, task and checkout are sealed with it.
+    const sealed = [...marks].flatMap(([run, list]) => list.filter((m) => m.sealed).map((m) => ({ run, m })));
+    if (sealed.length && !this.sealer) throw new Error(`${this.file} holds sealed events, and this exchange has no vault to open them`);
+    for (let i = 0; i < sealed.length; i += LIMIT_MAX) {
+      const part = sealed.slice(i, i + LIMIT_MAX);
+      const opened = await this.sealer!.open(part.map(({ run, m }) => ({ run, value: m.sealed! })));
+      part.forEach(({ m }, j) => {
+        const c = opened[j] as { detail?: Json } | undefined;
+        if (c?.detail !== undefined) m.detail = c.detail;
+      });
+    }
+    for (const run of this.order) {
+      const s = new RunSummary();
+      for (const m of marks.get(run) ?? []) s.see({ run, seq: 0, id: "", direction: "from_agent", kind: m.kind, time: m.time, ...(m.detail !== undefined ? { detail: m.detail } : {}) });
+      s.see({ run, seq: 0, id: "", direction: "from_agent", kind: "", time: last.get(run)! });
+      this.summaries.set(run, s);
+    }
   }
 
   info(run: RunId): RunInfo | undefined {
     return this.summaries.get(run)?.info();
   }
 
-  /** Appends an event: indexed at once, its bytes written once the queue reaches it. */
+  /**
+   * Appends an event: numbered and summarised at once, so the runs and a
+   * person's filter know it; sealed, written and indexed once the queue
+   * reaches it. `done` says whether it was kept: not when its run is forgotten.
+   */
   append(e: NewEvent) {
-    const seq = e.seq ?? (this.runs.get(e.run)?.length ?? 0) + 1;
+    const seq = e.seq ?? (this.seqOf.get(e.run) ?? 0) + 1;
+    this.seqOf.set(e.run, seq);
     const event: ExchangeEvent = { ...e, seq, id: e.id ?? `${e.run}:${seq}` };
-    const line = Buffer.from(this.codec.encode(JSON.stringify(event)) + "\n", "utf8");
-    this.index(event, this.size, line.length - 1);
-    this.size += line.length;
+    if (this.forgotten.has(e.run)) return { event, done: Promise.resolve(false) };
+    this.see(event);
     const done = this.exclusive(async () => {
+      let kept: Kept = event;
+      const content = this.sealer ? contentOf(event) : undefined;
+      if (content !== undefined) {
+        const sealed = await this.sealer!.seal(event.run, content);
+        if (!sealed) {
+          this.forgotten.add(event.run);
+          if (!this.runs.has(event.run)) {
+            this.order.delete(event.run);
+            this.summaries.delete(event.run);
+          }
+          return false;
+        }
+        kept = { ...withoutContent(event), $s: sealed };
+      }
+      const line = Buffer.from(this.codec.encode(JSON.stringify(kept)) + "\n", "utf8");
       const { appendFile } = await import("node:fs/promises");
       await appendFile(this.file, line);
-      this.written++;
-      this.writtenSize += line.length;
+      this.place(event, this.size, line.length - 1);
+      this.size += line.length;
+      return true;
     });
     return { event, done };
   }
 
-  /** Events by their numbers, read back from the file, one open for them all. Only inside `exclusive`. */
+  /** Events by their numbers, read back from the file, one open for them all, their content opened. Only inside `exclusive`. */
   private async read(numbers: number[]): Promise<ExchangeEvent[]> {
     if (!numbers.length) return [];
     const { open } = await import("node:fs/promises");
     const fh = await open(this.file, "r");
+    const out: (Kept & { seq: number; id: string })[] = [];
     try {
-      const out: ExchangeEvent[] = [];
       for (const n of numbers) {
         const buf = Buffer.alloc(this.len[n]!);
         await fh.read(buf, 0, buf.length, this.at[n]!);
-        out.push(this.complete(eventNow(JSON.parse(this.codec.decode(buf.toString("utf8"))) as ExchangeEvent), this.seqs[n]!));
+        out.push(this.complete(eventNow(JSON.parse(this.codec.decode(buf.toString("utf8"))) as ExchangeEvent), this.seqs[n]!) as Kept & { seq: number; id: string });
       }
-      return out;
     } finally {
       await fh.close();
     }
+    const sealed = out.filter((e) => e.$s);
+    if (!sealed.length) return out as ExchangeEvent[];
+    if (!this.sealer) throw new Error(`${this.file} holds sealed events, and this exchange has no vault to open them`);
+    const opened = await this.sealer.open(sealed.map((e) => ({ run: e.run, value: e.$s! })));
+    sealed.forEach((e, i) => {
+      delete e.$s;
+      Object.assign(e, (opened[i] ?? {}) as object);
+    });
+    return out as ExchangeEvent[];
   }
 
   // A page is read in the queue, after the writes before it and never during a prune.
@@ -351,92 +507,96 @@ export class FileLog implements Record {
     });
   }
 
-  /**
-   * Drops the runs last heard from before `before`: the file is written
-   * again without their lines (beside it, then moved over it), and the index
-   * with it. In the queue, so no write or read is under way meanwhile. An
-   * event appended while it copies is indexed past the old end and written
-   * after it, so it is moved along with the end. Which runs are old is
-   * decided when the prune's turn comes: a run heard from since is kept.
-   */
+  /** Drops the runs last heard from before `before`, when the prune's turn comes: a run heard from since is kept. */
   prune(before: number) {
+    return this.exclusive(() => this.without(() => expired(this.summaries, before)));
+  }
+
+  /** Forgets a run: its key destroyed (with a sealer), then its lines out of the file, and anything more it sends is not kept. */
+  forget(run: RunId) {
+    this.forgotten.add(run);
     return this.exclusive(async () => {
-      const gone = expired(this.summaries, before);
-      if (!gone.size) return [];
-      const { open, rename, rm } = await import("node:fs/promises");
-      // What the file holds now; what is indexed past it is written after this.
-      const count = this.written;
-      const oldSize = this.writtenSize;
-      const tmp = `${this.file}.prune`;
-      /** Old number to new, for the events kept, and each kept one's new place. */
-      const moved = new Map<number, number>();
-      const at: number[] = [];
-      let pos = 0;
-      const from = await open(this.file, "r");
-      const to = await open(tmp, "w");
-      try {
-        const chunks: Buffer[] = [];
-        let held = 0;
-        for (let n = 0; n < count; n++) {
-          if (gone.has(this.runOf[n]!)) continue;
-          const buf = Buffer.alloc(this.len[n]! + 1);
-          await from.read(buf, 0, this.len[n]!, this.at[n]!);
-          buf[this.len[n]!] = 10;
-          moved.set(n, at.length);
-          at.push(pos);
-          pos += buf.length;
-          chunks.push(buf);
-          held += buf.length;
-          if (held >= 1 << 20) {
-            await to.write(Buffer.concat(chunks));
-            chunks.length = 0;
-            held = 0;
-          }
-        }
-        if (chunks.length) await to.write(Buffer.concat(chunks));
-        await to.sync();
-      } finally {
-        await from.close();
-        await to.close();
-      }
-      try {
-        await rename(tmp, this.file);
-      } catch (err) {
-        await rm(tmp, { force: true });
-        throw err;
-      }
-      // From here to the end nothing awaits: the index is moved in one go.
-      const kept = [...moved.keys()];
-      const writtenKept = kept.length;
-      for (let n = count; n < this.at.length; n++) {
-        moved.set(n, at.length);
-        at.push(this.at[n]! - oldSize + pos);
-        kept.push(n);
-      }
-      this.len = kept.map((n) => this.len[n]!);
-      this.seqs = kept.map((n) => this.seqs[n]!);
-      this.runOf = kept.map((n) => this.runOf[n]!);
-      this.at = at;
-      this.size = this.size - oldSize + pos;
-      this.written = writtenKept;
-      this.writtenSize = pos;
-      const remap = (list: number[]) => list.map((n) => moved.get(n)).filter((n): n is number => n !== undefined);
-      for (const [run, list] of this.runs) {
-        const next = remap(list);
-        if (next.length) this.runs.set(run, next);
-        else {
-          this.runs.delete(run);
-          this.order.delete(run);
-          this.summaries.delete(run);
-        }
-      }
-      for (const [node, list] of this.byNode) {
-        const next = remap(list);
-        if (next.length) this.byNode.set(node, next);
-        else this.byNode.delete(node);
-      }
-      return [...gone].filter((r) => !this.runs.has(r));
+      await this.sealer?.forget(run);
+      await this.without(() => new Set([run]));
+      this.order.delete(run);
+      this.summaries.delete(run);
     });
+  }
+
+  /**
+   * Writes the file again without the runs `which` names (beside it, then
+   * moved over it), and the index with it. Only inside `exclusive`, so no
+   * write or read is under way meanwhile; nothing is indexed that isn't
+   * written. Lines are copied as they are, so a sealed line stays sealed.
+   */
+  private async without(which: () => Set<RunId>): Promise<RunId[]> {
+    const gone = which();
+    if (![...gone].some((r) => this.runs.has(r))) return [];
+    const { open, rename, rm } = await import("node:fs/promises");
+    const count = this.at.length;
+    const tmp = `${this.file}.prune`;
+    /** Old number to new, for the events kept, and each kept one's new place. */
+    const moved = new Map<number, number>();
+    const at: number[] = [];
+    let pos = 0;
+    const from = await open(this.file, "r");
+    const to = await open(tmp, "w");
+    try {
+      const chunks: Buffer[] = [];
+      let held = 0;
+      for (let n = 0; n < count; n++) {
+        if (gone.has(this.runOf[n]!)) continue;
+        const buf = Buffer.alloc(this.len[n]! + 1);
+        await from.read(buf, 0, this.len[n]!, this.at[n]!);
+        buf[this.len[n]!] = 10;
+        moved.set(n, at.length);
+        at.push(pos);
+        pos += buf.length;
+        chunks.push(buf);
+        held += buf.length;
+        if (held >= 1 << 20) {
+          await to.write(Buffer.concat(chunks));
+          chunks.length = 0;
+          held = 0;
+        }
+      }
+      if (chunks.length) await to.write(Buffer.concat(chunks));
+      await to.sync();
+    } finally {
+      await from.close();
+      await to.close();
+    }
+    try {
+      await rename(tmp, this.file);
+    } catch (err) {
+      await rm(tmp, { force: true });
+      throw err;
+    }
+    // From here to the end nothing awaits: the index is moved in one go.
+    const kept = [...moved.keys()];
+    this.len = kept.map((n) => this.len[n]!);
+    this.seqs = kept.map((n) => this.seqs[n]!);
+    this.runOf = kept.map((n) => this.runOf[n]!);
+    this.at = at;
+    this.size = pos;
+    const remap = (list: number[]) => list.map((n) => moved.get(n)).filter((n): n is number => n !== undefined);
+    const dropped: RunId[] = [];
+    for (const [run, list] of this.runs) {
+      const next = remap(list);
+      if (next.length) this.runs.set(run, next);
+      else {
+        this.runs.delete(run);
+        this.order.delete(run);
+        this.summaries.delete(run);
+        dropped.push(run);
+      }
+    }
+    for (const [node, list] of this.byNode) {
+      const next = remap(list);
+      if (next.length) this.byNode.set(node, next);
+      else this.byNode.delete(node);
+    }
+    return dropped;
   }
 
   /** How many events it indexes. */
@@ -453,7 +613,10 @@ const exchange: Plugin<ExchangeConfig> = {
     let record: Record;
     if (config.journal) {
       const key = await keyOf(ctx, "exchange.jsonl", config.journal);
-      const file = new FileLog(config.journal, key ? recordCodec(key.key, "exchange.jsonl", config.journal) : PLAIN);
+      // At rest, with the vault's seal and forget: each run's content sealed with its own key (at-rest.ts).
+      const sealing = key && ctx.fiber.inject.includes("vault.seal") && ctx.fiber.inject.includes("vault.forget");
+      const sealer = sealing ? runSealer(ctx.get<VaultSeal>("vault.seal"), ctx.get<VaultForget>("vault.forget")) : undefined;
+      const file = new FileLog(config.journal, key ? recordCodec(key.key, "exchange.jsonl", config.journal) : PLAIN, sealer);
       await file.load();
       record = file;
     } else record = new Log();
@@ -474,6 +637,8 @@ const exchange: Plugin<ExchangeConfig> = {
     ctx.provide<ExchangeAppend>("exchange.append", () => ({
       async append(e) {
         const { event, done } = record.append(e);
+        // Streamed once kept: an event of a forgotten run goes nowhere.
+        if (!(await done)) return event;
         for (const w of [...watchers]) {
           if (!matches(w.filter, event)) continue;
           try {
@@ -482,10 +647,35 @@ const exchange: Plugin<ExchangeConfig> = {
             ctx.runtime.report(ctx.fiber, err);
           }
         }
-        await done;
         return event;
       },
     }));
+
+    // Forgetting a run, where the map declares actions: on a person's word, theirs only on a shared map.
+    if (ctx.fiber.inject.includes("action.register")) {
+      ctx.get<ActionRegister>("action.register").register({
+        name: FORGET_RUN,
+        title: "Forget an agent run for good",
+        doc:
+          "On a person's word only (authority of human, else exchange.authority). Everything the run's events said (prompts, tool input and output, replies, its title, task and checkout) goes from the exchange; where it is sealed, its key is destroyed, so no copy of the journal (a backup) opens it again. Anything more the run sends is not kept. On a run with the fact person, only that person may. The one thing here that can't be undone; the map's items and change sets are untouched.",
+        input: { type: "object", properties: { run: { type: "string" } }, required: ["run"], additionalProperties: false },
+        output: { type: "object", properties: { forgotten: { type: "string" } } },
+        async run(input, call) {
+          const run = (input as { run: string }).run;
+          if (call.authority.of !== "human") {
+            throw new Refused({ code: "exchange.authority", message: `Only a person forgets a run: an agent asks them, and runs ${FORGET_RUN} on their word (authority of "human").`, by: { plugin: "exchange" } });
+          }
+          const info = record.info(run);
+          if (!info) throw new Refused({ code: "exchange.unknown", message: `${run} is not a run the exchange keeps.`, by: { plugin: "exchange" } });
+          const owner = personOf(info);
+          if (owner && call.caller.actor?.id !== `person:${owner}`) {
+            throw new Refused({ code: "exchange.not_yours", message: "This run is another person's: only the person who began it can forget it.", by: { plugin: "exchange" } });
+          }
+          await record.forget(run);
+          return { forgotten: run };
+        },
+      });
+    }
 
     ctx.provide<ExchangeRead>("exchange.read", () => ({
       async runs(page) {
