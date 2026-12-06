@@ -104,8 +104,10 @@ function serveMap(map: string): Promise<{ served?: Served; code?: number | null;
     child.stdout.on("data", (c) => (out += c));
     child.stderr.on("data", (c) => (out += c));
     child.on("exit", (code) => ok({ code, out }));
+    // Up to 90 seconds for a slow machine; then it settles with what the server said, so a server that never
+    // answers fails the test with its output instead of leaving it waiting until the file's time runs out.
     const poll = async () => {
-      for (let i = 0; i < 120 && child.exitCode === null; i++) {
+      for (let i = 0; i < 360 && child.exitCode === null; i++) {
         const e = entryOf(map, home);
         if (e && e.pid === child.pid && e.port) {
           try {
@@ -115,6 +117,8 @@ function serveMap(map: string): Promise<{ served?: Served; code?: number | null;
         }
         await wait(250);
       }
+      if (child.exitCode === null) ok({ out: `${out}
+(no answer from ${map} after 90 seconds)` });
     };
     void poll();
   });
@@ -245,7 +249,16 @@ test("go with map live running sets nothing up again: it connects the folder it 
       const child = spawn(process.execPath, [join(root, "bin", "archipelago.mjs"), "go", "--no-open", ...args], { cwd: proj, env: { ...process.env, ARCHIPELAGO_HOME: home, INIT_CWD: "" }, windowsHide: true });
       child.stdout.on("data", (c) => (out += c));
       child.stderr.on("data", (c) => (out += c));
-      child.on("exit", (code) => ok({ code, out }));
+      // A go that hangs ends at a minute, and fails the test with what it said.
+      const limit = setTimeout(() => {
+        out += "
+(go was still running after 60 seconds)";
+        child.kill();
+      }, 60_000);
+      child.on("exit", (code) => {
+        clearTimeout(limit);
+        ok({ code, out });
+      });
     });
   const page = `map live: http://127.0.0.1:${live.served.port}/app/`;
   // A server that writes no files can't connect a folder: said in one line, and go still says where live is.
