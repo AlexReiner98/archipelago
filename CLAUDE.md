@@ -50,6 +50,9 @@ human or agent) when working in this repository. The
 - A view is built from `sdk/ui.ts` and follows [guide/ui.md](guide/ui.md):
   state in words, what needs the person first, one primary button. It is
   done when its screenshot passes the check there.
+- A plugin meant for a map a team shares runs there at a distance, with
+  `box` views and a short list of keys: read
+  [Plugins for a shared map](guide/shared-maps.md) before writing one.
 
 ## Checking a change
 

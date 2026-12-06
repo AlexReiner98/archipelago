@@ -45,6 +45,10 @@ To keep a plugin on a map, add its folder:
 `npm run map -- plugins add <dir> --map <name>`
 ([runtime](../runtime/README.md), "Plugin folders").
 
+`new` makes the trusted kind. A plugin meant for a map shared by a team
+runs at a distance there, with `box` views and a short list of keys: see
+[Plugins for a shared map](../guide/shared-maps.md) before you write it.
+
 ## What a plugin imports
 
 | From | What for |
