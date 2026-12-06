@@ -139,7 +139,10 @@ test("two servers for different maps run at once, on free ports nobody gave them
   // Each map's data is in the home: deleting the checkout takes no map with it.
   for (const s of [a.served, b.served]) {
     assert.equal(s.data, join(home, "maps", s.map));
-    assert.ok(existsSync(join(s.data, "postgres", "PG_VERSION")), "the map's database is in its data folder");
+    // The page answers before the plugins have all loaded: on a slow machine the database is made a moment later.
+    const db = join(s.data, "postgres", "PG_VERSION");
+    for (let i = 0; i < 80 && !existsSync(db); i++) await wait(250);
+    assert.ok(existsSync(db), "the map's database is in its data folder");
     const r = relative(root, s.data);
     assert.ok(r.startsWith("..") || isAbsolute(r), `${s.data} is inside the checkout`);
     assert.equal(s.checkout, root);
