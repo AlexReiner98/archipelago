@@ -32,7 +32,7 @@ import type { Facts, Place, RunInfo } from "../../spec/agent.ts";
 import { PLACES } from "../../spec/agent.ts";
 import type { Committed } from "../../spec/changeset.ts";
 import type { Authority, Dispose, Id, Json } from "../../spec/common.ts";
-import { Refused } from "../../spec/common.ts";
+import { META, Refused } from "../../spec/common.ts";
 import type { ExchangeRead } from "../../spec/exchange.ts";
 import type { Direction, GraphRead, GraphWatch, Item } from "../../spec/graph.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
@@ -130,6 +130,23 @@ const mcp: Plugin<McpConfig> = {
     const invoke = ctx.get<ActionInvoke>("action.invoke");
     const exchange = ctx.get<ExchangeRead>("exchange.read");
     const KIND = config.kind ?? "tool_text";
+    /**
+     * The graph as a run reads it: through a context that names the run's actor
+     * and run, so its reads are that actor's (`caller.as`, the database's
+     * `app.actor`), never this plugin's. A call whose run isn't known reads as
+     * this plugin, as before.
+     */
+    const reads = new Map<string, GraphRead>();
+    const readAs = (run: ToolRun | undefined): GraphRead => {
+      if (!run) return graph;
+      let r = reads.get(run.run);
+      if (!r) {
+        if (reads.size >= 256) reads.clear();
+        r = ctx.intercept({ [META.actor]: run.actor, [META.run]: run.run }).get<GraphRead>("graph.read");
+        reads.set(run.run, r);
+      }
+      return r;
+    };
 
     // ---- The map, held for query: every item and link of a type defined now.
     const items = new Map<Id, Row>();
@@ -436,7 +453,8 @@ const mcp: Plugin<McpConfig> = {
           required: ["ids"],
         },
         outputSchema: GET_OUTPUT,
-        async call(args) {
+        async call(args, run) {
+          const graph = readAs(run);
           const want = [...new Set(ids(args.ids))].slice(0, GET_MAX);
           if (!want.length) return no("Give ids.");
           const found = await graph.get(want);
@@ -485,7 +503,7 @@ const mcp: Plugin<McpConfig> = {
           },
         },
         outputSchema: QUERY_OUTPUT,
-        async call(args) {
+        async call(args, run) {
           const index: Index = current;
           const { items, links } = index;
           const limit = Math.max(1, Math.min(typeof args.limit === "number" ? Math.floor(args.limit) : QUERY_LIMIT, QUERY_MAX));
@@ -505,6 +523,9 @@ const mcp: Plugin<McpConfig> = {
           }
           more += Math.max(0, rows.length - limit);
           rows = rows.slice(0, limit);
+          // Found in this plugin's index, read again as the run: what the run's reads don't return isn't answered.
+          const seen = rows.length ? await readAs(run).get(rows.map((r) => r.id)) : [];
+          rows = rows.filter((_r, i) => !!seen[i]);
           const kept = new Set(rows.map((r) => r.id));
           const ls = [...links.values()].filter((l) => kept.has(l.from) && kept.has(l.to)).map((l) => ({ id: l.id, type: l.type, from: l.from, to: l.to }));
           // Why nothing (or less): the words no title holds, or the term that left nothing.

@@ -1,9 +1,10 @@
 # graph
 
-The graph: items and links in one SQLite database (`config.db`, opened
-through [runtime/sqlite.ts](../../runtime/sqlite.ts)), or in memory without
-one. Its `at-rest.ts` entry, which the server loads, keeps the database
-encrypted with the key `vault.store` gives it ([vault](../vault/README.md));
+The graph: items and links in the schema `graph` of the map's Postgres
+database (`config.store`: `{ dir }`, a folder Postgres runs in, or
+`{ url }`, a server), opened through
+[runtime/store.ts](../../runtime/store.ts), or in memory without one.
+Encryption at rest is the database's own, the vault's to key (issue #99);
 the tables inside stay plaintext, as the spec has them. Provides
 `graph.read`, `graph.all`, `graph.watch`, `graph.stage`, `graph.commit` and
 `graph.forget`
@@ -13,7 +14,9 @@ the tables inside stay plaintext, as the spec has them. Provides
   link ends indexed. Pages run in the order items were made, and no read
   returns more than `LIMIT_MAX`.
 - Commits go one at a time down the stages, in config-tree order, to the
-  store. The store applies a set whole, in one transaction, or refuses it
+  store. The store applies a set whole, in one transaction, numbered by
+  taking the next `seq` from a row that holds until it commits, so writers
+  in other processes are numbered in turn with no gaps. It refuses a set
   with `graph.conflict` (a `+` on a field holding another value, or a `-` of
   a value it doesn't hold).
 - The last `config.keep` (1000) committed sets are kept in the database, so
@@ -21,16 +24,18 @@ the tables inside stay plaintext, as the spec has them. Provides
   change set ids go on from where they were. Journalling them is history's.
 - `graph.forget` (edition 15), given to `history` alone: a forget's
   values in those kept sets become the digests the journal names, by set
-  and fact index, and a set's `reason` and `authority.basis`; the store
-  overwrites for real and truncates its write-ahead log
+  and fact index, and a set's `reason` and `authority.basis`; the table is
+  vacuumed after, so no old row version keeps what was overwritten
   ([vault](../../spec/vault.md), Forget).
 - `interchange.ts` writes a store out as change sets (JSON Lines of `+`
   facts) and reads them back in: the way a graph moves between stores.
   `node scripts/graph.ts` runs it by hand (export, import, from-json for the
-  old JSON file, counts). An export is in clear by design, and says so: a
-  store encrypted at rest opens with its map's key (`--keys`, else the
-  keys folder), and the copy written is outside the map, out of any
-  forget's reach ([vault](../../spec/vault.md), "Sync and export").
+  old JSON file, counts), given a map's Postgres folder or url. An export
+  is in clear by design, and says so: the copy written is outside the
+  map, out of any forget's reach ([vault](../../spec/vault.md), "Sync and export").
+- A watcher resuming `after` a cursor is caught up by reading the store,
+  which ends after `watch` returns; sets committed meanwhile follow, in
+  order, each once.
 - No schema and no history here: those are their own plugins, joining the
   chain as stages ([history](../history/README.md)).
 - `renamed.ts` reads what was written before spec edition 11, when a

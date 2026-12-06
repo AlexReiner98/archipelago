@@ -71,8 +71,8 @@ stays clear: the run, seq, time, place, direction, kind, node and plugin.
 
 `exchange.forget { run }` is an action, on a person's word only (authority
 of `human`). It destroys the run's key (`vault.forget`), so no copy of the
-journal, a backup included, opens what the run said again, and it takes
-the run's lines out of the journal. An event the run sends after is not
+record, a backup included, opens what the run said again, and it takes
+the run's events out of the record. An event the run sends after is not
 kept. On a run with the fact `person`, only that person may forget it. It
 is the one thing on the exchange that can't be undone, and it touches no
 item or change set on the map.

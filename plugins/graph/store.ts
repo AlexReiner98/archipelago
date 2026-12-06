@@ -1,7 +1,6 @@
 /**
- * The graph's store: items, links and the last committed change sets in
- * one SQLite database (runtime/sqlite.ts), encrypted at rest when it is
- * given its store key.
+ * The graph's store: items, links and the last committed change sets, in
+ * the schema `graph` of the map's Postgres database (runtime/store.ts).
  *
  * - `items` holds each item's fields as one JSON object. `n` is the order
  *   it was first made in, which is the stable order of every page; `type`,
@@ -11,10 +10,14 @@
  *   watchers resuming from a cursor. Journalling them is history's.
  * - `seen` keeps the type each id last had, after it is gone too, so a
  *   watcher by type hears of a removal.
+ * - `meta` holds `seq`, the number of the last committed set. A commit
+ *   takes the next one by updating that row, which holds it until the
+ *   commit ends: writers in any number of processes are numbered one after
+ *   another, with no gaps, in the order they commit.
  *
  * Every read is bounded. `apply` is all or nothing, in one transaction.
  */
-import { openStore, type Db, type Statement } from "../../runtime/sqlite.ts";
+import { map, migrate, type Query, type Sql, type Where } from "../../runtime/store.ts";
 import type { Committed, Fact, Proposed } from "../../spec/changeset.ts";
 import type { Cursor, Id, Json, Page, PageRequest } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
@@ -81,213 +84,198 @@ export function factsOf(id: Id, fields: Fields): Fact[] {
   return facts;
 }
 
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS items (
-  n INTEGER PRIMARY KEY AUTOINCREMENT,
-  id TEXT NOT NULL UNIQUE,
-  type TEXT,
-  src TEXT,
-  dst TEXT,
-  fields TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS items_type ON items (type, n);
-CREATE INDEX IF NOT EXISTS items_src ON items (src, type, n);
-CREATE INDEX IF NOT EXISTS items_dst ON items (dst, type, n);
-CREATE TABLE IF NOT EXISTS changes (seq INTEGER PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, type TEXT NOT NULL);
-`;
+/**
+ * The store's layout, a step at a time (runtime/store.ts `migrate`). Only
+ * ever added to. Fields are kept as `json`, not `jsonb`, so an item's fields
+ * come back in the order they were written, as they always have.
+ */
+export const MIGRATIONS = [
+  `CREATE TABLE {t:meta} (key text PRIMARY KEY, value bigint NOT NULL);
+   INSERT INTO {t:meta} (key, value) VALUES ('seq', 0);
+   CREATE TABLE {t:items} (
+     n integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+     id text NOT NULL UNIQUE,
+     type text,
+     src text,
+     dst text,
+     fields json NOT NULL
+   );
+   CREATE INDEX ON {t:items} (type, n);
+   CREATE INDEX ON {t:items} (src, type, n);
+   CREATE INDEX ON {t:items} (dst, type, n);
+   CREATE TABLE {t:changes} (seq bigint PRIMARY KEY, body json NOT NULL);
+   CREATE TABLE {t:seen} (id text PRIMARY KEY, type text NOT NULL);`,
+];
 
-/** The store's own layout, so a later one can tell what it opens. */
-const LAYOUT = "1";
+type Row = { n: number; id: string; fields: Fields };
 
-type Row = { n: number; id: string; fields: string };
+const readOnlyRefusal = () => new Refused({ code: "graph.read_only", message: "This store is read-only: nothing writes to it.", by: { plugin: "graph" } });
 
 export class Store {
-  readonly db: Db;
+  readonly sql: Sql;
   readonly readOnly: boolean;
-  private seq: number;
-  private readonly q: Record<string, Statement>;
-
   private readonly keep: number;
+  private seq = 0;
+  private readonly T: { meta: string; items: string; changes: string; seen: string };
 
-  /**
-   * `file` is the database; none, or `:memory:`, keeps it in memory.
-   * `readOnly` opens an existing one that nothing may write: an archive.
-   * `key` is its store key (`vault.store`): it is kept encrypted at rest.
-   */
-  constructor(file: string = ":memory:", keep = 1000, opts: { readOnly?: boolean; key?: string } = {}) {
+  private constructor(sql: Sql, keep: number, readOnly: boolean) {
+    this.sql = sql;
     this.keep = keep;
-    this.readOnly = !!opts.readOnly;
-    this.db = openStore(file, { readOnly: !!opts.readOnly, ...(opts.key ? { key: opts.key } : {}) });
-    if (!opts.readOnly) this.db.exec(SCHEMA);
-    const layout = this.db.prepare("SELECT value FROM meta WHERE key = 'layout'").get() as { value: string } | undefined;
-    if (!layout && !opts.readOnly) this.db.prepare("INSERT INTO meta (key, value) VALUES ('layout', ?)").run(LAYOUT);
-    else if (layout?.value !== LAYOUT) throw new Error(`graph store ${file} has layout ${layout?.value ?? "none"}; this plugin reads ${LAYOUT}`);
-    const s = this.db.prepare("SELECT value FROM meta WHERE key = 'seq'").get() as { value: string } | undefined;
-    this.seq = s ? Number(s.value) : 0;
-    const p = (sql: string) => this.db.prepare(sql);
-    // A read-only database refuses to prepare writes: those are left out, and apply refuses.
-    const w = (sql: string) => (opts.readOnly ? (undefined as unknown as Statement) : p(sql));
-    this.q = {
-      one: p("SELECT n, id, fields FROM items WHERE id = ?"),
-      many: p("SELECT id, fields FROM items WHERE id IN (SELECT value FROM json_each(?))"),
-      of: p("SELECT n, id, fields FROM items WHERE type = ? AND n > ? ORDER BY n LIMIT ?"),
-      out: p("SELECT n, id, fields FROM items WHERE src = ? AND (? IS NULL OR type = ?) AND n > ? ORDER BY n LIMIT ?"),
-      in: p("SELECT n, id, fields FROM items WHERE dst = ? AND (? IS NULL OR type = ?) AND n > ? ORDER BY n LIMIT ?"),
-      both: p("SELECT n, id, fields FROM items WHERE (src = ? OR dst = ?) AND (? IS NULL OR type = ?) AND n > ? ORDER BY n LIMIT ?"),
-      all: p("SELECT n, id, fields FROM items WHERE n > ? ORDER BY n LIMIT ?"),
-      insert: w("INSERT INTO items (id, type, src, dst, fields) VALUES (?, ?, ?, ?, ?)"),
-      update: w("UPDATE items SET type = ?, src = ?, dst = ?, fields = ? WHERE id = ?"),
-      remove: w("DELETE FROM items WHERE id = ?"),
-      seen: w("INSERT INTO seen (id, type) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET type = excluded.type"),
-      typeOf: p("SELECT type FROM seen WHERE id = ?"),
-      log: w("INSERT INTO changes (seq, body) VALUES (?, ?)"),
-      prune: w("DELETE FROM changes WHERE seq <= ?"),
-      since: p("SELECT seq, body FROM changes WHERE seq > ? ORDER BY seq LIMIT ?"),
-      setSeq: w("INSERT INTO meta (key, value) VALUES ('seq', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value"),
-      count: p("SELECT count(*) AS n FROM items"),
-      types: p("SELECT type, count(*) AS n FROM items GROUP BY type ORDER BY type"),
-    };
+    this.readOnly = readOnly;
+    this.T = { meta: sql.t("meta"), items: sql.t("items"), changes: sql.t("changes"), seen: sql.t("seen") };
   }
 
-  close(): void {
-    if (this.db.open) this.db.close();
+  /**
+   * Opens the graph's store in the map's database at `where` (none: a fresh
+   * map in memory), brought to the newest layout. `readOnly` refuses every
+   * write: an archive. `sql` opens it in a store already open, the map's.
+   */
+  static async open(where: Where | Sql = {}, keep = 1000, opts: { readOnly?: boolean } = {}): Promise<Store> {
+    const sql = "tx" in where ? where : await map(where)("graph");
+    await migrate(sql, MIGRATIONS);
+    const store = new Store(sql, keep, !!opts.readOnly);
+    store.seq = await store.lastSeq(sql);
+    return store;
+  }
+
+  private async lastSeq(q: Query): Promise<number> {
+    const [row] = await q.query<{ value: number }>(`SELECT value FROM ${this.T.meta} WHERE key = 'seq'`);
+    return Number(row?.value ?? 0);
+  }
+
+  close(): Promise<void> {
+    return this.sql.close();
   }
 
   /** Applies a change set whole, or throws `Refused` and changes nothing. */
-  apply(change: Proposed): Committed {
-    if (this.readOnly) throw new Refused({ code: "graph.read_only", message: "This store is read-only: nothing writes to it.", by: { plugin: "graph" } });
+  async apply(change: Proposed): Promise<Committed> {
+    if (this.readOnly) throw readOnlyRefusal();
     const ids = [...new Set(change.facts.map((f) => f[1]))];
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
+    const T = this.T;
+    const committed = await this.sql.tx(async (q) => {
+      // Taking the number first holds the row: the next writer waits here, and reads what this one left.
+      const [n] = await q.query<{ value: number }>(`UPDATE ${T.meta} SET value = value + 1 WHERE key = 'seq' RETURNING value`);
+      const seq = Number(n!.value);
       const now = new Map<Id, Fields>();
-      const rows = new Set<Id>();
-      for (const id of ids) {
-        const row = this.q.one!.get(id) as Row | undefined;
-        if (row) {
-          now.set(id, JSON.parse(row.fields) as Fields);
-          rows.add(id);
-        }
-      }
+      for (const r of await q.query<Row>(`SELECT id, fields FROM ${T.items} WHERE id = ANY($1)`, [ids])) now.set(r.id, r.fields);
       const touched = applyFacts(now, change.facts);
       for (const [id, f] of touched) {
         if (!f) {
-          if (rows.has(id)) this.q.remove!.run(id);
+          if (now.has(id)) await q.query(`DELETE FROM ${T.items} WHERE id = $1`, [id]);
           continue;
         }
         const type = f.type === undefined ? null : String(f.type);
         const link = typeof f.from === "string" && typeof f.to === "string";
-        const cols = [type, link ? (f.from as string) : null, link ? (f.to as string) : null, JSON.stringify(f)] as const;
-        if (rows.has(id)) this.q.update!.run(...cols, id);
-        else this.q.insert!.run(id, ...cols);
-        if (type !== null) this.q.seen!.run(id, type);
+        const cols = [type, link ? (f.from as string) : null, link ? (f.to as string) : null, JSON.stringify(f)];
+        if (now.has(id)) await q.query(`UPDATE ${T.items} SET type = $1, src = $2, dst = $3, fields = $4::json WHERE id = $5`, [...cols, id]);
+        else await q.query(`INSERT INTO ${T.items} (type, src, dst, fields, id) VALUES ($1, $2, $3, $4::json, $5)`, [...cols, id]);
+        if (type !== null) await q.query(`INSERT INTO ${T.seen} (id, type) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET type = excluded.type`, [id, type]);
       }
-      const seq = this.seq + 1;
-      const committed: Committed = { ...change, id: `c${seq}`, seq, committed: new Date().toISOString() };
-      this.q.log!.run(seq, JSON.stringify(committed));
-      if (seq > this.keep) this.q.prune!.run(seq - this.keep);
-      this.q.setSeq!.run(String(seq));
-      this.db.exec("COMMIT");
-      this.seq = seq;
-      return committed;
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
+      const done: Committed = { ...change, id: `c${seq}`, seq, committed: new Date().toISOString() };
+      await q.query(`INSERT INTO ${T.changes} (seq, body) VALUES ($1, $2::json)`, [seq, JSON.stringify(done)]);
+      if (seq > this.keep) await q.query(`DELETE FROM ${T.changes} WHERE seq <= $1`, [seq - this.keep]);
+      return done;
+    });
+    this.seq = Math.max(this.seq, committed.seq);
+    return committed;
   }
 
   /**
    * Forgotten values out of the sets it keeps (`graph.forget`, edition 15):
    * each fact named by its index, and the header's `reason` and
    * `authority.basis`, become the digest the journal holds for them. A set
-   * it no longer keeps is passed over. The store keeps no copy of what it
-   * overwrote: `secure_delete` (at rest), and its write-ahead log
-   * truncated after.
+   * it no longer keeps is passed over. The old row versions are vacuumed
+   * after, so the table keeps no copy of what was overwritten.
    */
-  forget(changes: readonly ForgetInSet[]): number {
-    if (this.readOnly) throw new Refused({ code: "graph.read_only", message: "This store is read-only: nothing writes to it.", by: { plugin: "graph" } });
-    let n = 0;
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      const one = this.db.prepare("SELECT body FROM changes WHERE seq = ?");
-      const put = this.db.prepare("UPDATE changes SET body = ? WHERE seq = ?");
+  async forget(changes: readonly ForgetInSet[]): Promise<number> {
+    if (this.readOnly) throw readOnlyRefusal();
+    const T = this.T;
+    const n = await this.sql.tx(async (q) => {
+      let n = 0;
       for (const c of changes) {
         const seq = Number(/^c(\d+)$/.exec(c.set)?.[1]);
-        const row = Number.isFinite(seq) ? (one.get(seq) as { body: string } | undefined) : undefined;
+        if (!Number.isFinite(seq)) continue;
+        const [row] = await q.query<{ body: Committed }>(`SELECT body FROM ${T.changes} WHERE seq = $1`, [seq]);
         if (!row) continue;
-        const body = JSON.parse(row.body) as Committed;
+        const body = row.body;
         for (const [i, d] of c.facts ?? []) {
           const f = body.facts[i];
           if (f) body.facts[i] = [f[0], f[1], f[2], d as unknown as Json];
         }
         if (c.reason) body.header.reason = c.reason as unknown as string;
         if (c.basis && body.header.authority) body.header.authority = { ...body.header.authority, basis: c.basis as unknown as string };
-        put.run(JSON.stringify(body), seq);
+        await q.query(`UPDATE ${T.changes} SET body = $1::json WHERE seq = $2`, [JSON.stringify(body), seq]);
         n++;
       }
-      this.db.exec("COMMIT");
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
-    if (!this.db.memory) this.db.pragma("wal_checkpoint(TRUNCATE)");
+      return n;
+    });
+    if (n) await this.sql.exec(`VACUUM ${T.changes}`);
     return n;
   }
 
-  get(ids: Id[]): (Item | null)[] {
+  async get(ids: Id[]): Promise<(Item | null)[]> {
     const want = ids.slice(0, LIMIT_MAX);
     const found = new Map<Id, Item>();
-    for (const r of this.q.many!.all(JSON.stringify(want)) as Row[]) found.set(r.id, itemOf(r.id, JSON.parse(r.fields)));
+    for (const r of await this.sql.query<Row>(`SELECT id, fields FROM ${this.T.items} WHERE id = ANY($1)`, [want])) found.set(r.id, itemOf(r.id, r.fields));
     return want.map((id) => found.get(id) ?? null);
   }
 
-  of(type: string, page?: PageRequest): Page<Item> {
+  async of(type: string, page?: PageRequest): Promise<Page<Item>> {
     const limit = limitOf(page);
-    return this.paged(this.q.of!.all(type, after(page), limit + 1) as Row[], limit);
+    return this.paged(await this.sql.query<Row>(`SELECT n, id, fields FROM ${this.T.items} WHERE type = $1 AND n > $2 ORDER BY n LIMIT $3`, [type, after(page), limit + 1]), limit);
   }
 
-  links(id: Id, opts: { type?: string; dir: Direction }, page?: PageRequest): Page<Link> {
+  async links(id: Id, opts: { type?: string; dir: Direction }, page?: PageRequest): Promise<Page<Link>> {
     const limit = limitOf(page);
-    const t = opts.type ?? null;
-    const rows =
-      opts.dir === "both"
-        ? this.q.both!.all(id, id, t, t, after(page), limit + 1)
-        : this.q[opts.dir]!.all(id, t, t, after(page), limit + 1);
-    return this.paged(rows as Row[], limit) as Page<Link>;
+    const end = opts.dir === "out" ? "src = $1" : opts.dir === "in" ? "dst = $1" : "(src = $1 OR dst = $1)";
+    const rows = await this.sql.query<Row>(
+      `SELECT n, id, fields FROM ${this.T.items} WHERE ${end} AND ($2::text IS NULL OR type = $2) AND n > $3 ORDER BY n LIMIT $4`,
+      [id, opts.type ?? null, after(page), limit + 1],
+    );
+    return this.paged(rows, limit) as Page<Link>;
   }
 
   /** Every item, a page at a time, in the order they were made: for export, not for plugins. */
-  all(page?: PageRequest): Page<Item> {
+  async all(page?: PageRequest): Promise<Page<Item>> {
     const limit = limitOf(page);
-    return this.paged(this.q.all!.all(after(page), limit + 1) as Row[], limit);
+    return this.paged(await this.sql.query<Row>(`SELECT n, id, fields FROM ${this.T.items} WHERE n > $1 ORDER BY n LIMIT $2`, [after(page), limit + 1]), limit);
   }
 
-  since(page?: PageRequest): Page<Committed> {
+  async since(page?: PageRequest): Promise<Page<Committed>> {
     const limit = limitOf(page);
-    const rows = this.q.since!.all(page?.after ? Number(page.after) : 0, limit + 1) as { seq: number; body: string }[];
-    const items = rows.slice(0, limit).map((r) => withHeaderNow(JSON.parse(r.body) as Committed));
+    const rows = await this.sql.query<{ seq: number; body: Committed }>(`SELECT seq, body FROM ${this.T.changes} WHERE seq > $1 ORDER BY seq LIMIT $2`, [
+      page?.after ? Number(page.after) || 0 : 0,
+      limit + 1,
+    ]);
+    const items = rows.slice(0, limit).map((r) => withHeaderNow(r.body));
     return rows.length > limit ? { items, next: String(items.at(-1)!.seq) } : { items };
   }
 
-  now(): Cursor {
+  /** The cursor of the last set committed: read from the database, so another writer's sets count. */
+  async now(): Promise<Cursor> {
+    this.seq = await this.lastSeq(this.sql);
     return String(this.seq);
   }
 
-  /** The type an id has or last had. */
-  typeOf(id: Id): string | undefined {
-    return (this.q.typeOf!.get(id) as { type: string } | undefined)?.type;
+  /** The types the ids have or last had. */
+  async typesOf(ids: readonly Id[]): Promise<Map<Id, string>> {
+    const rows = await this.sql.query<{ id: string; type: string }>(`SELECT id, type FROM ${this.T.seen} WHERE id = ANY($1)`, [[...new Set(ids)]]);
+    return new Map(rows.map((r) => [r.id, r.type]));
   }
 
   /** How many items there are, all told and by type. */
-  counts(): { items: number; types: Record<string, number> } {
+  async counts(): Promise<{ items: number; types: Record<string, number> }> {
     const types: Record<string, number> = {};
-    for (const r of this.q.types!.all() as { type: string | null; n: number }[]) types[String(r.type)] = r.n;
-    return { items: (this.q.count!.get() as { n: number }).n, types };
+    let items = 0;
+    for (const r of await this.sql.query<{ type: string | null; n: number }>(`SELECT type, count(*)::int AS n FROM ${this.T.items} GROUP BY type ORDER BY type`)) {
+      types[String(r.type)] = r.n;
+      items += r.n;
+    }
+    return { items, types };
   }
 
   private paged(rows: Row[], limit: number): Page<Item> {
-    const items = rows.slice(0, limit).map((r) => itemOf(r.id, JSON.parse(r.fields)));
+    const items = rows.slice(0, limit).map((r) => itemOf(r.id, r.fields));
     return rows.length > limit ? { items, next: String(rows[limit - 1]!.n) } : { items };
   }
 }

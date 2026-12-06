@@ -33,7 +33,7 @@ async function start(db?: string, stages: Plugin[] = []) {
   rt.onError = (_f, e) => errors.push(e);
   const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5)]! }) });
   await loader.apply([
-    { id: "graph", plugin: "graph.ts", config: db ? { db } : {} },
+    { id: "graph", plugin: "graph.ts", config: db ? { store: { dir: db } } : {} },
     ...stages.map((s) => ({ id: s.id, plugin: `${s.id}.ts` })),
     { id: "probe", plugin: "probe.ts" },
   ]);
@@ -150,7 +150,7 @@ test("watch is live and narrowed by ids, types and fields; a watcher by type hea
 
 test("the store outlives a restart: items, the cursor, and a watcher resuming after it", async () => {
   const dir = await mkdtemp(join(tmpdir(), "graph-"));
-  const db = join(dir, "graph.sqlite");
+  const db = join(dir, "postgres");
   try {
     let g = await start(db);
     await g.commit(set(["+", "a", "type", "task"]));
@@ -163,6 +163,8 @@ test("the store outlives a restart: items, the cursor, and a watcher resuming af
     assert.equal(await g.read.now(), "2");
     const heard: number[] = [];
     g.watch.watch({ after: cursor }, (c) => heard.push(c.seq));
+    // Catching up reads the database: it ends a moment after the watch begins.
+    for (let i = 0; i < 100 && !heard.length; i++) await new Promise((r) => setTimeout(r, 10));
     assert.deepEqual(heard, [2], "caught up from the cursor");
     const c = await g.commit(set(["+", "c", "type", "task"]));
     assert.equal(c.id, "c3", "ids go on from where they were");
@@ -211,31 +213,31 @@ test("the write chain: stages in config order, a check refuses before the store,
   }
 });
 
-test("the interchange format: a graph exported as change sets imports into another store as it was", () => {
-  const a = new Store();
-  const b = new Store();
+test("the interchange format: a graph exported as change sets imports into another store as it was", async () => {
+  const a = await Store.open();
+  const b = await Store.open();
   try {
     const items: [string, Record<string, import("../spec/common.ts").Json>][] = [];
     for (let i = 0; i < 1203; i++) items.push([`i${i}`, { type: i % 3 ? "node" : "loaded", title: `item ${i}`, props: { n: i, tags: ["x"] } }]);
     items.push(["l1", { type: "ref", from: "i1", to: "i2" }]);
-    importSets(a, setsOf(items, header));
-    const lines = toLines(exportSets(a, header));
+    await importSets(a, setsOf(items, header));
+    const lines = toLines(await exportSets(a, header));
     const sets = [...fromLines(lines)];
     assert.equal(sets.length, Math.ceil(1204 / LIMIT_MAX));
-    assert.deepEqual(importSets(b, sets), { sets: sets.length, facts: 1203 * 3 + 3 });
-    assert.deepEqual(b.counts(), a.counts());
-    assert.deepEqual(b.counts(), { items: 1204, types: { loaded: 401, node: 802, ref: 1 } });
-    for (let after: string | undefined, pa = a.all(), pb = b.all(); ; ) {
+    assert.deepEqual(await importSets(b, sets), { sets: sets.length, facts: 1203 * 3 + 3 });
+    assert.deepEqual(await b.counts(), await a.counts());
+    assert.deepEqual(await b.counts(), { items: 1204, types: { loaded: 401, node: 802, ref: 1 } });
+    for (let after: string | undefined, pa = await a.all(), pb = await b.all(); ; ) {
       assert.deepEqual(pb.items, pa.items);
       after = pa.next;
       if (!after) break;
-      pa = a.all({ after });
-      pb = b.all({ after: pb.next });
+      pa = await a.all({ after });
+      pb = await b.all({ after: pb.next });
     }
-    assert.deepEqual(b.links("i1", { dir: "out" }).items.map((l) => l.id), ["l1"]);
+    assert.deepEqual((await b.links("i1", { dir: "out" })).items.map((l) => l.id), ["l1"]);
   } finally {
-    a.close();
-    b.close();
+    await a.close();
+    await b.close();
   }
 });
 
@@ -260,22 +262,30 @@ test("what was written before spec edition 11 reads renamed: a header's and an e
 });
 
 test("a change set logged before spec edition 11 reads with its header's plugin", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "graph-renamed-"));
-  const db = join(dir, "g.sqlite");
+  const s = await Store.open();
   try {
-    const s = new Store(db);
-    s.apply(set(["+", "i1", "type", "node"]));
-    s.close();
+    await s.apply(set(["+", "i1", "type", "node"]));
     // Rewrite the logged body as edition 10 wrote it.
-    const { DatabaseSync } = await import("node:sqlite");
-    const raw = new DatabaseSync(db);
-    const row = raw.prepare("SELECT seq, body FROM changes").get() as { seq: number; body: string };
-    raw.prepare("UPDATE changes SET body = ? WHERE seq = ?").run(row.body.replace('"plugin":', '"pack":'), row.seq);
-    raw.close();
-    const again = new Store(db);
-    const [c] = again.since().items;
+    const T = s.sql.t("changes");
+    const [row] = await s.sql.query<{ seq: number; body: unknown }>(`SELECT seq, body FROM ${T}`);
+    await s.sql.query(`UPDATE ${T} SET body = $1::json WHERE seq = $2`, [JSON.stringify(row!.body).replace('"plugin":', '"pack":'), row!.seq]);
+    const [c] = (await s.since()).items;
     assert.deepEqual(c!.header.plugin, { id: "test" });
-    again.close();
+  } finally {
+    await s.close();
+  }
+});
+
+test("the store on disk: a map's database in a folder keeps its sets across a restart, and two stores of one map share it", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "graph-pg-"));
+  try {
+    const s = await Store.open({ dir });
+    await s.apply(set(["+", "i1", "type", "node"]));
+    await s.close();
+    const again = await Store.open({ dir });
+    assert.deepEqual((await again.get(["i1"]))[0]?.type, "node");
+    assert.equal(await again.now(), "1");
+    await again.close();
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

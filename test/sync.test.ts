@@ -310,7 +310,7 @@ test("history.verify: the log rebuilds the tables; a log begun late rebuilds the
   await a.write(make("y", "Y"));
   const v = await a.invoke("history.verify", {});
   assert.ok(v.ok);
-  if (v.ok) assert.deepEqual(v.output, { complete: true, begins: 1, now: 4, sets: 4, items: 1, differ: 0, examples: [] });
+  if (v.ok) assert.deepEqual(v.output, { chain: { holds: true, checked: 4, signed: 0, unsigned: 4 }, complete: true, begins: 1, now: 4, sets: 4, items: 1, differ: 0, examples: [] });
 
   const c = await map("late", { history: false, graphKeep: 1 });
   await c.write(make("early", "Before the journal"));
@@ -333,7 +333,7 @@ test("sets made before the journal was on the chain are taken into the log from 
   await c.addHistory();
   const v = await c.invoke("history.verify", {});
   assert.ok(v.ok);
-  if (v.ok) assert.deepEqual(v.output, { complete: true, begins: 1, now: 1, sets: 1, items: 1, differ: 0, examples: [] });
+  if (v.ok) assert.deepEqual(v.output, { chain: { holds: true, checked: 1, signed: 0, unsigned: 1 }, complete: true, begins: 1, now: 1, sets: 1, items: 1, differ: 0, examples: [] });
   await c.stop();
 });
 
@@ -432,4 +432,59 @@ test("a merge reaches a third map as a copy: that map's later edit to the droppe
   assert.equal((await a.fields("k"))?.note, "Said on the laptop");
   assert.equal(await a.fields("d"), null);
   for (const m of [a, b, c]) await m.stop();
+});
+
+test("the sync store is in the map's database: two servers opening one map keep one id, and pairs page in id order", async () => {
+  const { map: mapAt } = await import("../runtime/store.ts");
+  const { SyncStore } = await import("../plugins/sync/index.ts");
+  const at = mapAt();
+  const [one, two] = await Promise.all([SyncStore.open(await at("sync")), SyncStore.open(await at("sync"))]);
+  try {
+    assert.equal(one.id, two.id);
+    await one.pair("peer", [["b", "B"], ["a", "A"], ["c", "C"]]);
+    const page = await two.pairs("peer", undefined, 2);
+    assert.deepEqual(page, { items: [["a", "A"], ["b", "B"]], next: "b" });
+    assert.deepEqual((await two.pairs("peer", page.next, 2)).items, [["c", "C"]]);
+    await two.merge([["d", "k"], ["e", ""]]);
+    await one.merge([["d", ""]]);
+    assert.deepEqual((await one.merged(undefined, 10)).items, [["d", "k"], ["e", ""]]);
+    await one.mark({ id: "peer", name: "hosted", cursor: "c3", report: { in: 1 } });
+    assert.deepEqual(await two.peers(), [{ id: "peer", name: "hosted", cursor: "c3", report: { in: 1 } }]);
+  } finally {
+    await one.close();
+    await two.close();
+  }
+});
+
+test("the old SQLite key is refused with words, not run as a new map with a new id", async () => {
+  await assert.rejects(async () => sync.apply({} as never, { db: "sync.sqlite" } as never), /config\.db was the SQLite file/);
+});
+
+test("an old sync store moves in from SQLite: the map keeps its id, its peers, pairs and merges", async () => {
+  const { openStore } = await import("../runtime/sqlite.ts");
+  const { map: mapAt } = await import("../runtime/store.ts");
+  const { fromSqlite } = await import("../plugins/sync/move.ts");
+  const { SyncStore } = await import("../plugins/sync/index.ts");
+  const old = openStore(":memory:");
+  old.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE peers (id TEXT PRIMARY KEY, name TEXT NOT NULL, cursor TEXT, synced TEXT, report TEXT);
+    CREATE TABLE pairs (peer TEXT NOT NULL, mine TEXT NOT NULL, theirs TEXT NOT NULL, PRIMARY KEY (peer, mine));
+    CREATE TABLE merged (id TEXT PRIMARY KEY, keep TEXT NOT NULL);
+    INSERT INTO meta VALUES ('id', 'old-map-id');
+    INSERT INTO peers VALUES ('peer', 'hosted', 'c3', '2026-12-01T09:00:00Z', '{"in":1}');
+    INSERT INTO pairs VALUES ('peer', 'a', 'A');
+    INSERT INTO merged VALUES ('d', 'k');`);
+  const at = mapAt();
+  const sql = await at("sync");
+  try {
+    await fromSqlite(old, sql);
+    const s = await SyncStore.open(sql);
+    assert.equal(s.id, "old-map-id");
+    assert.deepEqual(await s.peers(), [{ id: "peer", name: "hosted", cursor: "c3", synced: "2026-12-01T09:00:00Z", report: { in: 1 } }]);
+    assert.deepEqual((await s.pairs("peer", undefined, 10)).items, [["a", "A"]]);
+    assert.deepEqual((await s.merged(undefined, 10)).items, [["d", "k"]]);
+  } finally {
+    old.close();
+    await sql.close();
+  }
 });

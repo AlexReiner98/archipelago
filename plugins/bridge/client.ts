@@ -12,6 +12,9 @@
  *
  * `bridge.link` says whether the stream is up now: `state()` is `open` or
  * `down`, and `watch(on)` calls `on` when it changes.
+ *
+ * On a shared map no one on this browser has signed in to, `/caps` says
+ * where to (`signin`): the page goes there, and loads nothing else.
  */
 import type { Dispose } from "../../spec/common.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
@@ -53,7 +56,11 @@ const client: Plugin<BridgeClientConfig> = {
       return out.value;
     };
 
-    const caps = (await (await fetch(url + "caps")).json()) as { keys: string[]; sync: Record<string, string> };
+    const caps = (await (await fetch(url + "caps")).json()) as { keys: string[]; sync: Record<string, string>; signin?: string };
+    if (caps.signin && typeof location !== "undefined") {
+      location.assign(new URL(caps.signin, url).href);
+      throw new Error("Sign in first: going to the sign-in page.");
+    }
     const watches = new Map<number, Watch>();
     let n = 0;
     let stream: string | undefined;

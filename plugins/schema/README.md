@@ -3,10 +3,23 @@
 A check stage on the graph's write chain ([spec](../../spec/graph.md)).
 Before calling `next`, it checks each change set against the types defined
 now (`types.read`, [spec](../../spec/types.md)). A set that doesn't fit is
-refused whole and **quarantined**: kept with what was wrong, in SQLite
-(`config.db`; encrypted at rest from its `at-rest.ts` entry,
-[vault](../vault/README.md)), or in memory without one. It is neither dropped nor applied
-on its own.
+refused whole and **quarantined**: kept with what was wrong, in the
+schema `schema` of the map's Postgres database (`config.store`: `{ dir }` or
+`{ url }`, [runtime/store.ts](../../runtime/store.ts)), or in memory
+without one. It is neither dropped nor applied on its own. The old
+`config.db` (a SQLite file) is refused with words: the map moves with
+`npm run vault -- migrate`. Encryption at rest is the database's.
+
+Its tables (`quarantine.ts`, numbered migrations): `quarantine` (a row per
+held set, with `item`, the first item it touches, and `items`, all of
+them, for row-level security to key on), `record` and `known` (per type;
+their `item` is null). Releasing or dropping a set settles it in one
+transaction, only while it is held, so two servers acting on one set at
+once can't both win.
+
+An old `schema.sqlite` moves in with `fromSqlite(old, sql)`
+([move.ts](move.ts)), which `npm run vault -- migrate` runs: held sets keep
+their numbers.
 
 | Action | Does |
 |---|---|

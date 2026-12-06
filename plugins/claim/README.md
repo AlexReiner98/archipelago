@@ -18,6 +18,7 @@ agent B ─ claim.take {…, wait_s} ─ waits ─ A ends ─▶ intent "add far
 | File | Runs | What it is |
 |---|---|---|
 | [plan.ts](plan.ts) | both | The plan as plain data: holds, intents, plans, rounds, paths, the words an agent hears |
+| [store.ts](store.ts) | server | What is not on the map, in the schema `claim` of the map's database: runs heard, holds on first write, files written, runs told, writes turned away, runs waiting |
 | [index.ts](index.ts) | server | The flavours `plan` and `intent`, two nodes, three actions, `claim.read`. Injects `agent.node`, `action.register`, `action.invoke`, `exchange.watch`, `graph.read`, `graph.watch`, `types.define` |
 | [view.ts](view.ts) | page | The page key `claim.plan` and the view **Shared plan** (below). Injects `claim.read`, `here.*`, `slot.fill` |
 
@@ -38,6 +39,24 @@ followed through `graph.watch`, so an intent closed on the map by anyone
 (a person's `items.set`, an undo) lets its files go at once. A hold taken on
 a file's first write is not a claim: it stays off the map and goes with its
 run.
+
+What is not on the map is in the map's database, not in the server's
+memory (`config.store`: `{ dir }` or `{ url }`, the schema `claim`,
+[store.ts](store.ts); none, in memory): the runs heard and when, holds on
+first write, the files each run wrote, the runs told how to claim, the
+writes turned away (the latest 50, and how many in all) and the runs
+waiting in `claim.take`. So two servers serving one map hold agents to one
+plan: a run heard on one is live on the other, a file held on first write
+there is refused here, and a quiet run lets go once, from whichever server
+expires it first. Each row has `item`, the item its run took on (its
+`task`), for row-level security. A restart no longer forgets the runs it
+heard: a run is live until it is quiet for `quiet_min`, whichever server
+heard it. `claim.read.plan()` answers a promise.
+
+Kept in the server: the open intents and plans as last read from the map
+(followed by `graph.watch`), each run's git branch (read once from its
+folder), and the wake-ups of runs waiting in `claim.take` (a wait also
+looks again every 5 s, so it sees a hold let go on another server).
 
 ## Nodes
 

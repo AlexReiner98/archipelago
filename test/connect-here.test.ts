@@ -51,7 +51,7 @@ async function tree(dir: string, opts: { writes: boolean; folder?: string; data?
   const data = opts.data ?? join(dir, "data");
   const named = { ...(opts.map ? { map: opts.map } : {}), maps: opts.maps ?? join(dir, "maps") };
   const config: Record<string, object> = {
-    ...(opts.data ? { graph: { db: join(data, "graph.sqlite") } } : {}),
+    ...(opts.data ? { graph: { store: { dir: join(data, "postgres") } } } : {}),
     connect: { hook: HOOK, mcp: MCP_URL, writes: opts.writes, home, ...named, ...(opts.folder ? { folder: opts.folder } : {}) },
     "connect-write": { hook: HOOK, mcp: MCP_URL, home, ledger: join(data, "connect.json"), ...named },
   };

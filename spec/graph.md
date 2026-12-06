@@ -97,7 +97,7 @@ Edition 15, proposed ([vault](vault.md)). The graph's tables are the
 projection and are not sealed: their file is encrypted at rest as a
 whole, as every store is ([vault](vault.md)). A forget retracts an item's content through
 the write chain like any change, so the items need nothing more; the store
-deletes for real (SQLite `secure_delete`). But the graph keeps its last
+deletes for real (the store's old row versions are vacuumed). But the graph keeps its last
 committed sets whole for `since` and `watch`, values and all.
 `graph.forget` replaces the values named there, by set and fact index, and
 a set's `reason` and `basis`, with the digest the journal holds for each.
@@ -108,7 +108,9 @@ It is given only to the provider of `history.forget`.
 `watch(filter, on)` calls `on` with every committed change set that
 touches the filter, in commit order, once it is applied. With `after` it
 catches up from that cursor first, so a watcher that drops can resume
-without missing anything. It returns the disposer that stops it. This is
+without missing anything. Catching up reads the store, so it may end after
+`watch` returns; sets committed meanwhile come after the ones caught up, in
+commit order, each once. It returns the disposer that stops it. This is
 what makes the harness view live.
 
 ## The write chain

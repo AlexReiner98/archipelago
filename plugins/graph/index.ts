@@ -1,5 +1,6 @@
 /**
- * The graph plugin: items and links in a SQLite store (store.ts), and the
+ * The graph plugin: items and links in the map's Postgres database
+ * (store.ts, runtime/store.ts), and the
  * write chain. Provides graph.read, graph.all (edition 12), graph.watch, graph.stage,
  * graph.commit and graph.forget (edition 15, to history alone) (spec/graph.md).
  *
@@ -8,6 +9,10 @@
  * one it is in memory. The last `config.keep` committed sets are kept with
  * it, for `since` and for watchers resuming from a cursor; the whole log is
  * history's. Node only.
+ *
+ * `config.store` says where the map's database is; none, in memory. Encryption at
+ * rest of that database is the vault's, as the database's own (issue #99):
+ * the graph no longer takes a store key.
  */
 import type { Committed, Proposed } from "../../spec/changeset.ts";
 import type { Caller, Cursor, Dispose } from "../../spec/common.ts";
@@ -15,14 +20,14 @@ import { byPosition } from "../../spec/common.ts";
 import type { GraphAll, GraphCommit, GraphForget, GraphRead, GraphStage, GraphWatch, Stage, WatchFilter } from "../../spec/graph.ts";
 import { Refused } from "../../spec/common.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
-import { keyOf } from "../vault/at-rest.ts";
+import type { Where } from "../../runtime/store.ts";
 import { Store } from "./store.ts";
 
 export { applyFacts } from "./store.ts";
 
 export interface GraphConfig {
-  /** The SQLite database the graph is kept in. None: in memory. */
-  db?: string;
+  /** Where the map's database is: a server's url, or a folder Postgres runs in. None: in memory. */
+  store?: Where;
   /** How many committed change sets to keep. Default 1000. */
   keep?: number;
 }
@@ -48,18 +53,22 @@ const graph: Plugin<GraphConfig> = {
   category: "system",
   async apply(ctx: Context, config: GraphConfig = {}) {
     // The JSON graph's key: a tree still naming it must fail, not run on an empty graph in memory.
-    if ("file" in config) throw new Error("graph: config.file was the JSON graph, now config.db (SQLite); move it with node scripts/graph.ts from-json, then import");
-    if (config.db) {
+    if ("file" in config) throw new Error("graph: config.file was the JSON graph; move it with node scripts/graph.ts from-json, then import");
+    // A SQLite file must fail, not run on an empty graph in memory.
+    if ("db" in config) throw new Error("graph: config.db was the SQLite file; the map's database is config.store now ({ dir } or { url }). Move a map with npm run vault -- migrate.");
+    if (config.store?.dir) {
       const { mkdir } = await import("node:fs/promises");
-      const { dirname } = await import("node:path");
-      await mkdir(dirname(config.db), { recursive: true });
+      await mkdir(config.store.dir, { recursive: true });
     }
-    const key = await keyOf(ctx, "graph.sqlite", config.db);
-    const store = new Store(config.db, config.keep ?? 1000, key ? { key: key.key } : {});
+    const store = await Store.open(config.store ?? {}, config.keep ?? 1000);
     const stages: { run: Stage; caller: Caller; n: number }[] = [];
     let stageN = 0;
     const watchers = new Set<{ filter: WatchFilter; on: (c: Committed, cursor: Cursor) => void }>();
-    const typeOf = (id: string) => store.typeOf(id);
+    /** The types of the ids a set touches, as the graph had them once it was applied, for watchers by type. */
+    const typesFor = async (c: Committed) => {
+      const types = await store.typesOf(c.facts.map((f) => f[1]));
+      return (id: string) => types.get(id);
+    };
 
     /** One commit at a time, so stages and the store see the graph as each set left it. */
     let queue: Promise<unknown> = Promise.resolve();
@@ -68,7 +77,8 @@ const graph: Plugin<GraphConfig> = {
     });
 
     const toStore = async (change: Proposed): Promise<Committed> => {
-      const committed = store.apply(change);
+      const committed = await store.apply(change);
+      const typeOf = watchers.size ? await typesFor(committed) : () => undefined;
       for (const w of [...watchers]) {
         if (!touches(w.filter, committed, typeOf)) continue;
         try {
@@ -115,17 +125,40 @@ const graph: Plugin<GraphConfig> = {
     ctx.provide<GraphWatch>("graph.watch", (_caller, from) => ({
       watch(filter, on): Dispose {
         return from.effect(() => {
-          const w = { filter, on };
-          if (filter.after !== undefined) {
+          if (filter.after === undefined) {
+            const w = { filter, on };
+            watchers.add(w);
+            return () => watchers.delete(w);
+          }
+          // Catching up reads the store, which takes time: sets committed meanwhile wait, and pass in order after.
+          let last = Number(filter.after) || 0;
+          let caught = false;
+          const waiting: [Committed, Cursor][] = [];
+          const deliver = (c: Committed, cursor: Cursor) => {
+            if (c.seq <= last) return;
+            last = c.seq;
+            on(c, cursor);
+          };
+          const w = { filter, on: (c: Committed, cursor: Cursor) => (caught ? deliver(c, cursor) : void waiting.push([c, cursor])) };
+          watchers.add(w);
+          let stopped = false;
+          void (async () => {
             let after: string | undefined = filter.after;
             do {
-              const page = store.since({ after, limit: 500 });
-              for (const c of page.items) if (touches(filter, c, typeOf)) on(c, String(c.seq));
+              const page = await store.since({ after, limit: 500 });
+              for (const c of page.items) {
+                if (stopped) return;
+                if (touches(filter, c, await typesFor(c))) deliver(c, String(c.seq));
+              }
               after = page.next;
             } while (after);
-          }
-          watchers.add(w);
-          return () => watchers.delete(w);
+            caught = true;
+            for (const [c, cursor] of waiting.splice(0)) if (!stopped) deliver(c, cursor);
+          })().catch((err) => ctx.runtime.report(ctx.fiber, err));
+          return () => {
+            stopped = true;
+            watchers.delete(w);
+          };
         });
       },
     }));
@@ -151,7 +184,7 @@ const graph: Plugin<GraphConfig> = {
         if (caller.plugin !== FORGETTER) {
           throw new Refused({ code: "graph.forget", message: `Only ${FORGETTER}, the provider of history.forget, digests the sets the graph keeps; not ${caller.plugin}.`, by: { plugin: "graph" } });
         }
-        store.forget(changes);
+        await store.forget(changes);
       },
     }));
   },

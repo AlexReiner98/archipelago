@@ -68,7 +68,9 @@ export function reportsElsewhere(folder: string, map: string | undefined, maps: 
   const args: unknown[] = Array.isArray(server?.args) ? server.args : [];
   const name = typeof args[0] === "string" && /proxy\.ts$/.test(args[0]) ? args[1] : undefined;
   if (typeof name !== "string" || !MAP_NAME.test(name) || name === map) return undefined;
-  return existsSync(join(mapDir(name, maps), "graph.sqlite")) ? name : undefined;
+  // A map there: its database (postgres/), or the SQLite files of one not yet moved.
+  const dir = mapDir(name, maps);
+  return existsSync(join(dir, "postgres", "PG_VERSION")) || existsSync(join(dir, "graph.sqlite")) ? name : undefined;
 }
 
 const refuse = (code: string, message: string) => new Refused({ code, message, by: { plugin: "connect" } });

@@ -9,7 +9,8 @@
  *    sets the person chose (`sets`).
  * 3. Every value sealed under those keys becomes its digest: the journal's
  *    entries, checkpoints and snapshots (`Journal.digest`), and the sets the
- *    graph keeps (`graph.forget`).
+ *    graph keeps (`graph.forget`). The journal's chain still holds: a
+ *    sealed value and its digest hash alike (chain.ts).
  *
  * Steps 2 and 3 run in the record stage once the forget's set is in the
  * journal, so the log says forgotten first; on load, `resume` finishes any
@@ -97,7 +98,7 @@ export function forgetting(deps: {
 
   /** Step 3 for these ids: the journal's values digested, then the graph's kept sets. */
   const digest = async (ids: readonly Id[]) => {
-    const changes = journal.digest(ids);
+    const changes = await journal.digest(ids);
     for (const part of chunks(changes)) await graphForget.forget(part);
     // A peer learns of it by its log: sync reads this set and runs history.forget there for the item it
     // pairs with (plugins/sync/run.ts, forgetOn; spec/vault.md, "Sync and export").
@@ -108,7 +109,9 @@ export function forgetting(deps: {
     const ids = [item, ...(await linksOf(item)).map((l) => l.id), ...sets];
     for (const part of chunks(ids)) await vault.forget(part);
     await digest(ids);
-    journal.forgotDone(item);
+    await journal.forgotDone(item);
+    // No copy left in the database's files: old row versions, free space, the write-ahead log (runtime/store.ts).
+    await journal.sql.scrub();
   };
 
   const isForgotten = async (id: Id) => (await forgotten.has([id])).length > 0;
@@ -119,7 +122,7 @@ export function forgetting(deps: {
     const links = await linksOf(item);
     const all: { id: Id; fields: Record<string, Json> }[] = [{ id: it.id, fields: it.fields }, ...links.map((l) => ({ id: l.id, fields: l.fields }))];
     // A field goes where the log holds it sealed: that is what its key can be forgotten from.
-    const sealed = journal.sealedOf(all.flatMap(({ id, fields }) => Object.keys(fields).map((f) => [id, f] as const)));
+    const sealed = await journal.sealedOf(all.flatMap(({ id, fields }) => Object.keys(fields).map((f) => [id, f] as const)));
     const goes: ForgetPlan["goes"] = [];
     const stays: ForgetPlan["stays"] = [{ id: it.id, field: "type" }];
     const facts: Fact[] = [];
@@ -167,21 +170,21 @@ export function forgetting(deps: {
     async after(committed) {
       if (committed.header.action !== FORGET) return;
       const items = committed.facts.filter(([op, , field, value]) => op === "+" && field === "forgotten" && value === true).map(([, id]) => id);
-      const pending = new Map(journal.pendingForgets().map((p) => [p.item, p.sets]));
+      const pending = new Map((await journal.pendingForgets()).map((p) => [p.item, p.sets]));
       for (const item of items) await finish(item, pending.get(item) ?? []);
     },
 
     async resume() {
       // A forget begun: its set committed (the item is marked), or never (the row only goes).
-      for (const p of journal.pendingForgets()) {
+      for (const p of await journal.pendingForgets()) {
         const [it] = await graph.get([p.item]);
         if (it?.fields.forgotten === true) await finish(p.item, p.sets);
-        else journal.forgotDone(p.item);
+        else await journal.forgotDone(p.item);
       }
       // An item the log marks forgotten whose key isn't tombstoned yet.
       let after: string | undefined;
       do {
-        const page = journal.forgetSets(FORGET, { limit: LIMIT_MAX, ...(after ? { after } : {}) });
+        const page = await journal.forgetSets(FORGET, { limit: LIMIT_MAX, ...(after ? { after } : {}) });
         for (const s of page.items) for (const item of s.items) if (!(await isForgotten(item))) await finish(item, []);
         after = page.next;
       } while (after);
@@ -190,7 +193,7 @@ export function forgetting(deps: {
       after = undefined;
       do {
         const page = await forgotten.since({ limit: LIMIT_MAX, ...(after ? { after } : {}) });
-        const done = journal.digestedOf(page.items.map((t) => t.id));
+        const done = await journal.digestedOf(page.items.map((t) => t.id));
         left.push(...page.items.map((t) => t.id).filter((id) => !done.has(id)));
         after = page.next;
       } while (after);
@@ -207,7 +210,7 @@ export function forgetting(deps: {
       const [it] = await graph.get([item]);
       const title = typeof it?.fields.title === "string" && it.fields.title.trim().length >= 3 ? it.fields.title.trim().toLowerCase() : undefined;
       const names = (text: unknown) => typeof text === "string" && (text.includes(item) || (!!title && text.toLowerCase().includes(title)));
-      const read = journal.entries({}, { limit, ...(page.after ? { after: page.after } : {}) });
+      const read = await journal.entries({}, { limit, ...(page.after ? { after: page.after } : {}) });
       // Only each set's reason and basis are opened: the facts aren't read.
       const said = await sealer.open(read.items.flatMap((e) => [
         { id: e.id, field: "reason", value: e.header.reason as Json },
@@ -237,14 +240,15 @@ export function forgetting(deps: {
       }
       const sets = [...new Set(input.sets ?? [])];
       if (sets.length > LIMIT_MAX) throw new Refused({ code: "history.ids", message: `At most ${LIMIT_MAX} sets.`, by });
-      const missing = sets.filter((s) => !journal.has(s));
+      const missing: string[] = [];
+      for (const s of sets) if (!(await journal.has(s))) missing.push(s);
       if (missing.length) throw new Refused({ code: "history.unknown", message: `Not in the journal: ${missing.join(", ")}.`, by, detail: missing });
       const p = await plan(input.item);
       if (p.it.fields.forgotten === true || (await isForgotten(input.item))) {
         throw new Refused({ code: CODES.forgotten, message: `${input.item} is forgotten already.`, by, detail: [{ id: input.item, field: "forgotten" }] });
       }
       // Kept before the commit, so a crash after it still forgets these sets with the item (resume).
-      journal.forgetting(input.item, sets);
+      await journal.forgetting(input.item, sets);
       const had = p.it.fields.forgotten;
       call.write([...p.facts, ...(had !== undefined ? ([["-", input.item, "forgotten", had]] as Fact[]) : []), ["+", input.item, "forgotten", true]]);
       return { item: input.item, fields: p.goes.length, links: p.links.length, sets: sets.length } as Json;

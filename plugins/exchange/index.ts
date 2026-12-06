@@ -1,31 +1,32 @@
 /**
  * The exchange plugin: one event per say, refusal and act, kept and streamed.
- * Provides exchange.append, exchange.read and exchange.watch (spec/exchange.md).
+ * Provides exchange.append, exchange.read, exchange.watch and (edition 17)
+ * exchange.person (spec/exchange.md).
  *
- * Without a journal (a test, a page), events are kept in memory (`Log`).
- * When `config.journal` names a file, events are appended to it as JSON
- * lines (sealed records, from the at-rest entry: plugins/vault/records.ts)
- * and read back on load, so the record outlives a restart, and memory
- * keeps no event at all (`FileLog`): only where each one's line is, which
- * runs and nodes it belongs to, and each run's summary (its begins merged,
- * its end, its last time). A page of events is read back from the file, a
- * line at a time. Loading streams the file the same way. So the heap holds
- * an index of the record, never the record: a hosted map's journal of
- * 180,000 events (300 MB) is a few MB of it.
+ * Events and runs are rows in the schema `exchange` of the map's Postgres
+ * database (runtime/store.ts; `config.store`, none: in memory), so the
+ * record outlives a restart, and two servers serving one map keep one
+ * record: an event's seq is taken in its run's row, in the append's
+ * transaction, so appends to one run from anywhere are numbered in turn.
+ * Memory keeps nothing of the record. Each row has `item`, the item the
+ * run took on (its `task`), for row-level security to key on, and each run
+ * its `person`, the person who began it on a shared map.
  *
  * Runs are kept for `config.keepDays` (90 by default) after their last
- * event, then dropped whole (`prune`), on load and every hour: the record
- * of what passed with agents is not kept for good.
+ * event, then dropped whole (`prune`), on load and every hour.
  *
- * Edition 17: exchange.person, the record as one person sees it on a map
- * several people share: only the runs whose fact `person` is theirs.
+ * At rest (at-rest.ts, with `vault.seal` and `vault.forget`), each event's
+ * content (`text`, `act`, `detail`) is sealed with its run's own key, and a
+ * run's begins with it; `exchange.forget` destroys that key and drops the
+ * run, and what the run sends after is not kept.
+ *
+ * The old journal file (`config.journal`, JSON lines) is refused with
+ * words; `importJournal` (journal.ts) moves one into the tables.
  */
 import type { RunId, RunInfo } from "../../spec/agent.ts";
+import type { ActionRegister } from "../../spec/action.ts";
 import type { Dispose, Json, Page, PageRequest } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
-import type { ActionRegister } from "../../spec/action.ts";
-import type { Sealed, VaultForget, VaultSeal } from "../../spec/vault.ts";
-import { CODES } from "../../spec/vault.ts";
 import type {
   ExchangeAppend,
   ExchangeEvent,
@@ -35,14 +36,14 @@ import type {
   ExchangeWatch,
 } from "../../spec/exchange.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
+import type { Sealed, VaultForget, VaultSeal } from "../../spec/vault.ts";
+import { CODES } from "../../spec/vault.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
-import { eventNow } from "../graph/renamed.ts";
-import { keyOf } from "../vault/at-rest.ts";
-import { PLAIN, recordCodec, type LineCodec } from "../vault/records.ts";
+import { map, migrate, type Query, type Sql, type Where } from "../../runtime/store.ts";
 
 export interface ExchangeConfig {
-  /** A file to keep events in, one JSON object per line. Node only. */
-  journal?: string;
+  /** Where the map's database is (runtime/store.ts): `{ dir }` or `{ url }`. None: in memory. */
+  store?: Where | Sql;
   /**
    * How many days a run is kept after its last event (default KEEP_DAYS).
    * Older runs are dropped whole, on load and every hour. 0 keeps every run for good.
@@ -56,8 +57,8 @@ export const FORGET_RUN = "exchange.forget";
 /** How many days a run is kept after its last event, unless the config says otherwise. */
 export const KEEP_DAYS = 90;
 
-type Watcher = { filter: ExchangeFilter; on: (event: ExchangeEvent) => void };
-type NewEvent = Omit<ExchangeEvent, "id" | "seq"> & Partial<Pick<ExchangeEvent, "id" | "seq">>;
+type Watcher = { filter: ExchangeFilter; on: (event: ExchangeEvent) => void; person?: string };
+export type NewEvent = Omit<ExchangeEvent, "id" | "seq"> & Partial<Pick<ExchangeEvent, "id" | "seq">>;
 
 function limitOf(page?: PageRequest): number {
   return Math.max(1, Math.min(page?.limit ?? 100, LIMIT_MAX));
@@ -71,27 +72,35 @@ function matches(f: ExchangeFilter, e: ExchangeEvent): boolean {
   return true;
 }
 
-/** Pages a list by index; the cursor is the index to start at. */
-function pageOf<T>(list: T[], page?: PageRequest): Page<T> {
-  const start = page?.after ? Number(page.after) : 0;
-  const end = start + limitOf(page);
-  const items = list.slice(start, end);
-  return end < list.length ? { items, next: String(end) } : { items };
+/** A run's summary as its events arrive: begins merged, the first's start, an end after the last begin, the last time. */
+export interface Summary {
+  merged?: RunInfo;
+  started?: string;
+  ended?: string;
+  last?: string;
 }
 
-/** What the plugin needs of a record, in memory or in a file. */
-interface Record {
-  readonly order: Set<RunId>;
-  info(run: RunId): RunInfo | undefined;
-  /** Records an event; `done` once it is kept (written, with a journal), false when it isn't (its run is forgotten). */
-  append(e: NewEvent): { event: ExchangeEvent; done: Promise<boolean> };
-  events(run: RunId, page?: PageRequest): Promise<Page<ExchangeEvent>>;
-  /** A node's events, newest first; with `keep`, only those of the runs it keeps. */
-  said(node: string, page?: PageRequest, keep?: (run: RunId) => boolean): Promise<Page<ExchangeEvent>>;
-  /** Drops every run whose last event is before `before` (ms since 1970), whole; gives the runs dropped. */
-  prune(before: number): Promise<RunId[]>;
-  /** Forgets a run for good: its events gone, and any it sends later not kept. */
-  forget(run: RunId): Promise<void>;
+/** The summary after one more event. */
+export function see(s: Summary, e: ExchangeEvent): Summary {
+  const out: Summary = { ...s };
+  if (e.kind === "begin" && e.detail) {
+    const d = e.detail as unknown as RunInfo;
+    if (!out.merged) out.started = d.started;
+    out.merged = Object.assign({}, out.merged, d);
+    out.ended = undefined;
+  } else if (e.kind === "end" && out.merged) out.ended = e.time;
+  out.last = e.time;
+  return out;
+}
+
+/**
+ * A run as its `begin` events recorded it: a later one says more (a title,
+ * its task) and keeps when the first began. With its end if one came after
+ * its last begin: a run that begins again (a server restart) is open again.
+ */
+export function infoOf(s: Summary): RunInfo | undefined {
+  if (!s.merged) return undefined;
+  return { ...s.merged, started: s.started!, ...(s.ended ? { ended: s.ended } : {}), ...(s.last ? { last: s.last } : {}) };
 }
 
 /** The person a run is, by its fact `person` (spec/exchange.ts, ExchangePerson); undefined for a run with none. */
@@ -100,129 +109,16 @@ export function personOf(info: RunInfo | undefined): string | undefined {
   return typeof p === "string" && p ? p : undefined;
 }
 
-/** A run's summary as its events arrive: begins merged, the first's start, an end after the last begin, the last time. */
-class RunSummary {
-  private merged: RunInfo | undefined;
-  private started: string | undefined;
-  private ended: string | undefined;
-  private last: string | undefined;
-  see(e: ExchangeEvent): void {
-    if (e.kind === "begin" && e.detail) {
-      const d = e.detail as unknown as RunInfo;
-      if (!this.merged) this.started = d.started;
-      this.merged = Object.assign({}, this.merged, d);
-      this.ended = undefined;
-    } else if (e.kind === "end" && this.merged) this.ended = e.time;
-    this.last = e.time;
-  }
-  /** When it was last heard from, in ms; NaN when never. */
-  get lastMs(): number {
-    return this.last ? Date.parse(this.last) : NaN;
-  }
-  info(): RunInfo | undefined {
-    if (!this.merged) return undefined;
-    return { ...this.merged, started: this.started!, ...(this.ended ? { ended: this.ended } : {}), ...(this.last ? { last: this.last } : {}) };
-  }
-}
-
-/** The record in memory, for a map with no journal. */
-export class Log implements Record {
-  /** Events per run, in seq order. */
-  readonly runs = new Map<RunId, ExchangeEvent[]>();
-  /** Runs by their last event: the one that acted last is last. */
-  readonly order = new Set<RunId>();
-  /** Events per node, oldest first. */
-  readonly byNode = new Map<string, ExchangeEvent[]>();
-  private readonly summaries = new Map<RunId, RunSummary>();
-
-  add(e: NewEvent): ExchangeEvent {
-    let list = this.runs.get(e.run);
-    if (!list) {
-      list = [];
-      this.runs.set(e.run, list);
-    }
-    this.order.delete(e.run);
-    this.order.add(e.run);
-    const seq = e.seq ?? list.length + 1;
-    const event: ExchangeEvent = { ...e, seq, id: e.id ?? `${e.run}:${seq}` };
-    list.push(event);
-    if (event.node) {
-      const n = this.byNode.get(event.node) ?? [];
-      n.push(event);
-      this.byNode.set(event.node, n);
-    }
-    const s = this.summaries.get(e.run) ?? new RunSummary();
-    s.see(event);
-    this.summaries.set(e.run, s);
-    return event;
-  }
-
-  /**
-   * A run as its `begin` events recorded it: a later one says more (a
-   * title, its task) and keeps when the first began. With its end if one
-   * came after its last begin: a run that begins again (a server restart)
-   * is open again.
-   */
-  info(run: RunId): RunInfo | undefined {
-    return this.summaries.get(run)?.info();
-  }
-
-  /** Runs forgotten: their events are not kept. */
-  private readonly forgotten = new Set<RunId>();
-
-  append(e: NewEvent) {
-    if (this.forgotten.has(e.run)) {
-      const seq = e.seq ?? (this.runs.get(e.run)?.length ?? 0) + 1;
-      return { event: { ...e, seq, id: e.id ?? `${e.run}:${seq}` }, done: Promise.resolve(false) };
-    }
-    return { event: this.add(e), done: Promise.resolve(true) };
-  }
-
-  async forget(run: RunId) {
-    this.forgotten.add(run);
-    this.drop(new Set([run]));
-  }
-
-  async events(run: RunId, page?: PageRequest) {
-    return pageOf(this.runs.get(run) ?? [], page);
-  }
-
-  async said(node: string, page?: PageRequest, keep?: (run: RunId) => boolean) {
-    const list = [...(this.byNode.get(node) ?? [])].reverse();
-    return pageOf(keep ? list.filter((e) => keep(e.run)) : list, page);
-  }
-
-  async prune(before: number) {
-    return this.drop(expired(this.summaries, before));
-  }
-
-  private drop(gone: Set<RunId>): RunId[] {
-    if (!gone.size) return [];
-    for (const run of gone) {
-      this.runs.delete(run);
-      this.order.delete(run);
-      this.summaries.delete(run);
-    }
-    for (const [node, list] of this.byNode) {
-      const kept = list.filter((e) => !gone.has(e.run));
-      if (kept.length) this.byNode.set(node, kept);
-      else this.byNode.delete(node);
-    }
-    return [...gone];
-  }
-}
-
-/** The runs last heard from before `before` (ms). */
-function expired(summaries: Map<RunId, RunSummary>, before: number): Set<RunId> {
-  const gone = new Set<RunId>();
-  for (const [run, s] of summaries) if (s.lastMs < before) gone.add(run);
-  return gone;
-}
+/** The item a run took on: the row-level security key of its events. */
+const itemOf = (merged: RunInfo | undefined): string | null => {
+  const task = merged?.task ?? merged?.facts?.task;
+  return typeof task === "string" && task ? task : null;
+};
 
 /**
- * How a journal seals each event's content with its run's own key, so
+ * How the record seals each event's content with its run's own key, so
  * forgetting the run (destroying the key) makes it unreadable wherever the
- * journal is kept, backups too. Made from `vault.seal` and `vault.forget`
+ * database is kept, backups too. Made from `vault.seal` and `vault.forget`
  * (`runSealer`); a test may give its own.
  */
 export interface RunSealer {
@@ -264,8 +160,8 @@ export function runSealer(seal: VaultSeal, forget: VaultForget): RunSealer {
 /** What of an event is sealed: what was said and done, and the begin's run (its title, task, checkout). */
 const CONTENT = ["text", "act", "detail"] as const;
 
-/** An event as a line keeps it: its content under `$s` when sealed. */
-type Kept = Omit<ExchangeEvent, (typeof CONTENT)[number]> & Partial<Pick<ExchangeEvent, (typeof CONTENT)[number]>> & { $s?: Sealed };
+/** An event as its row keeps it: its content under `$s` when sealed. */
+export type Kept = Omit<ExchangeEvent, (typeof CONTENT)[number]> & Partial<Pick<ExchangeEvent, (typeof CONTENT)[number]>> & { $s?: Sealed };
 
 function contentOf(e: ExchangeEvent): Json | undefined {
   const c: { [k: string]: Json } = {};
@@ -279,329 +175,296 @@ function withoutContent(e: ExchangeEvent): Kept {
   return out;
 }
 
+/** A run's merged begins as its row keeps them: in clear, or sealed with the run's key. */
+type MergedRow = RunInfo | { $s: Sealed } | null;
+const isSealed = (v: unknown): v is { $s: Sealed } => !!v && typeof v === "object" && "$s" in v;
+
+/** The store's layout, a step at a time (runtime/store.ts `migrate`). Only ever added to. */
+export const MIGRATIONS = [
+  `CREATE TABLE {t:runs} (
+     run text PRIMARY KEY,
+     item text,
+     n bigint NOT NULL DEFAULT 0,
+     count integer NOT NULL DEFAULT 0,
+     summary json NOT NULL DEFAULT '{}',
+     shown boolean NOT NULL DEFAULT false
+   );
+   CREATE INDEX ON {t:runs} (shown, n);
+   CREATE TABLE {t:events} (
+     n bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+     run text NOT NULL,
+     seq integer NOT NULL,
+     item text,
+     node text,
+     body json NOT NULL,
+     UNIQUE (run, seq)
+   );
+   CREATE INDEX ON {t:events} (node, n);
+   CREATE INDEX ON {t:events} (item);`,
+  // Edition 17: each run's person, its begins apart (sealed at rest), its last time for keepDays, and the runs forgotten.
+  `ALTER TABLE {t:runs} ADD COLUMN person text;
+   ALTER TABLE {t:runs} ADD COLUMN merged json;
+   ALTER TABLE {t:runs} ADD COLUMN started text;
+   ALTER TABLE {t:runs} ADD COLUMN ended text;
+   ALTER TABLE {t:runs} ADD COLUMN last text;
+   ALTER TABLE {t:runs} ADD COLUMN last_ms bigint;
+   UPDATE {t:runs} SET
+     merged = summary->'merged',
+     started = summary->>'started',
+     ended = summary->>'ended',
+     last = summary->>'last',
+     last_ms = (extract(epoch FROM (summary->>'last')::timestamptz) * 1000)::bigint,
+     person = NULLIF(summary->'merged'->'facts'->>'person', '');
+   ALTER TABLE {t:runs} DROP COLUMN summary;
+   CREATE INDEX ON {t:runs} (person, n);
+   CREATE INDEX ON {t:runs} (last_ms);
+   CREATE TABLE {t:forgotten} (run text PRIMARY KEY);`,
+];
+
+/** What an append did: the event as numbered, whether it was kept (not when its run is forgotten), and its run's person. */
+export interface Appended {
+  event: ExchangeEvent;
+  kept: boolean;
+  person?: string;
+}
+
+type RunRow = { run: string; n: number; merged: MergedRow; started: string | null; ended: string | null; last: string | null };
+
 /**
- * The record in a journal file. Memory holds, per event, where its line is
- * (its first byte and its length) and its seq; per run and per node, its
- * events' numbers in order; and each run's summary. Events are read back
- * from the file a page at a time.
- *
- * With a `RunSealer`, each event's content (`text`, `act`, `detail`) is
- * sealed with its run's key before it is written, and opened as a page is
- * read; a line from before is read as it is. An event of a run whose key is
- * forgotten is not kept.
+ * The record: runs and their events, in the map's database. `runs` keeps
+ * each run's begins merged (`merged`), when it started, ended and was last
+ * heard from, how many events it has (the last seq), its person, and `n`,
+ * the number of its latest event, which orders runs newest first; `shown`
+ * once a begin made it a run to list.
  */
-export class FileLog implements Record {
-  readonly file: string;
-  readonly order = new Set<RunId>();
-  /** Event numbers per run, in seq order, and per node, oldest first. */
-  readonly runs = new Map<RunId, number[]>();
-  readonly byNode = new Map<string, number[]>();
-  private readonly summaries = new Map<RunId, RunSummary>();
-  /** Per run, the seq the last event appended was given: written or still queued. */
-  private readonly seqOf = new Map<RunId, number>();
-  /** Runs forgotten while this runs: their events are not kept. */
-  private readonly forgotten = new Set<RunId>();
-  /** Per event, by its number: where its line starts, how long it is (newline left out), its seq. */
-  private at: number[] = [];
-  private len: number[] = [];
-  private seqs: number[] = [];
-  /** Per event, by its number: its run. */
-  private runOf: RunId[] = [];
-  /** The file's length: every line indexed is written. */
-  private size = 0;
-  private queue: Promise<unknown> = Promise.resolve();
-
-  /** How a line is kept: as it is, or sealed with the store's key (`recordCodec`). */
-  private readonly codec: LineCodec;
+export class ExchangeStore {
+  readonly sql: Sql;
   private readonly sealer: RunSealer | undefined;
+  private readonly T: { runs: string; events: string; forgotten: string };
 
-  constructor(file: string, codec: LineCodec = PLAIN, sealer?: RunSealer) {
-    this.file = file;
-    this.codec = codec;
+  private constructor(sql: Sql, sealer?: RunSealer) {
+    this.sql = sql;
     this.sealer = sealer;
+    this.T = { runs: sql.t("runs"), events: sql.t("events"), forgotten: sql.t("forgotten") };
   }
 
-  /** Runs `fn` once everything queued before it is done, and holds what is queued after until it is. */
-  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
-    const p = this.queue.then(fn);
-    this.queue = p.catch(() => {});
-    return p;
+  /** Opens the record in the map's database at `where` (none: a fresh map in memory), or in a store already open; with a sealer, at rest. */
+  static async open(where: Where | Sql = {}, sealer?: RunSealer): Promise<ExchangeStore> {
+    const sql = "tx" in where ? where : await map(where)("exchange");
+    await migrate(sql, MIGRATIONS);
+    return new ExchangeStore(sql, sealer);
   }
 
-  /** A run's summary sees an event: its order among runs, its begins, its end, its last time. */
-  private see(e: ExchangeEvent): void {
-    this.order.delete(e.run);
-    this.order.add(e.run);
-    const s = this.summaries.get(e.run) ?? new RunSummary();
-    s.see(e);
-    this.summaries.set(e.run, s);
+  close(): Promise<void> {
+    return this.sql.close();
   }
 
-  /** Indexes an event at its line's place. */
-  private place(e: Pick<ExchangeEvent, "run" | "seq" | "node">, at: number, len: number): void {
-    const n = this.at.length;
-    this.at.push(at);
-    this.len.push(len);
-    this.seqs.push(e.seq);
-    this.runOf.push(e.run);
-    const list = this.runs.get(e.run) ?? [];
-    list.push(n);
-    this.runs.set(e.run, list);
-    if (e.node) {
-      const byNode = this.byNode.get(e.node) ?? [];
-      byNode.push(n);
-      this.byNode.set(e.node, byNode);
+  /** Records an event in a transaction of its own: numbered after the run's last, its run's summary moved on. */
+  append(e: NewEvent): Promise<Appended> {
+    return this.sql.tx((q) => this.add(q, e));
+  }
+
+  private noVault(): Error {
+    return new Error("exchange: the record holds sealed events, and this exchange has no vault to open them");
+  }
+
+  /** A run's merged begins, opened. */
+  private async opened(rows: { run: string; merged: MergedRow }[]): Promise<(RunInfo | undefined)[]> {
+    const sealed = rows.map((r, i) => ({ r, i })).filter(({ r }) => isSealed(r.merged));
+    const out = rows.map((r) => (r.merged && !isSealed(r.merged) ? r.merged : undefined));
+    if (!sealed.length) return out;
+    if (!this.sealer) throw this.noVault();
+    for (let k = 0; k < sealed.length; k += LIMIT_MAX) {
+      const part = sealed.slice(k, k + LIMIT_MAX);
+      const got = await this.sealer.open(part.map(({ r }) => ({ run: r.run, value: (r.merged as { $s: Sealed }).$s })));
+      part.forEach(({ i }, j) => (out[i] = got[j] as RunInfo | undefined));
     }
+    return out;
   }
 
-  /** An event as the record gives it: a seq and an id even on a line from before they were written. */
-  private complete(e: ExchangeEvent, seq: number): ExchangeEvent {
-    const s = e.seq ?? seq;
-    return { ...e, seq: s, id: e.id ?? `${e.run}:${s}` };
+  /** Events as their rows keep them, their content opened. */
+  private async events_(kept: Kept[]): Promise<ExchangeEvent[]> {
+    const sealed = kept.filter((e) => e.$s);
+    if (sealed.length && !this.sealer) throw this.noVault();
+    const got = sealed.length ? await this.sealer!.open(sealed.map((e) => ({ run: e.run, value: e.$s! }))) : [];
+    let j = 0;
+    return kept.map((e) => {
+      if (!e.$s) return e as ExchangeEvent;
+      const { $s: _, ...rest } = e;
+      return { ...rest, ...((got[j++] ?? {}) as object) } as ExchangeEvent;
+    });
   }
 
   /**
-   * Streams the file in, a line at a time. A missing file is an empty
-   * record. A sealed begin is opened after, a page at a time, and each
-   * run's summary is made from its begins and ends in order.
+   * Records an event in a transaction already open (`importJournal` moves a
+   * journal in one). An event of a forgotten run is numbered and not kept.
+   * A row given already sealed (`$s`, from an old journal) is kept as it is.
    */
-  async load(): Promise<void> {
-    const { createReadStream } = await import("node:fs");
-    const { stat } = await import("node:fs/promises");
-    try {
-      await stat(this.file);
-    } catch {
-      return;
-    }
-    /** Per run, its begins and ends in order (a sealed begin opened later), and its last time. */
-    const marks = new Map<RunId, { kind: "begin" | "end"; time: string; detail?: Json; sealed?: Sealed }[]>();
-    const last = new Map<RunId, string>();
-    let at = 0;
-    let rest = Buffer.alloc(0);
-    const take = (line: Buffer, start: number) => {
-      const text = line.toString("utf8");
-      if (!text.trim()) return;
-      const raw = eventNow(JSON.parse(this.codec.decode(text)) as ExchangeEvent) as Kept;
-      const seq = raw.seq ?? (this.runs.get(raw.run)?.length ?? 0) + 1;
-      this.place({ run: raw.run, seq, ...(raw.node ? { node: raw.node } : {}) }, start, line.length);
-      this.seqOf.set(raw.run, seq);
-      this.order.delete(raw.run);
-      this.order.add(raw.run);
-      if (raw.kind === "begin" || raw.kind === "end") {
-        const m = marks.get(raw.run) ?? [];
-        m.push({ kind: raw.kind, time: raw.time, ...(raw.$s ? { sealed: raw.$s } : raw.detail !== undefined ? { detail: raw.detail } : {}) });
-        marks.set(raw.run, m);
-      }
-      last.set(raw.run, raw.time);
+  async add(q: Query, e: NewEvent | (Kept & Partial<Pick<ExchangeEvent, "id" | "seq">>)): Promise<Appended> {
+    const T = this.T;
+    // The run's row, held to the end of the transaction: the next append to this run waits, and numbers after.
+    await q.query(`INSERT INTO ${T.runs} (run) VALUES ($1) ON CONFLICT (run) DO NOTHING`, [e.run]);
+    const [run] = await q.query<{ count: number; merged: MergedRow; started: string | null; ended: string | null; person: string | null }>(
+      `SELECT count, merged, started, ended, person FROM ${T.runs} WHERE run = $1 FOR UPDATE`,
+      [e.run],
+    );
+    const seq = e.seq ?? run!.count + 1;
+    const event = { ...e, seq, id: e.id ?? `${e.run}:${seq}` } as ExchangeEvent & { $s?: Sealed };
+    const [gone] = await q.query(`SELECT 1 FROM ${T.forgotten} WHERE run = $1`, [e.run]);
+    const notKept = async (): Promise<Appended> => {
+      await q.query(`DELETE FROM ${T.runs} WHERE run = $1 AND count = 0`, [e.run]);
+      return { event, kept: false };
     };
-    for await (const chunk of createReadStream(this.file) as AsyncIterable<Buffer>) {
-      const buf = rest.length ? Buffer.concat([rest, chunk]) : chunk;
-      let from = 0;
-      for (let nl = buf.indexOf(10, from); nl !== -1; nl = buf.indexOf(10, from)) {
-        take(buf.subarray(from, nl), at + from);
-        from = nl + 1;
+    if (gone) return notKept();
+
+    // The content, sealed with the run's key at rest; a run whose key is gone is forgotten.
+    let row: Kept = event;
+    let detail = event.detail;
+    if (event.$s) {
+      if (event.kind === "begin" || event.kind === "end") {
+        if (!this.sealer) throw this.noVault();
+        detail = ((await this.sealer.open([{ run: event.run, value: event.$s }]))[0] as { detail?: Json } | undefined)?.detail as ExchangeEvent["detail"];
       }
-      at += from;
-      rest = Buffer.from(buf.subarray(from));
-    }
-    if (rest.length) take(rest, at);
-    this.size = at + rest.length;
-    // The sealed begins, opened a page at a time: a run's title, task and checkout are sealed with it.
-    const sealed = [...marks].flatMap(([run, list]) => list.filter((m) => m.sealed).map((m) => ({ run, m })));
-    if (sealed.length && !this.sealer) throw new Error(`${this.file} holds sealed events, and this exchange has no vault to open them`);
-    for (let i = 0; i < sealed.length; i += LIMIT_MAX) {
-      const part = sealed.slice(i, i + LIMIT_MAX);
-      const opened = await this.sealer!.open(part.map(({ run, m }) => ({ run, value: m.sealed! })));
-      part.forEach(({ m }, j) => {
-        const c = opened[j] as { detail?: Json } | undefined;
-        if (c?.detail !== undefined) m.detail = c.detail;
-      });
-    }
-    for (const run of this.order) {
-      const s = new RunSummary();
-      for (const m of marks.get(run) ?? []) s.see({ run, seq: 0, id: "", direction: "from_agent", kind: m.kind, time: m.time, ...(m.detail !== undefined ? { detail: m.detail } : {}) });
-      s.see({ run, seq: 0, id: "", direction: "from_agent", kind: "", time: last.get(run)! });
-      this.summaries.set(run, s);
-    }
-  }
-
-  info(run: RunId): RunInfo | undefined {
-    return this.summaries.get(run)?.info();
-  }
-
-  /**
-   * Appends an event: numbered and summarised at once, so the runs and a
-   * person's filter know it; sealed, written and indexed once the queue
-   * reaches it. `done` says whether it was kept: not when its run is forgotten.
-   */
-  append(e: NewEvent) {
-    const seq = e.seq ?? (this.seqOf.get(e.run) ?? 0) + 1;
-    this.seqOf.set(e.run, seq);
-    const event: ExchangeEvent = { ...e, seq, id: e.id ?? `${e.run}:${seq}` };
-    if (this.forgotten.has(e.run)) return { event, done: Promise.resolve(false) };
-    this.see(event);
-    const done = this.exclusive(async () => {
-      let kept: Kept = event;
-      const content = this.sealer ? contentOf(event) : undefined;
+    } else if (this.sealer) {
+      const content = contentOf(event);
       if (content !== undefined) {
-        const sealed = await this.sealer!.seal(event.run, content);
+        const sealed = await this.sealer.seal(event.run, content);
         if (!sealed) {
-          this.forgotten.add(event.run);
-          if (!this.runs.has(event.run)) {
-            this.order.delete(event.run);
-            this.summaries.delete(event.run);
-          }
-          return false;
+          await q.query(`INSERT INTO ${T.forgotten} (run) VALUES ($1) ON CONFLICT DO NOTHING`, [e.run]);
+          return notKept();
         }
-        kept = { ...withoutContent(event), $s: sealed };
+        row = { ...withoutContent(event), $s: sealed };
       }
-      const line = Buffer.from(this.codec.encode(JSON.stringify(kept)) + "\n", "utf8");
-      const { appendFile } = await import("node:fs/promises");
-      await appendFile(this.file, line);
-      this.place(event, this.size, line.length - 1);
-      this.size += line.length;
-      return true;
-    });
-    return { event, done };
-  }
-
-  /** Events by their numbers, read back from the file, one open for them all, their content opened. Only inside `exclusive`. */
-  private async read(numbers: number[]): Promise<ExchangeEvent[]> {
-    if (!numbers.length) return [];
-    const { open } = await import("node:fs/promises");
-    const fh = await open(this.file, "r");
-    const out: (Kept & { seq: number; id: string })[] = [];
-    try {
-      for (const n of numbers) {
-        const buf = Buffer.alloc(this.len[n]!);
-        await fh.read(buf, 0, buf.length, this.at[n]!);
-        out.push(this.complete(eventNow(JSON.parse(this.codec.decode(buf.toString("utf8"))) as ExchangeEvent), this.seqs[n]!) as Kept & { seq: number; id: string });
-      }
-    } finally {
-      await fh.close();
     }
-    const sealed = out.filter((e) => e.$s);
-    if (!sealed.length) return out as ExchangeEvent[];
-    if (!this.sealer) throw new Error(`${this.file} holds sealed events, and this exchange has no vault to open them`);
-    const opened = await this.sealer.open(sealed.map((e) => ({ run: e.run, value: e.$s! })));
-    sealed.forEach((e, i) => {
-      delete e.$s;
-      Object.assign(e, (opened[i] ?? {}) as object);
+
+    // The run's summary: its begins merged (sealed again at rest), its end, its last time.
+    const [prior] = run!.merged ? await this.opened([{ run: e.run, merged: run!.merged }]) : [undefined];
+    const s = see({ ...(prior ? { merged: prior } : {}), ...(run!.started ? { started: run!.started } : {}), ...(run!.ended ? { ended: run!.ended } : {}) }, {
+      ...event,
+      ...(detail !== undefined ? { detail } : {}),
     });
-    return out as ExchangeEvent[];
+    let merged: MergedRow = s.merged ?? null;
+    if (s.merged && s.merged !== prior && this.sealer) {
+      const sealed = await this.sealer.seal(e.run, s.merged as unknown as Json);
+      if (!sealed) {
+        await q.query(`INSERT INTO ${T.forgotten} (run) VALUES ($1) ON CONFLICT DO NOTHING`, [e.run]);
+        return notKept();
+      }
+      merged = { $s: sealed };
+    } else if (s.merged === prior) merged = run!.merged;
+    const person = personOf(s.merged) ?? null;
+    const item = itemOf(s.merged);
+    const [inserted] = await q.query<{ n: number }>(
+      `INSERT INTO ${T.events} (run, seq, item, node, body) VALUES ($1, $2, $3, $4, $5::json) RETURNING n`,
+      [e.run, seq, item, event.node ?? null, JSON.stringify(row)],
+    );
+    const lastMs = Date.parse(event.time);
+    await q.query(
+      `UPDATE ${T.runs} SET item = $2, n = $3, count = GREATEST(count, $4), merged = $5::json, started = $6, ended = $7, last = $8, last_ms = $9, person = $10, shown = $11 WHERE run = $1`,
+      [e.run, item, inserted!.n, seq, merged === null ? null : JSON.stringify(merged), s.started ?? null, s.ended ?? null, s.last ?? null, Number.isNaN(lastMs) ? null : lastMs, person, !!s.merged],
+    );
+    const out = { ...event } as ExchangeEvent & { $s?: Sealed };
+    if (out.$s) {
+      delete out.$s;
+      if (detail !== undefined) out.detail = detail;
+    }
+    return { event: out, kept: true, ...(person ? { person } : {}) };
   }
 
-  // A page is read in the queue, after the writes before it and never during a prune.
-  events(run: RunId, page?: PageRequest) {
-    return this.exclusive(async () => {
-      const p = pageOf(this.runs.get(run) ?? [], page);
-      return { ...p, items: await this.read(p.items) };
+  private async infos(rows: RunRow[]): Promise<RunInfo[]> {
+    const merged = await this.opened(rows);
+    return rows.flatMap((r, i) => {
+      const info = infoOf({
+        ...(merged[i] ? { merged: merged[i] } : {}),
+        ...(r.started ? { started: r.started } : {}),
+        ...(r.ended ? { ended: r.ended } : {}),
+        ...(r.last ? { last: r.last } : {}),
+      });
+      return info ? [info] : [];
     });
   }
 
-  said(node: string, page?: PageRequest, keep?: (run: RunId) => boolean) {
-    return this.exclusive(async () => {
-      const list = [...(this.byNode.get(node) ?? [])].reverse();
-      const p = pageOf(keep ? list.filter((n) => keep(this.runOf[n]!)) : list, page);
-      return { ...p, items: await this.read(p.items) };
-    });
+  /** A run's summary, or nothing for a run with no begin (or one forgotten). */
+  async info(run: RunId): Promise<RunInfo | undefined> {
+    const rows = await this.sql.query<RunRow>(`SELECT run, n, merged, started, ended, last FROM ${this.T.runs} WHERE run = $1`, [run]);
+    return (await this.infos(rows))[0];
   }
 
-  /** Drops the runs last heard from before `before`, when the prune's turn comes: a run heard from since is kept. */
-  prune(before: number) {
-    return this.exclusive(() => this.without(() => expired(this.summaries, before)));
+  /** The person whose run it is; undefined for a run with none. */
+  async personOf(run: RunId): Promise<string | undefined> {
+    const [r] = await this.sql.query<{ person: string | null }>(`SELECT person FROM ${this.T.runs} WHERE run = $1`, [run]);
+    return r?.person ?? undefined;
   }
 
-  /** Forgets a run: its key destroyed (with a sealer), then its lines out of the file, and anything more it sends is not kept. */
-  forget(run: RunId) {
-    this.forgotten.add(run);
-    return this.exclusive(async () => {
-      await this.sealer?.forget(run);
-      await this.without(() => new Set([run]));
-      this.order.delete(run);
-      this.summaries.delete(run);
+  /** Runs with a begin, the one whose latest event came last first; with `person`, only theirs. The cursor is that event's number. */
+  async runs(page?: PageRequest, person?: string): Promise<Page<RunInfo>> {
+    const limit = limitOf(page);
+    const before = page?.after ? Number(page.after) : Number.MAX_SAFE_INTEGER;
+    const rows = await this.sql.query<RunRow>(
+      `SELECT run, n, merged, started, ended, last FROM ${this.T.runs} WHERE shown AND n < $1 ${person !== undefined ? "AND person = $3" : ""} ORDER BY n DESC LIMIT $2`,
+      person !== undefined ? [before, limit + 1, person] : [before, limit + 1],
+    );
+    const items = await this.infos(rows.slice(0, limit));
+    return rows.length > limit ? { items, next: String(rows[limit - 1]!.n) } : { items };
+  }
+
+  /** A run's events in seq order. The cursor is the last seq given. */
+  async events(run: RunId, page?: PageRequest): Promise<Page<ExchangeEvent>> {
+    const limit = limitOf(page);
+    const after = page?.after ? Number(page.after) : 0;
+    const rows = await this.sql.query<{ seq: number; body: Kept }>(
+      `SELECT seq, body FROM ${this.T.events} WHERE run = $1 AND seq > $2 ORDER BY seq LIMIT $3`,
+      [run, after, limit + 1],
+    );
+    const items = await this.events_(rows.slice(0, limit).map((r) => r.body));
+    return rows.length > limit ? { items, next: String(rows[limit - 1]!.seq) } : { items };
+  }
+
+  /** A node's events across runs, newest first; with `person`, only in their runs. The cursor is the last one's number. */
+  async said(node: string, page?: PageRequest, person?: string): Promise<Page<ExchangeEvent>> {
+    const limit = limitOf(page);
+    const before = page?.after ? Number(page.after) : Number.MAX_SAFE_INTEGER;
+    const T = this.T;
+    const rows = await this.sql.query<{ n: number; body: Kept }>(
+      person !== undefined
+        ? `SELECT e.n, e.body FROM ${T.events} e JOIN ${T.runs} r ON r.run = e.run WHERE e.node = $1 AND e.n < $2 AND r.person = $4 ORDER BY e.n DESC LIMIT $3`
+        : `SELECT n, body FROM ${T.events} WHERE node = $1 AND n < $2 ORDER BY n DESC LIMIT $3`,
+      person !== undefined ? [node, before, limit + 1, person] : [node, before, limit + 1],
+    );
+    const items = await this.events_(rows.slice(0, limit).map((r) => r.body));
+    return rows.length > limit ? { items, next: String(rows[limit - 1]!.n) } : { items };
+  }
+
+  /** Drops every run last heard from before `before` (ms since 1970), whole, in one transaction; gives the runs dropped. */
+  prune(before: number): Promise<RunId[]> {
+    const T = this.T;
+    return this.sql.tx(async (q) => {
+      const gone = await q.query<{ run: string }>(`DELETE FROM ${T.runs} WHERE last_ms < $1 RETURNING run`, [before]);
+      if (gone.length) await q.query(`DELETE FROM ${T.events} WHERE run = ANY($1::text[])`, [gone.map((g) => g.run)]);
+      return gone.map((g) => g.run);
     });
   }
 
   /**
-   * Writes the file again without the runs `which` names (beside it, then
-   * moved over it), and the index with it. Only inside `exclusive`, so no
-   * write or read is under way meanwhile; nothing is indexed that isn't
-   * written. Lines are copied as they are, so a sealed line stays sealed.
+   * Forgets a run for good: its key destroyed (at rest), its rows gone, and
+   * anything it sends later not kept. In clear, the database is scrubbed
+   * after, so no copy of what it said is left in its files.
    */
-  private async without(which: () => Set<RunId>): Promise<RunId[]> {
-    const gone = which();
-    if (![...gone].some((r) => this.runs.has(r))) return [];
-    const { open, rename, rm } = await import("node:fs/promises");
-    const count = this.at.length;
-    const tmp = `${this.file}.prune`;
-    /** Old number to new, for the events kept, and each kept one's new place. */
-    const moved = new Map<number, number>();
-    const at: number[] = [];
-    let pos = 0;
-    const from = await open(this.file, "r");
-    const to = await open(tmp, "w");
-    try {
-      const chunks: Buffer[] = [];
-      let held = 0;
-      for (let n = 0; n < count; n++) {
-        if (gone.has(this.runOf[n]!)) continue;
-        const buf = Buffer.alloc(this.len[n]! + 1);
-        await from.read(buf, 0, this.len[n]!, this.at[n]!);
-        buf[this.len[n]!] = 10;
-        moved.set(n, at.length);
-        at.push(pos);
-        pos += buf.length;
-        chunks.push(buf);
-        held += buf.length;
-        if (held >= 1 << 20) {
-          await to.write(Buffer.concat(chunks));
-          chunks.length = 0;
-          held = 0;
-        }
-      }
-      if (chunks.length) await to.write(Buffer.concat(chunks));
-      await to.sync();
-    } finally {
-      await from.close();
-      await to.close();
-    }
-    try {
-      await rename(tmp, this.file);
-    } catch (err) {
-      await rm(tmp, { force: true });
-      throw err;
-    }
-    // From here to the end nothing awaits: the index is moved in one go.
-    const kept = [...moved.keys()];
-    this.len = kept.map((n) => this.len[n]!);
-    this.seqs = kept.map((n) => this.seqs[n]!);
-    this.runOf = kept.map((n) => this.runOf[n]!);
-    this.at = at;
-    this.size = pos;
-    const remap = (list: number[]) => list.map((n) => moved.get(n)).filter((n): n is number => n !== undefined);
-    const dropped: RunId[] = [];
-    for (const [run, list] of this.runs) {
-      const next = remap(list);
-      if (next.length) this.runs.set(run, next);
-      else {
-        this.runs.delete(run);
-        this.order.delete(run);
-        this.summaries.delete(run);
-        dropped.push(run);
-      }
-    }
-    for (const [node, list] of this.byNode) {
-      const next = remap(list);
-      if (next.length) this.byNode.set(node, next);
-      else this.byNode.delete(node);
-    }
-    return dropped;
+  async forget(run: RunId): Promise<void> {
+    const T = this.T;
+    await this.sealer?.forget(run);
+    await this.sql.tx(async (q) => {
+      await q.query(`INSERT INTO ${T.forgotten} (run) VALUES ($1) ON CONFLICT DO NOTHING`, [run]);
+      await q.query(`DELETE FROM ${T.events} WHERE run = $1`, [run]);
+      await q.query(`DELETE FROM ${T.runs} WHERE run = $1`, [run]);
+    });
+    if (!this.sealer) await this.sql.scrub();
   }
 
-  /** How many events it indexes. */
-  get count(): number {
-    return this.at.length;
+  /** How many events it holds. */
+  async count(): Promise<number> {
+    const [r] = await this.sql.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${this.T.events}`);
+    return r!.n;
   }
 }
 
@@ -610,22 +473,30 @@ const exchange: Plugin<ExchangeConfig> = {
   about: "Keeps everything said to agents and everything they do, in order.",
   category: "system",
   async apply(ctx: Context, config: ExchangeConfig = {}) {
-    let record: Record;
-    if (config.journal) {
-      const key = await keyOf(ctx, "exchange.jsonl", config.journal);
-      // At rest, with the vault's seal and forget: each run's content sealed with its own key (at-rest.ts).
-      const sealing = key && ctx.fiber.inject.includes("vault.seal") && ctx.fiber.inject.includes("vault.forget");
-      const sealer = sealing ? runSealer(ctx.get<VaultSeal>("vault.seal"), ctx.get<VaultForget>("vault.forget")) : undefined;
-      const file = new FileLog(config.journal, key ? recordCodec(key.key, "exchange.jsonl", config.journal) : PLAIN, sealer);
-      await file.load();
-      record = file;
-    } else record = new Log();
+    // A journal file must fail, not run on an empty record in memory.
+    if ("journal" in config)
+      throw new Error("exchange: config.journal was the JSON lines file; the record is in the map's database now, config.store ({ dir } or { url }). Move a journal in with importJournal (plugins/exchange/journal.ts), which npm run vault -- migrate runs.");
+    if (config.store && "dir" in config.store && config.store.dir) {
+      const { mkdir } = await import("node:fs/promises");
+      await mkdir(config.store.dir, { recursive: true });
+    }
+    // At rest, with the vault's seal and forget: each run's content sealed with its own key (at-rest.ts).
+    const sealing = ctx.fiber.inject.includes("vault.seal") && ctx.fiber.inject.includes("vault.forget");
+    const sealer = sealing ? runSealer(ctx.get<VaultSeal>("vault.seal"), ctx.get<VaultForget>("vault.forget")) : undefined;
+    const record = await ExchangeStore.open(config.store ?? {}, sealer);
+    // Appends and prunes in flight finish before the store closes.
+    let pending: Promise<unknown> = Promise.resolve();
+    const track = <T>(p: Promise<T>): Promise<T> => {
+      pending = Promise.all([pending, p.catch(() => {})]);
+      return p;
+    };
+    ctx.effect(() => () => void pending.finally(() => record.close()));
     const watchers = new Set<Watcher>();
 
     // Runs older than keepDays go, now and every hour.
     const days = config.keepDays ?? KEEP_DAYS;
     if (days > 0) {
-      const prune = () => record.prune(Date.now() - days * 86_400_000);
+      const prune = () => track(record.prune(Date.now() - days * 86_400_000));
       await prune();
       ctx.effect(() => {
         const every = setInterval(() => void prune().catch((err) => ctx.runtime.report(ctx.fiber, err)), 3_600_000);
@@ -636,10 +507,11 @@ const exchange: Plugin<ExchangeConfig> = {
 
     ctx.provide<ExchangeAppend>("exchange.append", () => ({
       async append(e) {
-        const { event, done } = record.append(e);
+        const { event, kept, person } = await track(record.append(e));
         // Streamed once kept: an event of a forgotten run goes nowhere.
-        if (!(await done)) return event;
+        if (!kept) return event;
         for (const w of [...watchers]) {
+          if (w.person !== undefined && w.person !== person) continue;
           if (!matches(w.filter, event)) continue;
           try {
             w.on(event);
@@ -657,7 +529,7 @@ const exchange: Plugin<ExchangeConfig> = {
         name: FORGET_RUN,
         title: "Forget an agent run for good",
         doc:
-          "On a person's word only (authority of human, else exchange.authority). Everything the run's events said (prompts, tool input and output, replies, its title, task and checkout) goes from the exchange; where it is sealed, its key is destroyed, so no copy of the journal (a backup) opens it again. Anything more the run sends is not kept. On a run with the fact person, only that person may. The one thing here that can't be undone; the map's items and change sets are untouched.",
+          "On a person's word only (authority of human, else exchange.authority). Everything the run's events said (prompts, tool input and output, replies, its title, task and checkout) goes from the exchange; where it is sealed, its key is destroyed, so no copy of the database (a backup) opens it again. Anything more the run sends is not kept. On a run with the fact person, only that person may. The one thing here that can't be undone; the map's items and change sets are untouched.",
         input: { type: "object", properties: { run: { type: "string" } }, required: ["run"], additionalProperties: false },
         output: { type: "object", properties: { forgotten: { type: "string" } } },
         async run(input, call) {
@@ -665,13 +537,13 @@ const exchange: Plugin<ExchangeConfig> = {
           if (call.authority.of !== "human") {
             throw new Refused({ code: "exchange.authority", message: `Only a person forgets a run: an agent asks them, and runs ${FORGET_RUN} on their word (authority of "human").`, by: { plugin: "exchange" } });
           }
-          const info = record.info(run);
+          const info = await record.info(run);
           if (!info) throw new Refused({ code: "exchange.unknown", message: `${run} is not a run the exchange keeps.`, by: { plugin: "exchange" } });
           const owner = personOf(info);
           if (owner && call.caller.actor?.id !== `person:${owner}`) {
             throw new Refused({ code: "exchange.not_yours", message: "This run is another person's: only the person who began it can forget it.", by: { plugin: "exchange" } });
           }
-          await record.forget(run);
+          await track(record.forget(run));
           return { forgotten: run };
         },
       });
@@ -679,11 +551,7 @@ const exchange: Plugin<ExchangeConfig> = {
 
     ctx.provide<ExchangeRead>("exchange.read", () => ({
       async runs(page) {
-        const infos = [...record.order]
-          .reverse()
-          .map((r) => record.info(r))
-          .filter((r): r is RunInfo => !!r);
-        return pageOf(infos, page);
+        return record.runs(page);
       },
       async events(run, page) {
         return record.events(run, page);
@@ -703,28 +571,21 @@ const exchange: Plugin<ExchangeConfig> = {
       },
     }));
 
-    // Edition 17: one person's runs only. A run is theirs by its fact `person`, read when each is asked for.
-    const theirs = (person: string) => (run: RunId) => !!person && personOf(record.info(run)) === person;
+    // Edition 17: one person's runs only. A run is theirs by its fact `person`, kept in its row.
     ctx.provide<ExchangePerson>("exchange.person", (_caller, from) => ({
       async runs(person, page) {
-        const mine = theirs(person);
-        const infos = [...record.order]
-          .reverse()
-          .filter(mine)
-          .map((r) => record.info(r))
-          .filter((r): r is RunInfo => !!r);
-        return pageOf(infos, page);
+        return person ? record.runs(page, person) : { items: [] };
       },
       async events(person, run, page) {
-        return theirs(person)(run) ? record.events(run, page) : { items: [] };
+        return person && (await record.personOf(run)) === person ? record.events(run, page) : { items: [] };
       },
       async said(person, node, page) {
-        return record.said(node, page, theirs(person));
+        return person ? record.said(node, page, person) : { items: [] };
       },
       watch(person, filter, on): Dispose {
-        const mine = theirs(person);
         return from.effect(() => {
-          const w = { filter, on: (e: ExchangeEvent) => (mine(e.run) ? on(e) : undefined) };
+          // A person of "" is no one: a watch that never fires.
+          const w = { filter, on, person: person || "\u0000" };
           watchers.add(w);
           return () => watchers.delete(w);
         });

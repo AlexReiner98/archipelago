@@ -63,6 +63,21 @@ If something has changed the field since, the undo is refused with
 `graph.conflict` and says which facts no longer hold. Undoing the later
 change first, or a fresh change, resolves it. Nothing is merged silently.
 
+## The chain
+
+Proposed with the move to Postgres (issue #99), not accepted yet. The
+journal keeps the log tamper-evident: each change set it keeps holds the
+hash of the one before it (SHA-256 over that set's canonical form: its id,
+seq, committed time, header, facts, and its own hash of the one before;
+object keys sorted, a sealed value written as its digest, so forgetting a
+value never changes a hash), and a signature of its own hash by the
+server's key. A fold of old sets is signed in their place, holding the
+hash before the first and the hash of the last. `history.verify` checks
+every set and names the first that doesn't hold: changed, removed or put
+in outside the journal. The chain is the journal's: a committed set as the
+graph and `graph.watch` carry it has no hash. Which key signs is the
+vault's to give (`vault.sign`); until then the history plugin's config.
+
 ## What it is not
 
 The log of change sets is the truth (decided 27 Nov 2026; it was the

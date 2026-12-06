@@ -30,24 +30,23 @@ export function* setsOf(items: Iterable<[Id, Fields]>, header: Header, batch = L
 }
 
 /** What `store` holds now, as change sets, read a page at a time. */
-export function* exportSets(store: Store, header: Header, batch = LIMIT_MAX): Generator<Proposed> {
-  function* items(): Generator<[Id, Fields]> {
-    let after: string | undefined;
-    do {
-      const page = store.all({ limit: LIMIT_MAX, after });
-      for (const item of page.items) yield [item.id, { type: item.type, ...item.fields }];
-      after = page.next;
-    } while (after);
-  }
-  yield* setsOf(items(), header, batch);
+export async function exportSets(store: Store, header: Header, batch = LIMIT_MAX): Promise<Proposed[]> {
+  const items: [Id, Fields][] = [];
+  let after: string | undefined;
+  do {
+    const page = await store.all({ limit: LIMIT_MAX, after });
+    for (const item of page.items) items.push([item.id, { type: item.type, ...item.fields }]);
+    after = page.next;
+  } while (after);
+  return [...setsOf(items, header, batch)];
 }
 
 /** Applies each set to `store` in order; each is all or nothing. Returns how many facts went in. */
-export function importSets(store: Store, sets: Iterable<Proposed>): { sets: number; facts: number } {
+export async function importSets(store: Store, sets: Iterable<Proposed>): Promise<{ sets: number; facts: number }> {
   let n = 0;
   let facts = 0;
   for (const set of sets) {
-    store.apply(set);
+    await store.apply(set);
     n++;
     facts += set.facts.length;
   }

@@ -13,6 +13,11 @@
  * - The Caller. A provider is served once per calling context and told who
  *   is calling: the plugin, the actor and run from interception, and the
  *   plugin's place in the config tree. No call passes identity.
+ * - Who a call is for, all the way down. A call made through an intercepted
+ *   context that names an actor runs in a scope that carries that actor
+ *   (Node's AsyncLocalStorage), so every capability and action it reaches,
+ *   and the calls they make, read the same `as`: the value its database
+ *   transaction sets as `app.actor`. `caller.actor` keeps its meaning.
  *
  * Isomorphic: no Node or DOM imports, so the browser runs the same file.
  */
@@ -54,7 +59,69 @@ export interface Plugin<C = any> {
  * calling, and that context, so whatever the consumer registers can be made
  * the consumer's effect (`from.effect`).
  */
-export type Serve<T = unknown> = (caller: Caller, from: Context) => T;
+export type Serve<T = unknown> = (caller: Called, from: Context) => T;
+
+/**
+ * The Caller as the runtime serves it: with `as`, who the call is for as the
+ * database is told it (`app.actor`): the actor the calling context names,
+ * else the actor of the call it is made in (an action, the capabilities it
+ * reaches, the calls they make), else `plugin:<id>`. Read live. Not in the
+ * spec yet (a candidate for its next edition, with spec/agent.md "Who a call
+ * is for"); `caller.actor` is unchanged by it.
+ */
+export type Called = Caller & { readonly as: string };
+
+/** What a call carries down to the calls it makes: its runtime, actor and run. */
+interface Scope {
+  runtime: Runtime;
+  actor?: Actor;
+  run?: string;
+}
+interface Carrier {
+  run<R>(scope: Scope | undefined, fn: () => R): R;
+  getStore(): Scope | undefined;
+}
+/**
+ * Node's AsyncLocalStorage, reached without importing Node so the browser runs
+ * this file too. In the browser nothing is carried: its calls go to the
+ * bridge, which carries them on the server.
+ */
+const Als = (globalThis as { process?: { getBuiltinModule?(id: string): any } }).process?.getBuiltinModule?.("node:async_hooks")?.AsyncLocalStorage as
+  | (new () => Carrier)
+  | undefined;
+const carrier: Carrier = Als ? new Als() : { run: (_s, fn) => fn(), getStore: () => undefined };
+
+/**
+ * A served value whose methods run in `enter`'s scope. A proxy over an empty
+ * target, so a frozen value breaks no proxy invariant; methods are called on
+ * the value itself, so private fields work.
+ */
+function carried<T>(value: T, enter: <R>(fn: () => R) => R): T {
+  if (typeof value === "function") return ((...a: unknown[]) => enter(() => (value as (...a: unknown[]) => unknown)(...a))) as T;
+  if (!value || typeof value !== "object") return value;
+  const v = value as object;
+  const fns = new Map<PropertyKey, unknown>();
+  return new Proxy({} as object, {
+    get(_t, k) {
+      const x = Reflect.get(v, k, v);
+      if (typeof x !== "function") return x;
+      let f = fns.get(k) as { raw: unknown; fn: unknown } | undefined;
+      if (!f || f.raw !== x) {
+        f = { raw: x, fn: (...a: unknown[]) => enter(() => (x as (...a: unknown[]) => unknown).apply(v, a)) };
+        fns.set(k, f);
+      }
+      return f.fn;
+    },
+    has: (_t, k) => k in v,
+    set: (_t, k, x) => Reflect.set(v, k, x),
+    ownKeys: () => Reflect.ownKeys(v),
+    getOwnPropertyDescriptor(_t, k) {
+      const d = Reflect.getOwnPropertyDescriptor(v, k);
+      return d && { ...d, configurable: true };
+    },
+    getPrototypeOf: () => Reflect.getPrototypeOf(v),
+  }) as T;
+}
 
 /** Interception metadata: `actor` and `run` (META), and anything a plugin adds. */
 export type Meta = Record<string, unknown>;
@@ -155,6 +222,8 @@ export class Context {
   meta: { all: Meta; keys: Record<string, Meta> };
   /** Served capabilities, per binding: one serve per calling context. */
   private served = new Map<number, unknown>();
+  /** Made by `intercept`: what it is served carries its actor down (`enter`). */
+  private intercepted = false;
 
   constructor(runtime: Runtime, fiber: Fiber, meta?: Context["meta"]) {
     this.runtime = runtime;
@@ -237,15 +306,34 @@ export class Context {
   }
 
   private serve(b: Binding): unknown {
-    if (!this.served.has(b.id)) this.served.set(b.id, b.serve(this.caller(b.key), this));
+    if (!this.served.has(b.id)) {
+      const value = b.serve(this.caller(b.key), this);
+      // An intercepted context that names someone: its calls carry them down.
+      const names = this.intercepted && (META.actor in this.meta.all || META.run in this.meta.all || META.actor in (this.meta.keys[b.key] ?? {}));
+      this.served.set(b.id, names ? carried(value, (fn) => this.enter(fn, b.key)) : value);
+    }
     return this.served.get(b.id);
+  }
+
+  /**
+   * Runs `fn` as a call of this context: whatever it reaches, however deep,
+   * reads this context's actor and run as `as` (unless a context on the way
+   * names its own). A plugin's own context names no one: background work
+   * started in it is the plugin's, not that of the call it began in.
+   */
+  enter<R>(fn: () => R, key?: string): R {
+    const own = key !== undefined ? this.meta.keys[key] : undefined;
+    const read = (name: string) => (own && name in own ? own[name] : this.meta.all[name]);
+    const actor = read(META.actor) as Actor | undefined;
+    const run = read(META.run) as string | undefined;
+    return carrier.run({ runtime: this.runtime, ...(actor ? { actor } : {}), ...(run ? { run } : {}) }, fn);
   }
 
   /**
    * Who this context is, as a provider of `key` sees it: read live, so a
    * change of interception or a move in the config tree shows at once.
    */
-  caller(key?: string): Caller {
+  caller(key?: string): Called {
     const ctx = this;
     const read = (name: string) => {
       const own = key !== undefined ? ctx.meta.keys[key] : undefined;
@@ -259,6 +347,10 @@ export class Context {
       },
       get run() {
         return read(META.run) as string | undefined;
+      },
+      get as() {
+        const own = read(META.actor) as Actor | undefined;
+        return own?.id ?? ctx.runtime.acting()?.id ?? `plugin:${ctx.fiber.plugin.id}`;
       },
       get position() {
         return ctx.fiber.position();
@@ -275,7 +367,9 @@ export class Context {
     const next = { all: { ...this.meta.all }, keys: { ...this.meta.keys } };
     if (key === undefined) next.all = { ...next.all, ...meta };
     else next.keys[key] = { ...next.keys[key], ...meta };
-    return new Context(this.runtime, this.fiber, next);
+    const child = new Context(this.runtime, this.fiber, next);
+    child.intercepted = true;
+    return child;
   }
 
   /**
@@ -550,6 +644,12 @@ export class Runtime {
 
   report(fiber: Fiber, error: unknown): void {
     this.onError(fiber, error);
+  }
+
+  /** The actor of the call running now (`Context.enter`), if it names one. */
+  acting(): Actor | undefined {
+    const s = carrier.getStore();
+    return s && s.runtime === this ? s.actor : undefined;
   }
 
   bind(b: Binding): void {
