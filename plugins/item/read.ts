@@ -92,7 +92,7 @@ export function standing(at: string, status: Json | undefined): { tone: "check" 
   return { tone: at === "done" ? "done" : at === "gone" ? "off" : "check", words: said[0]!.toUpperCase() + said.slice(1) };
 }
 
-/** A type's name as a person reads it: its plugin's prefix gone, underscores as spaces ("books_statement" → "statement"). */
+/** A type's name as a person reads it: its plugin's prefix gone, underscores as spaces ("shop_machine" → "machine"). */
 export const kindWords = (type: string) => words(type.includes("_") ? type.slice(type.indexOf("_") + 1) : type);
 
 /**

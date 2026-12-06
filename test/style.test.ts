@@ -5,10 +5,6 @@ import { glyph, HUES, read, shape, side, sheet, SHAPES, SIDES, TOKENS, v, VERDIC
 import { existsSync } from "node:fs";
 import { css, DARK, FACES, DERIVED, LIGHT, LOOK, MARKS, SPACE, TYPE } from "../plugins/style/tokens.ts";
 import { apart, contrast, faces, MARK, palette, readable, toOklch, THEMED, theme, themeCss, type Seeds } from "../plugins/style/theme.ts";
-import { SEEDS as FROST } from "../plugins/theme-frost/index.ts";
-import { SEEDS as LAVENDER } from "../plugins/theme-lavender/index.ts";
-import { SEEDS as NIGHT } from "../plugins/theme-night/index.ts";
-import { SEEDS as PRISM } from "../plugins/theme-prism/index.ts";
 
 const NL = String.fromCharCode(10);
 const work: TypeInfo = { name: "work", base: "work", statuses: { open: ["todo", "doing"], closed: ["done", "dropped"] }, fields: COMMON, trial: false, plugin: "work" };
@@ -77,7 +73,7 @@ test("a theme sets its colours, its hues and the style's look under its own, by 
 /** A sheet's tokens in one block: `--name:value;` pairs. */
 const tokensIn = (line: string) => Object.fromEntries([...line.matchAll(/--([a-z0-9-]+):([^;]+);/g)].map((m) => [m[1]!, m[2]!]));
 
-test("the hues: every one readable on its background by day and by night, and no two alike, in the style and in every theme", () => {
+test("the hues: every one readable on its background by day and by night, and no two alike, in the style and in a theme made from seeds (the themes themselves are checked in archipelago-apps)", () => {
   const check = (name: string, scheme: Record<string, string>) => {
     const hues = HUES.map((h) => scheme[h]!);
     for (const [i, h] of hues.entries()) assert.ok(contrast(h, scheme.bg!) >= MARK, `${name}: hue-${i + 1} ${h} on ${scheme.bg} is ${contrast(h, scheme.bg!).toFixed(2)}:1`);
@@ -85,7 +81,7 @@ test("the hues: every one readable on its background by day and by night, and no
   };
   check("the style by day", { ...LIGHT } as Record<string, string>);
   check("the style by night", { ...LIGHT, ...DARK } as Record<string, string>);
-  for (const [name, seeds] of Object.entries({ FROST, PRISM, LAVENDER, NIGHT, plain: { accent: 200 } as Seeds })) {
+  for (const [name, seeds] of Object.entries({ plain: { accent: 200 } as Seeds })) {
     const [day = "", night = ""] = themeCss(seeds).split(NL);
     check(`${name} by day`, tokensIn(day));
     check(`${name} by night`, { ...tokensIn(day), ...tokensIn(night) });
@@ -102,22 +98,6 @@ test("a theme may set any token itself, over its seeds: the look for both, colou
   assert.ok(day!.includes("--radius:16px;") && day!.includes("--glass:blur(8px);") && day!.includes("--pick:#111111;"));
   assert.ok(night!.includes("--surface:#000000;") && !night!.includes("--pick:#111111;"));
   assert.ok(out.includes(`[data-scheme="light"] {`) && out.split(NL)[2]!.includes("--pick:#111111;"));
-});
-
-test("the four themes that come with it keep their words readable, by day and by night", () => {
-  const solid = (c?: string) => !!c && /^#[0-9a-f]{6}$/i.test(c);
-  for (const [name, seeds] of [["frost", FROST], ["prism", PRISM], ["lavender", LAVENDER], ["night", NIGHT]] as [string, Seeds][]) {
-    for (const scheme of ["light", "dark"] as const) {
-      const t = { ...palette(seeds)[scheme], ...seeds[scheme] };
-      const at = `${name} ${scheme}`;
-      assert.ok(contrast(t.fg!, t.bg!) >= 12, `${at}: text`);
-      assert.ok(contrast(t.dim!, t.bg!) >= 4.5, `${at}: dim words`);
-      assert.ok(contrast(t.pick!, t.bg!) >= 4.5, `${at}: the accent`);
-      assert.ok(contrast(t["pick-fg"]!, t.pick!) >= 4.5, `${at}: words on a primary button`);
-      if (solid(t.panel)) assert.ok(contrast(t.dim!, t.panel!) >= 4.5, `${at}: dim words on a panel`);
-      if (solid(t.chosen) && solid(t["chosen-fg"])) assert.ok(contrast(t["chosen-fg"]!, t.chosen!) >= 4.5, `${at}: words on the chosen option`);
-    }
-  }
 });
 
 test("the brand's faces are shipped with the style, and its sheet names them first in the font", () => {

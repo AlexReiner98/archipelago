@@ -30,7 +30,7 @@ Edition 3 adds the person's side of a run:
 
 Edition 11 (24 Nov 2026) lets a `decision` stand at `reply_end` as well:
 a person accepted (`ok`) or rejected (`ok: false`) the run's reply, output
-`{decision}`. A call's run (the [call](../plugins/call/README.md) plugin's,
+`{decision}`. A call's run (the [call](https://github.com/AlexReiner98/archipelago-apps/blob/main/call/README.md) plugin's, in archipelago-apps,
 `harness: "call"`: one request to a model, made by a plugin) is one reply, so
 its decision judges everything said to it: the verdict plugin fails or holds
 every node said before it, and only the last decision counts. A call

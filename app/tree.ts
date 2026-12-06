@@ -99,8 +99,6 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     { id: "actor", plugin: "plugins/actor/index.ts" },
     { id: "links", plugin: "plugins/links/index.ts" },
     { id: "items", plugin: "plugins/items/index.ts" },
-    // A company's books: statements checked against their totals, charges reviewed, a shareholder loan (plugins/books).
-    { id: "books", plugin: "plugins/books/index.ts" },
     { id: "page", plugin: "plugins/page/index.ts" },
     { id: "views", plugin: "plugins/views/index.ts" },
     { id: "switch", plugin: "plugins/switch/server.ts" },
@@ -116,7 +114,6 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     // Agents on one repository agree on a shared plan, kept on the map: a write to a file another live run holds is refused (plugins/claim).
     { id: "claim", plugin: "plugins/claim/index.ts" },
     { id: "words", plugin: "plugins/words/index.ts", config: { seed: SEED } },
-    { id: "call", plugin: "plugins/call/index.ts" },
     { id: "scripted", plugin: "plugins/scripted/index.ts" },
     {
       id: "claude-code",
