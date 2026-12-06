@@ -111,7 +111,16 @@ catches up from that cursor first, so a watcher that drops can resume
 without missing anything. Catching up reads the store, so it may end after
 `watch` returns; sets committed meanwhile come after the ones caught up, in
 commit order, each once. It returns the disposer that stops it. This is
-what makes the harness view live.
+what makes the harness view live. `on` runs in the watcher's own context,
+not in that of the call that committed (edition 18, proposed).
+
+## Who may read
+
+Edition 18, proposed ([share](share.md)): on a map that names its owners,
+`get`, `of`, `links` and `graph.all` give a caller only the items and links
+shared with the actor the call is for, as if the rest weren't there. The
+database enforces it. `since` and `watch` don't yet: they give change sets
+whole.
 
 ## The write chain
 

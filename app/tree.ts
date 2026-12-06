@@ -7,7 +7,7 @@
  */
 import type { PluginFolders } from "../plugins/claude-code/registry.ts";
 import type { Hot } from "../plugins/serving/index.ts";
-import type { SignInConfig } from "../plugins/signin/index.ts";
+import { emailIn, OWNER_AT_MACHINE, personOf, type SignInConfig } from "../plugins/signin/index.ts";
 import { join } from "node:path";
 import type { Entry } from "../runtime/loader.ts";
 import { localOrigins } from "../runtime/guard.ts";
@@ -102,6 +102,9 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     { id: "actor", plugin: "plugins/actor/index.ts" },
     { id: "links", plugin: "plugins/links/index.ts" },
     { id: "items", plugin: "plugins/items/index.ts" },
+    // Who may see and change what (plugins/share): enforced in the database on a shared map, whose owners sign-in names;
+    // one person's own map names none, and stays open.
+    { id: "share", plugin: "plugins/share/index.ts", ...(signin?.owners?.length ? { config: { owners: [OWNER_AT_MACHINE, ...signin.owners.map((e) => personOf(emailIn(e)))] } } : {}) },
     { id: "page", plugin: "plugins/page/index.ts" },
     { id: "views", plugin: "plugins/views/index.ts" },
     { id: "switch", plugin: "plugins/switch/server.ts" },

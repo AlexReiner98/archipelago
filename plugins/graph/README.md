@@ -36,6 +36,15 @@ the tables inside stay plaintext, as the spec has them. Provides
 - A watcher resuming `after` a cursor is caught up by reading the store,
   which ends after `watch` returns; sets committed meanwhile follow, in
   order, each once.
+- **Sight** (issue #99): `graph.db`, this plugin's own key, given to
+  `share` alone, hands it the graph's schema and a guard. While the guard
+  is up, every read through `graph.read` and `graph.all` is for its caller:
+  it runs as the guard's role with `app.actor` set to who the call is for
+  (`caller.as`), so the policies share put on the items table decide what it
+  sees. A change set's transaction sets `app.actor` to its actor too.
+- A watcher hears in its own context (`from.enter`), not in the context of
+  the call that committed: what it reads then is its own, not that
+  caller's.
 - No schema and no history here: those are their own plugins, joining the
   chain as stages ([history](../history/README.md)).
 - `renamed.ts` reads what was written before spec edition 11, when a
