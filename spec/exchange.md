@@ -64,7 +64,9 @@ read another's.
 
 ## Where the events live
 
-The exchange plugin decides how it stores events. They're a record of what
+The exchange plugin decides how it stores events, and for how long: a
+run's events may be dropped, whole, once the run is old (the plugin's own
+README says when). They're a record of what
 passed, not items on the map, so they don't go through actions or the
 journal. What the verdict plugin concludes from them (a verdict per run and
 node) is written to the graph through an action like any other change.
