@@ -39,8 +39,6 @@ export function pageTree(): Entry[] {
     { id: "claim", plugin: "plugins/claim/view.ts" },
     // A run opened into a graph on the Landscape, from the exchange (plugins/trail).
     { id: "trail", plugin: "plugins/trail/index.ts" },
-    // The view Books: review card and bank charges, and the shareholder loan they make (plugins/books).
-    { id: "books-view", plugin: "plugins/books/view.ts" },
     { id: "connect", plugin: "plugins/connect/view.ts" },
     // In the header: which map, commit and checkout this page talks to. Its `hot` is this page's reloads (app/boot.ts).
     { id: "serving", plugin: "plugins/serving/view.ts" },

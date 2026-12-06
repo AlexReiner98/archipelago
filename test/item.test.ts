@@ -174,6 +174,6 @@ test("where an item stands, in words, and its kind in plain words", () => {
   assert.deepEqual(standing("gone", "dropped"), { tone: "off", words: "Dropped" });
   assert.deepEqual(standing("moving", "in_review"), { tone: "check", words: "In review" });
   assert.deepEqual(standing("fresh", undefined), { tone: "check", words: "Fresh" });
-  assert.equal(kindWords("books_statement"), "statement");
+  assert.equal(kindWords("shop_machine"), "machine");
   assert.equal(kindWords("task"), "task");
 });
