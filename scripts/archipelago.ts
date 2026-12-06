@@ -240,7 +240,8 @@ switch (verb) {
     const child = spawn(process.execPath, serverArgs(map, from), { cwd: here, detached: true, windowsHide: true, stdio: ["ignore", log, log] });
     closeSync(log);
     child.unref();
-    for (let i = 0; i < 120; i++) {
+    // Up to 60 s: a new map makes its Postgres database first, slow on a busy machine.
+    for (let i = 0; i < 240; i++) {
       const s = servedOf(map, home);
       if (s && s.pid === child.pid) {
         try {
