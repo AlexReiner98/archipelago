@@ -1,9 +1,12 @@
 # Trust
 
 What keeps your map and your computer safe today, what doesn't, and the
-principles for what comes next. **There is no sandbox.** Every plugin runs
-with the server's rights, so only load plugins you trust
-([SECURITY.md](../SECURITY.md)).
+principles for what comes next. **A plugin you load has no sandbox.**
+Every plugin in this repository or a plugin folder runs with the server's
+rights, so only load plugins you trust ([SECURITY.md](../SECURITY.md)).
+The one way in that holds a plugin apart is at a distance: its views in a
+sandboxed frame, its server side outside the map, reaching it through a few
+calls ([Plugins for a shared map](shared-maps.md)).
 
 ## The idea
 
@@ -30,6 +33,7 @@ little. It doesn't stop a malicious or stuck plugin.
 | Reads | A plugin can read with `graph.scoped`: only the types granted to it, each read recorded ([graph-scope](../plugins/graph-scope/README.md)). Its page in Plugins says whether it can read every type | It limits only a plugin with no other way to read the map. `graph.read` isn't limited or recorded. Nothing is granted by default, and no plugin here uses scoped reads yet |
 | Liveness | Nothing | A stuck plugin still stops the server or the page |
 | Enforcement | `ctx.get` refuses a key a plugin didn't inject | Imports and globals aren't limited: any plugin can import `node:fs` |
+| At a distance | A box view runs in a sandboxed frame with no network; a plugin's server side can run outside the map and add through the bridge ([Plugins for a shared map](shared-maps.md)) | Isolating its server side is the host's job: here it is only a protocol |
 
 Claude Code's hooks and map sync's command aren't plugins, so they're
 described where you use them. The map says what hooks send before you

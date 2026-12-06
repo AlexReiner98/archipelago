@@ -24,6 +24,8 @@ been run here. Paths are from the folder you run it in.
 | `plugins try <dir>` | Opens it on a map of its own, `try-<name>`, until Ctrl+C |
 | `plugins check <dir>` | Checks what it imports, then its types |
 | `plugins test <dir>` | Runs its tests: each `*.test.ts` in `test/` or `tests/` |
+| `plugins new <dir> --shared` | The same sample, written for a map a team shares: a server side that runs at a distance and a `box` view ([below](#for-a-shared-map)) |
+| `plugins try <dir> --shared` | Opens it as a team's map runs a member's plugin: its server side in a process of its own, its views as boxes |
 
 - **`new`** never writes over anything: the folder is new or empty, and
   isn't a link or inside this checkout. A name the map uses itself is
@@ -45,6 +47,44 @@ To keep a plugin on a map, add its folder:
 `npm run map -- plugins add <dir> --map <name>`
 ([runtime](../runtime/README.md), "Plugin folders").
 
+`new` makes the trusted kind. A plugin meant for a map shared by a team
+runs at a distance there, with `box` views and a short list of keys: make
+it with `new --shared`, and see
+[Plugins for a shared map](../guide/shared-maps.md) before you write it.
+
+## For a shared map
+
+A team's map runs a member's plugin at a distance: its server side outside
+the map, reaching it only through the bridge
+([Plugins at a distance](../plugins/bridge/README.md#plugins-at-a-distance)),
+and its views as boxes ([box](../spec/box.md)). `--shared` makes and tries
+one that way here.
+
+- **`try --shared`** starts the map with its bridge open to plugins at a
+  distance and the folder's `box` views served from their own origin. Its
+  `server` entries run in a process of their own ([shared.ts](shared.ts)),
+  given only what a team's map gives a plugin there (`SHARED_KEYS`): a line
+  says which entry runs, and one that injects anything else is named, with
+  the key. Its `page` entries don't load. It starts that process again
+  whenever the map's stream closes.
+- **What it is given** ([remote.ts](remote.ts)): to read, watch and call,
+  `graph.read`, `graph.all`, `graph.watch`, `types.read`, `action.list`,
+  `action.refusals` and `action.invoke`, each call made as
+  `agent:plugin/<name>`; to add to the map, `types.define`,
+  `action.register` and `box.check`, through the bridge. Everything it adds
+  is named `<name>.…`, and goes when its stream closes.
+- **An action** writes its own facts with `call.write`: there is no
+  `call.call` at a distance. What it throws is its refusal.
+- **`box.check`** (`BoxCheck`) is this SDK's key, not the spec's:
+  `check(name, types, fn)`, asked before a change set touching an item of
+  one of `types` is saved; `fn(change)` answers `true`, or the words that
+  refuse it.
+- **Tests**: `testMap(plugins, { shared: true })` gives `box.check` on the
+  map in memory, and refuses a plugin that injects a key outside
+  `SHARED_KEYS`.
+- **A box view** imports only its own files, in its box's folder, and
+  `/@box/frame.js`; `plugins check` says so.
+
 ## What a plugin imports
 
 | From | What for |
@@ -53,6 +93,7 @@ To keep a plugin on a map, add its folder:
 | `archipelago/sdk/page.ts` ([page.ts](page.ts)) | The page side only |
 | `archipelago/sdk/ui.ts` ([ui.ts](ui.ts)) | The page side: the parts a view is built from ([guide](../guide/ui.md)) |
 | `archipelago/sdk/testing.ts` ([testing.ts](testing.ts)) | Tests only |
+| `archipelago/sdk/remote.ts` ([remote.ts](remote.ts)) | Its types only (`BoxCheck`): a plugin for a shared map |
 | `archipelago/spec/…` | The contracts |
 | `preact`, `preact/hooks`, `htm` | The page side and tests: the page's one copy |
 | `node:…` | The server side and tests |
@@ -97,7 +138,8 @@ await map.close();
 `testMap` starts a map in memory with the graph, actions, history, schema,
 items, links and the base types. Your plugins load last, and it throws,
 saying why, if one doesn't. Give a stand-in for anything else they inject
-in `{ extra: [...] }`.
+in `{ extra: [...] }`. `{ shared: true }` holds them as a team's map does
+([above](#for-a-shared-map)).
 
 - `map.person`, `map.agent` and `map.as(actor, run)` act and undo, as
   each. `map.graph` reads the map.
@@ -122,3 +164,6 @@ The SDK isn't part of the spec's editions, and may change until a second
 real plugin uses it. Each change to what a plugin imports is listed here.
 
 - **28 Nov 2026:** the first version.
+- **6 Dec 2026:** a plugin for a shared map: `new` and `try` take
+  `--shared`, `archipelago/sdk/remote.ts` gives its types (`BoxCheck`),
+  `testMap` takes `{ shared: true }`, and a box view's scripts are checked.

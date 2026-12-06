@@ -29,11 +29,13 @@
  *        runtime/folders.ts): add reads the folder first and refuses one
  *        that won't load. --plugins and ARCHIPELAGO_PLUGINS still win for a
  *        start that gives them. Takes effect at the next start.
- *   plugins new|check|test|try <dir>    (sdk/README.md)
+ *   plugins new|check|test|try <dir> [--shared]    (sdk/README.md)
  *        new: a plugin of your own from the template, named after its folder.
  *        check: its imports, then its types. test: its tests. try: an empty
  *        map of its own (try-<name>) that loads only that folder and writes
- *        no skill or settings file, on free ports (or --port), in this terminal
+ *        no skill or settings file, on free ports (or --port), in this terminal.
+ *        --shared: written for, and tried as, a map a team shares runs a
+ *        member's plugin: at a distance (guide/shared-maps.md)
  *   go    [--folder dir] [--no-connect] [--no-open]
  *        jump in: map live set up and running (live:setup, live:start, each
  *        only when needed), the folder you are in connected to it, its page
@@ -72,6 +74,7 @@ const { values, positionals } = parseArgs({
     map: { type: "string" },
     from: { type: "string" },
     empty: { type: "boolean", default: false },
+    shared: { type: "boolean", default: false },
     port: { type: "string" },
     watch: { type: "boolean", default: true },
     write: { type: "boolean", default: true },
@@ -172,8 +175,8 @@ function inTerminal(args: string[], env = process.env): void {
 async function plugin(sub: string, dir: string): Promise<void> {
   const node = (...args: string[]) => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", ...args], { cwd: dir, stdio: "inherit" }).status ?? 1;
   if (sub === "new") {
-    const made = newFolder(dir, here);
-    console.log(`made plugin ${made.name} in ${made.dir}: ${made.files.join(", ")}\nnext: plugins try, then plugins check and plugins test, each with ${made.dir}`);
+    const made = newFolder(dir, here, { shared: values.shared });
+    console.log(`made plugin ${made.name} in ${made.dir}: ${made.files.join(", ")}\nnext: plugins try${values.shared ? " --shared" : ""}, then plugins check and plugins test, each with ${made.dir}`);
   } else if (sub === "check") {
     const problems = await checkFolder(dir, here);
     for (const p of problems) console.log(p);
@@ -201,8 +204,49 @@ async function plugin(sub: string, dir: string): Promise<void> {
     // Nothing set in this shell sends it elsewhere or adds to it.
     const { ARCHIPELAGO_PORT: _port, ARCHIPELAGO_PLUGINS: _plugins, ...env } = process.env;
     const port = values.port ? ["--port", values.port] : [];
-    inTerminal(["--disable-warning=ExperimentalWarning", join(here, "app", "server.ts"), "--map", map, "--plugins", dir, "--no-write", "--no-watch", ...port], env);
+    const args = ["--disable-warning=ExperimentalWarning", join(here, "app", "server.ts"), "--map", map, "--plugins", dir, "--no-write", "--no-watch", ...port];
+    if (values.shared) atDistance([...args, "--shared"], env, dir);
+    else inTerminal(args, env);
   }
+}
+
+/**
+ * `plugins try --shared`: the map, its bridge open to plugins at a
+ * distance, and the folder's server side beside it in a process of its own
+ * (sdk/shared.ts), as a team's map runs a member's plugin. That process
+ * starts once the bridge listens, and again whenever the map's stream
+ * closes; both stop together.
+ */
+function atDistance(args: string[], env: NodeJS.ProcessEnv, dir: string): void {
+  const server = spawn(process.execPath, args, { cwd: here, stdio: ["inherit", "pipe", "pipe"], env });
+  let plugin: ReturnType<typeof spawn> | undefined;
+  let stopping = false;
+  const start = (url: string) => {
+    if (stopping) return;
+    plugin = spawn(process.execPath, ["--experimental-eventsource", "--disable-warning=ExperimentalWarning", join(here, "sdk", "shared.ts"), resolve(dir), url], { cwd: here, stdio: "inherit", env });
+    plugin.on("exit", (code) => {
+      if (!stopping && code === 3) setTimeout(() => start(url), 1000);
+    });
+  };
+  const watchFor = (out: NodeJS.WritableStream) => (b: Buffer) => {
+    out.write(b);
+    const bridge = /bridge on (http:\/\/\S+)/.exec(b.toString("utf8"))?.[1];
+    if (bridge && !plugin) start(bridge.replace(/\/?$/, "/"));
+  };
+  server.stdout!.on("data", watchFor(process.stdout));
+  server.stderr!.on("data", watchFor(process.stderr));
+  const pass = (sig: NodeJS.Signals) => {
+    stopping = true;
+    plugin?.kill(sig);
+    server.kill(sig);
+  };
+  process.on("SIGINT", pass);
+  process.on("SIGTERM", pass);
+  server.on("exit", (code) => {
+    stopping = true;
+    plugin?.kill();
+    process.exit(code ?? 0);
+  });
 }
 
 /** What a running server says of its plugin folders, a line each (its registry entry). */

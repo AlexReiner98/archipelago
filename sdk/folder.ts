@@ -59,8 +59,13 @@ export function writeLocal(dir: string, core: string): void {
   writeFileSync(file, `${JSON.stringify(local, null, 2)}\n`);
 }
 
-/** Makes a plugin from the template, named after its folder. Refused (throws) when the folder has anything in it: nothing is ever overwritten. */
-export function newFolder(dir: string, core: string): { name: string; dir: string; files: string[] } {
+/**
+ * Makes a plugin from the template, named after its folder: with `shared`,
+ * the one written to run at a distance, as a team's map runs a member's
+ * plugin (sdk/template-shared). Refused (throws) when the folder has
+ * anything in it: nothing is ever overwritten.
+ */
+export function newFolder(dir: string, core: string, { shared = false }: { shared?: boolean } = {}): { name: string; dir: string; files: string[] } {
   const at = resolve(dir);
   const name = basename(at);
   if (!PLUGIN_NAME.test(name) || name.length > 40) throw new Error(`"${name}" can't be a plugin's name: lowercase letters, digits and single "-" between them, from a letter, 40 at most`);
@@ -70,7 +75,7 @@ export function newFolder(dir: string, core: string): { name: string; dir: strin
   if (isLink(at)) throw new Error(`${at} is a link: name the folder itself`);
   if (existsSync(at) && (!lstatSync(at).isDirectory() || list(at).length)) throw new Error(`${at} is there already, and isn't an empty folder`);
 
-  const template = join(core, "sdk", "template");
+  const template = join(core, "sdk", shared ? "template-shared" : "template");
   const files = (readdirSync(template, { recursive: true }) as string[]).filter((f) => lstatSync(join(template, f)).isFile()).sort();
   for (const file of files) {
     const to = join(at, file);

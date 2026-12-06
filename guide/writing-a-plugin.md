@@ -59,7 +59,9 @@ in a repository of its own: a plugin folder, loaded with `--plugins <dir>`
 ([runtime](../runtime/README.md), "Plugin folders"), which dev reloads as
 you edit too. It reaches this
 repository only through the spec and the [SDK](../sdk/README.md), imported
-by package name. `plugins check` holds one made with the SDK to that.
+by package name. `plugins check` holds one made with the SDK to that. A
+plugin for a map a team shares is written for the other way in, at a
+distance ([Plugins for a shared map](shared-maps.md)).
 
 ## What it may do
 
