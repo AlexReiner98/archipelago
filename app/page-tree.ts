@@ -18,13 +18,6 @@ export function pageTree(): Entry[] {
     { id: "bridge", plugin: "plugins/bridge/client.ts" },
     { id: "here", plugin: "plugins/here/index.ts" },
     { id: "style", plugin: "plugins/style/index.ts" },
-    // Themes: colours from a few seeds, over the style's, off until turned on from their cards (plugins/style, "Themes").
-    { id: "theme-ember", plugin: "plugins/theme-ember/index.ts", disabled: true },
-    { id: "theme-sea", plugin: "plugins/theme-sea/index.ts", disabled: true },
-    { id: "theme-frost", plugin: "plugins/theme-frost/index.ts", disabled: true },
-    { id: "theme-prism", plugin: "plugins/theme-prism/index.ts", disabled: true },
-    { id: "theme-lavender", plugin: "plugins/theme-lavender/index.ts", disabled: true },
-    { id: "theme-night", plugin: "plugins/theme-night/index.ts", disabled: true },
     { id: "renderer", plugin: "plugins/renderer/index.ts", config: { mount: "#app" } },
     { id: "frame", plugin: "plugins/frame/index.ts", config: { folded: ["harness/run"], wait: true } },
     { id: "views", plugin: "plugins/views/view.ts", config: { home: "field" } },
@@ -39,8 +32,6 @@ export function pageTree(): Entry[] {
     { id: "claim", plugin: "plugins/claim/view.ts" },
     // A run opened into a graph on the Landscape, from the exchange (plugins/trail).
     { id: "trail", plugin: "plugins/trail/index.ts" },
-    // The view Books: review card and bank charges, and the shareholder loan they make (plugins/books).
-    { id: "books-view", plugin: "plugins/books/view.ts" },
     { id: "connect", plugin: "plugins/connect/view.ts" },
     // In the header: which map, commit and checkout this page talks to. Its `hot` is this page's reloads (app/boot.ts).
     { id: "serving", plugin: "plugins/serving/view.ts" },
@@ -49,9 +40,6 @@ export function pageTree(): Entry[] {
     { id: "sync", plugin: "plugins/sync/view.ts" },
     // In the header on a shared map: who is signed in; nobody signed in is sent to sign in (plugins/signin).
     { id: "signin", plugin: "plugins/signin/view.ts" },
-    // Examples to copy, off until turned on (plugins/examples): a panel, and a frame of your own.
-    { id: "today", plugin: "plugins/examples/today.ts", disabled: true },
-    { id: "column", plugin: "plugins/examples/column.ts", disabled: true },
     { id: "document", plugin: "plugins/document/index.ts" },
     { id: "item", plugin: "plugins/item/index.ts" },
     // On the item page: merge it with its twin, after a confirm that says what stays and what goes (plugins/items).

@@ -32,7 +32,7 @@ says so (below, "Departures").
 | Key | Gives |
 |---|---|
 | `vault.seal` (15) | Seal values with their item's key, made with them; open them |
-| `vault.forget` (15) | Destroy keys for real (the forget's provider only) |
+| `vault.forget` (15) | Destroy keys for real (the forget's provider only, and the exchange's from edition 17) |
 | `vault.forgotten` (15) | Which keys are gone, in order and live |
 | `vault.store` (15) | A file store's key, to keep it encrypted at rest; where the keys are (`about`), never a key. The map's database is opened with its key by the vault itself (Stores) |
 | `graph.forget` (15) | Forgotten values out of the sets the graph keeps ([graph](graph.md)) |
@@ -176,7 +176,10 @@ whole (below).
   `history.verify` names it `broken`.
 
 `vault.forget` is given only to the provider of `history.forget`, as
-`graph.commit` is given only to the action plugin.
+`graph.commit` is given only to the action plugin. Edition 17 gives it to
+the exchange too, for one kind of key: a run's, `run:<run>`, which seals
+that run's events on the exchange ([exchange](exchange.md), "Sealed per
+run"), destroyed by `exchange.forget` on a person's word.
 
 ## Encryption at rest
 

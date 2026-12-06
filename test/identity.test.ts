@@ -10,7 +10,7 @@ import type { AgentRun } from "../spec/agent.ts";
 import type { Actor } from "../spec/common.ts";
 import { Runtime, type Context, type Plugin } from "../runtime/core.ts";
 import { Loader } from "../runtime/loader.ts";
-import server, { KEYS, SERVE, type BridgeServe } from "../plugins/bridge/server.ts";
+import server, { INJECT, SERVE, type BridgeServe } from "../plugins/bridge/server.ts";
 import { playAs } from "../plugins/scripted/index.ts";
 
 const PAT: Actor = { id: "person:pat@example.org", kind: "person" };
@@ -55,7 +55,7 @@ test("a call at the bridge is for its person three calls deep; an agent it names
     inject: ["probe.one"],
     apply(ctx: Context) {
       const go = () => ctx.get<{ go(): Promise<string> }>("probe.one").go();
-      for (const k of KEYS) ctx.provide(k, () => ({ invoke: go }));
+      for (const k of INJECT) ctx.provide(k, () => ({ invoke: go }));
     },
   };
   const loop: Plugin = {

@@ -17,10 +17,10 @@
  */
 import { CHANGED } from "../../spec/style.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
-import { DERIVED, LOOK, SPACE, TYPE, type Tokens } from "./tokens.ts";
-import { faces, palette, type Seeds } from "./colour.ts";
+import { DERIVED, HUE, LOOK, SPACE, TYPE, type Tokens } from "./tokens.ts";
+import { faces, huesOn, oklch, palette, type Seeds } from "./colour.ts";
 
-export { contrast, faces, luminance, oklch, palette, type Face, type Seeds } from "./colour.ts";
+export { apart, contrast, faces, huesOn, luminance, MARK, oklch, palette, readable, toOklch, type Face, type Seeds } from "./colour.ts";
 
 /** The colour tokens a theme sets. */
 export const THEMED = ["bg", "panel", "line", "fg", "dim", "lit", "pick", "say", "pick-fg", "accent-2", "surface", "chosen", "chosen-fg"] as const;
@@ -33,6 +33,10 @@ export const THEMED = ["bg", "panel", "line", "fg", "dim", "lit", "pick", "say",
  */
 export const plain = (): Tokens => ({ ...TYPE, ...SPACE, ...LOOK, ...DERIVED });
 
+/** The colours a theme's six hues start from: its own angles, or the style's six. */
+const huesOf = (seeds: Seeds): string[] =>
+  seeds.hues ? seeds.hues.angles.slice(0, 6).map((a) => oklch(0.7, seeds.hues!.chroma ?? 0.13, a)) : Object.values(HUE).map(String);
+
 const block = (t: Tokens) =>
   Object.entries(t)
     .map(([k, val]) => `--${k}:${val};`)
@@ -41,8 +45,11 @@ const block = (t: Tokens) =>
 /** A theme's sheet: its day colours on the root, night's when the system is dark, and either on an element that asks. */
 export function themeCss(seeds: Seeds): string {
   const made = palette(seeds);
-  const light = { ...made.light, ...seeds.light };
-  const dark = { ...made.dark, ...seeds.dark };
+  const lightBg = String(seeds.light?.bg ?? made.light.bg);
+  const darkBg = String(seeds.dark?.bg ?? made.dark.bg);
+  // The hues, made readable on this theme's own background in each scheme; a token it names itself wins.
+  const light = { ...huesOn(huesOf(seeds), lightBg), ...made.light, ...seeds.light };
+  const dark = { ...huesOn(huesOf(seeds), darkBg), ...made.dark, ...seeds.dark };
   return [
     `:root { ${block({ ...plain(), ...seeds.both, ...light })} }`,
     `@media (prefers-color-scheme: dark) { :root { ${block(dark)} } }`,

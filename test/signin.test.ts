@@ -81,7 +81,7 @@ test("a passkey is checked: its site, its challenge, its origin, its signature a
 const rest: Plugin = {
   id: "rest",
   apply(ctx: Context) {
-    for (const k of ["agent.tree", "exchange.read", "exchange.watch", "docs.read", "claim.read"]) ctx.provide(k, () => ({}));
+    for (const k of ["agent.tree", "exchange.read", "exchange.watch", "exchange.person", "docs.read", "claim.read"]) ctx.provide(k, () => ({}));
   },
 };
 

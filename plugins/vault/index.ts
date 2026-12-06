@@ -7,7 +7,8 @@
  * rest), `vault.seal` (seal and open values with their item's key, made
  * with them), `vault.forgotten` (which keys are gone) and `vault.forget`
  * (destroy keys for real; given only to history, the provider of
- * `history.forget`, which is step 3).
+ * `history.forget`, which is step 3, and from edition 17 to the exchange,
+ * whose `exchange.forget` destroys a run's key).
  *
  * With `config.data` it keeps the chain in keys.ts (the root key in the
  * system's key store, the map's data key wrapped by it in the keys folder),
@@ -66,8 +67,8 @@ export function unmovedMap(data: string, database = join(data, DATABASE)): strin
 const by = { plugin: "vault" };
 /** Keys' version: 1 until keys rotate, which edition 15 doesn't do. */
 const K = 1;
-/** Who may destroy keys: the provider of `history.forget`. */
-const FORGETTER = "history";
+/** Who may destroy keys: the provider of `history.forget`, and the exchange's `exchange.forget`, which forgets a run's key (edition 17). */
+const FORGETTERS = ["history", "exchange"];
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -293,8 +294,8 @@ const vault: Plugin<VaultConfig> = {
 
     ctx.provide<VaultForget>("vault.forget", (caller: Caller) => ({
       async forget(ids: Id[]) {
-        if (caller.plugin !== FORGETTER) {
-          throw new Refused({ code: "vault.forget", message: `Only ${FORGETTER}, the provider of history.forget, destroys keys; not ${caller.plugin}.`, by });
+        if (!FORGETTERS.includes(caller.plugin)) {
+          throw new Refused({ code: "vault.forget", message: `Only history and the exchange, the providers of history.forget and exchange.forget, destroy keys; not ${caller.plugin}.`, by });
         }
         return { forgotten: keys.forget(ids) };
       },

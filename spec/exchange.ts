@@ -69,14 +69,39 @@ export interface ExchangeWatch {
   watch(filter: ExchangeFilter, on: (event: ExchangeEvent) => void): Dispose;
 }
 
+/**
+ * `exchange.person`, edition 17: the record as one person sees it, on a map
+ * several people share behind a host that names each person. A run is a
+ * person's when its fact `person` (agent.ts, `FACTS`) is that person's id as
+ * the host names it (`acc_pat`, not `person:acc_pat`); a run without the fact
+ * is no one's, and is never given here. What another person's run said is
+ * not given at all: an empty page, a watch that never fires for it.
+ *
+ * It is for whatever serves the record to people (a bridge to their pages),
+ * which names the person asking; `exchange.read` and `exchange.watch` stay
+ * whole for the map's own plugins.
+ */
+export interface ExchangePerson {
+  /** The person's runs, newest first by their last event. */
+  runs(person: string, page?: PageRequest): Promise<Page<RunInfo>>;
+  /** One run's events in seq order; an empty page when the run isn't the person's. */
+  events(person: string, run: RunId, page?: PageRequest): Promise<Page<ExchangeEvent>>;
+  /** A node's events in the person's runs, newest first. */
+  said(person: string, node: string, page?: PageRequest): Promise<Page<ExchangeEvent>>;
+  /** Live: each event of the person's runs that the filter matches. */
+  watch(person: string, filter: ExchangeFilter, on: (event: ExchangeEvent) => void): Dispose;
+}
+
 export interface Capabilities {
   "exchange.append": ExchangeAppend;
   "exchange.read": ExchangeRead;
   "exchange.watch": ExchangeWatch;
+  "exchange.person": ExchangePerson;
 }
 
 export const capabilities: Capability[] = [
   { key: "exchange.append", since: 1, doc: "Records an exchange event, numbering it within its run." },
   { key: "exchange.read", since: 1, doc: "Runs, a run's events, a node's events: bounded pages." },
   { key: "exchange.watch", since: 1, doc: "Each event as it is appended, by run, node, plugin or kind." },
+  { key: "exchange.person", since: 17, doc: "The record as one person sees it on a shared map: only the runs whose fact person is theirs." },
 ];

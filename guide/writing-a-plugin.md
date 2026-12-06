@@ -51,7 +51,7 @@ Add an entry to the config tree: `pageTree()` in
 [app/page-tree.ts](../app/page-tree.ts) for the page (the server serves it
 to the page), `serverTree()` in [app/tree.ts](../app/tree.ts) for the
 server. A new entry is read when the server starts; on dev the runtime
-reloads the plugin as you edit it. [plugins/examples/](../plugins/examples/README.md) has
+reloads the plugin as you edit it. The `examples/` folder of archipelago-apps has
 two to copy, off until turned on.
 
 A plugin that isn't the core's, such as an app built on the map, can live

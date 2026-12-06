@@ -22,10 +22,12 @@ export interface Ink {
   accent: string;
   /** A tree's branches: the context view's own ink for them. */
   branch: string;
+  /** The page's type (the `font` token), for every name drawn on the canvas. */
+  font: string;
 }
 /** The page's colours, from the style tokens (their plain values when no style is loaded). */
 export function ink(el: Element): Ink {
-  return { sea: read("bg", el), text: read("fg", el), muted: read("dim", el), line: read("dim", el), accent: read("pick", el), branch: read("say", el) };
+  return { sea: read("bg", el), text: read("fg", el), muted: read("dim", el), line: read("dim", el), accent: read("pick", el), branch: read("say", el), font: read("font", el) };
 }
 
 /**
@@ -200,7 +202,7 @@ export function paint(c: CanvasRenderingContext2D, g: G, cam: Cam, S: Settings, 
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.textBaseline = "middle";
   c.lineJoin = "round";
-  c.font = "11px ui-sans-serif, system-ui, sans-serif";
+  c.font = `11px ${ink.font}`;
   const hub = light.hubs(g, S);
   // The rest's titles fade out as the light comes in (over dim_ms), and only go once it is all but in.
   const lit = light.dim > 0.98;
@@ -307,7 +309,7 @@ export function paint(c: CanvasRenderingContext2D, g: G, cam: Cam, S: Settings, 
   // They grow and shrink with the zoom, and fade in and out as they gain or lose their room.
   const namePx = S.link_names && S.link_name_most! > 0 ? wireSize(S.link_name_size!, cam.k, S.link_name_least_px!, S.link_name_most_px!) : 0;
   if (!namePx && !light.wires.size) return void (light.wiresMoving = false);
-  c.font = `${(namePx || S.link_name_least_px!).toFixed(1)}px ui-sans-serif, system-ui, sans-serif`;
+  c.font = `${(namePx || S.link_name_least_px!).toFixed(1)}px ${ink.font}`;
   const sx = (i: number) => g.x[i]! * cam.k + cam.tx, sy = (i: number) => g.y[i]! * cam.k + cam.ty;
   const wires: WireWant[] = [];
   for (let e = 0; namePx && e < g.m; e++) {

@@ -47,6 +47,18 @@ by calling it. Plugins in the page inject them as if they ran there.
   cookie); one it names no one for is refused, `{ error, signin: "signin" }`,
   and `GET /caps` answers `signin` too, so the page goes there instead of
   loading. Paths under `/signin` are the gate's own pages.
+- **Each person's own exchange.** On a shared map, `exchange.read` and
+  `exchange.watch` are served as the asking person's own, through
+  `exchange.person` ([spec](../../spec/exchange.md), edition 17): only the
+  runs whose fact `person` is theirs, the runs they began. A colleague's
+  run is an empty page and never comes down a watch; so is a run with no
+  person. Its prompts, tool input and output, replies and checkout stay
+  with whoever began it. Naming an agent on the call doesn't change whose
+  runs they are. `config.admins` lists the people (by the host's id for
+  them) who may read every run, and each must ask every time:
+  `everyone: true` beside the `/call` or the `/watch`. Anyone else asking
+  so is refused. On one person's own map (no `config.personHeader`, no sign-in gate)
+  nothing changes. Tested in `test/bridge.test.ts`.
 - A watch takes its callback last; its calls come down the stream.
   `POST /watch` calls a key's `watch` and nothing else (`method: "watch"`,
   `args` a list): every other method goes through `/call`. The

@@ -194,10 +194,10 @@ export function Tabs<K extends string>({ items, value, onPick }: { items: readon
   </div>`;
 }
 
-/** Which part of a list shows: `[key, label, count]`, so it never reads as another row of tabs. */
-export function Filter<K extends string>({ label, items, value, onPick }: { label: string; items: readonly (readonly [K, string, number])[]; value: K; onPick: (k: K) => void }) {
+/** Which part of a list shows: `[key, label, count]`, so it never reads as another row of tabs. A choice that scopes no list (a range of months) leaves its count out. */
+export function Filter<K extends string>({ label, items, value, onPick }: { label: string; items: readonly (readonly [K, string, number?])[]; value: K; onPick: (k: K) => void }) {
   return html`<div class="ui-filter" role="radiogroup" aria-label=${label} onKeyDown=${arrows}>
-    ${items.map(([k, text, count]) => html`<button role="radio" aria-checked=${value === k} tabindex=${value === k ? 0 : -1} onClick=${() => onPick(k)}>${text}<span class="ui-count">${count}</span></button>`)}
+    ${items.map(([k, text, count]) => html`<button role="radio" aria-checked=${value === k} tabindex=${value === k ? 0 : -1} onClick=${() => onPick(k)}>${text}${count === undefined ? null : html`<span class="ui-count">${count}</span>`}</button>`)}
   </div>`;
 }
 

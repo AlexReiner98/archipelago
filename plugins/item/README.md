@@ -12,7 +12,7 @@ Drawn with the shared parts and their rules ([guide/ui.md](../../guide/ui.md)).
 - **Head:** the item's title, whole (up to three lines), and Close. Under it
   where it stands, a `Status` in words (`standing`: done steps back with a
   tick, gone is off, the rest open), and its kind in plain words
-  (`kindWords`: `books_statement` reads "statement"; the type's name on hover).
+  (`kindWords`: `shop_machine` reads "machine"; the type's name on hover).
 - **Fields as labelled rows:** the field's name on the left, its value on
   the right, in its type's order; a yes reads "yes", a no is left out, a
   long value is cut short with the whole in its tooltip. An `id` field

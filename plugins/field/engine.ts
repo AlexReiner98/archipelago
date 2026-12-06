@@ -240,7 +240,7 @@ export function field(canvas: HTMLCanvasElement, S0: Settings, hooks: Hooks): Fi
       // Arranged, the tree's own names are taken too, once it shows: an item's title gives way to them.
       const strength = tree ? (flight ? treeStrength(arrived(g, scale(), flight), performance.now() - flight.at, S) : arrived(g, scale(), flight)) : 0;
       if (tree && strength > 0.02) {
-        c.font = "500 10px ui-sans-serif, system-ui, sans-serif";
+        c.font = `500 10px ${colours.font}`;
         clear.push(...treeNameBoxes(tree, cam, scale(), S, (t, px) => (c.measureText(t).width * px) / 10));
       }
       // Arranged, the tree names its items itself, as they land: the map's own titles for them stay quiet.

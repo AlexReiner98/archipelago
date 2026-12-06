@@ -217,7 +217,7 @@ test("a link, an entry that isn't there, and an entry named as one of the map's 
   assert.deepEqual(await checkFolder(dir, core), ["linked: is a link, so what it holds can't be checked"]);
   const entry = (id: string, plugin: string) => ({ "archipelago.json": JSON.stringify({ name: "mine", page: [{ id, plugin }] }) });
   assert.match((await checkFolder(folder(entry("mine", "gone.ts")), core)).join(), /gone\.ts isn't a code file here/);
-  assert.match((await checkFolder(folder(entry("today", "view.ts")), core)).join(), /called today: use another id/);
+  assert.match((await checkFolder(folder(entry("find", "view.ts")), core)).join(), /called find: use another id/);
   await assert.rejects(checkFolder(folder(entry("mine", "../out.ts")), core), /not inside the folder/);
 });
 
@@ -225,7 +225,7 @@ test("a link, an entry that isn't there, and an entry named as one of the map's 
 
 test("the core's entries are read from both its trees", () => {
   const ids = coreEntries(core);
-  for (const id of ["graph", "bridge", "claude-code", "today", "style-view"]) assert.ok(ids.has(id), id);
+  for (const id of ["graph", "bridge", "claude-code", "find", "style-view"]) assert.ok(ids.has(id), id);
 });
 
 test("a new plugin is named after its folder throughout, and a folder with anything in it is never written to", () => {
@@ -248,7 +248,7 @@ test("a new plugin is named after its folder throughout, and a folder with anyth
 
 test("a new plugin is refused for a bad name, a name of the map's own, the core's checkout, and a link", () => {
   for (const name of ["Plants", "9plants", "my_plants", "a--b", "a-", "a b", "a".repeat(41)]) assert.throws(() => newFolder(join(tmp, name), core), /can't be a plugin's name/, name);
-  for (const name of ["graph", "today", "slot", "examples"]) assert.throws(() => newFolder(join(tmp, name), core), /the map's own/, name);
+  for (const name of ["graph", "find", "slot", "style"]) assert.throws(() => newFolder(join(tmp, name), core), /the map's own/, name);
   assert.throws(() => newFolder(join(core, "plants"), core), /inside the core's own checkout/);
   assert.ok(!existsSync(join(core, "plants")));
   const real = join(tmp, "real");
