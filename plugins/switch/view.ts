@@ -63,12 +63,17 @@ const SHEET = sheet(`
 .sw-row [aria-expanded="true"] .fd svg { transform:rotate(90deg); }
 `);
 
-const sw: Plugin = {
+/** The page's config: `pageOnly` as the server's has it, so a card with server entries shows that it can't be switched here. */
+export interface SwitchViewConfig {
+  pageOnly?: boolean;
+}
+
+const sw: Plugin<SwitchViewConfig> = {
   id: "switch",
   about: "Turns a plugin on or off, in a change you can undo.",
   category: "system",
   inject: ["action.invoke", "slot.fill"],
-  apply(ctx: Context) {
+  apply(ctx: Context, config: SwitchViewConfig = {}) {
     addUi(ctx);
     const invoke = ctx.get<ActionInvoke>("action.invoke");
 
@@ -118,6 +123,10 @@ const sw: Plugin = {
       if (on && needed(all).has(plugin.id)) {
         return html`<span class="sw" tabindex="0"><span class="sw-lock">needed</span>
           <span class="sw-tip">This page needs it, so it stays on.</span></span>`;
+      }
+      if (config.pageOnly && entries.some((e) => e.side === "server")) {
+        return html`<span class="sw" tabindex="0"><span class="sw-lock">kept by the host</span>
+          <span class="sw-tip">It runs on this map's server, which the host keeps as it is. Only the page's plugins can be turned on or off here.</span></span>`;
       }
       const stopping = on ? stops(plugin.id, all) : [];
       const held = holds(plugin);

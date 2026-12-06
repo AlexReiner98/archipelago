@@ -55,6 +55,11 @@ switch ─▶ switch.set ─▶ page item (as page.set writes it) ─▶ page fo
 - **Restart** shows instead of a switch on a plugin that didn't unload
   cleanly when it was changed. It is off until a restart, whatever its
   switch says.
+- **Page only**, for a host that keeps its server as it is (a hosted map):
+  `config: { pageOnly: true }` on both entries. `switch.set` refuses any
+  server entry, the server's item is never followed, and a card with
+  server entries shows "kept by the host" instead of a switch. The page's
+  plugins (a theme, a view) still turn on and off.
 - **Undo is flipping it back.** Each flip is its own change set in
   activity, where `history.undo` takes any of them back too.
 
