@@ -49,7 +49,16 @@ export const LOCKED = ["graph", "action", "types", "page", "switch", "history", 
 export interface SwitchConfig {
   /** More server entry ids the switch never turns off. */
   locked?: string[];
+  /**
+   * Only the page's plugins: `switch.set` refuses any server entry, and the
+   * server's item is never followed. For a host that keeps its server as it
+   * is (a hosted map), where the page's choice is still the person's.
+   */
+  pageOnly?: boolean;
 }
+
+/** The refusal when a page-only switch is asked to change the server. */
+export const SERVER_HELD = "On this map only the page's plugins can be turned on or off; its host keeps the server's as they are.";
 
 /** The ids of `asked` that are locked, given the host's own. */
 export const refused = (asked: string[], more: string[] = []) => asked.filter((id) => LOCKED.includes(id) || more.includes(id));
@@ -100,6 +109,7 @@ const sw: Plugin<SwitchConfig> = {
       async run(input: SwitchInput, call: ActionContext) {
         const page = input.page ?? [];
         const server = input.server ?? [];
+        if (config.pageOnly && server.length) throw new Error(SERVER_HELD);
         const no = input.on === false ? refused(server, more) : [];
         if (no.length) throw new Error(`These server plugins are the way back and can't be turned off: ${no.join(", ")}.`);
         const as = (ids: string[]): SetInput[] => ids.map((plugin) => ({ plugin, on: input.on }));
@@ -112,6 +122,7 @@ const sw: Plugin<SwitchConfig> = {
 
     // Follow the item and the template: the changes laid over it. The template is read
     // again in the edit's own turn, as a swap may have changed it since.
+    if (config.pageOnly) return;
     let last = "";
     const follow = async (again = false) => {
       const [item] = (await graph.of(TYPE, { limit: 1 })).items;

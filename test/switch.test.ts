@@ -14,7 +14,7 @@ import types from "../plugins/types/index.ts";
 import { TYPE as PAGE_TYPE } from "../plugins/page/overlay.ts";
 import { byFolder } from "../plugins/docs/cards.ts";
 import { reference, type PluginDoc } from "../plugins/docs/read.ts";
-import sw, { refused, SET, TYPE, unlocked } from "../plugins/switch/server.ts";
+import sw, { refused, SERVER_HELD, SET, TYPE, unlocked, type SwitchConfig } from "../plugins/switch/server.ts";
 import { holds, leftBy, needed, orphans, plan, splitOrphans, standsOn, stops } from "../plugins/switch/ties.ts";
 
 const doc = (id: string, more: Partial<PluginDoc> = {}): PluginDoc => ({
@@ -129,7 +129,7 @@ test("docs reads each plugin's entry from the loader, and a card holds all of it
 });
 
 /** A server with the switch, and two plugins to turn: `low` provides a key `high` uses. */
-async function boot() {
+async function boot(config?: SwitchConfig) {
   const rt = new Runtime();
   const errors: unknown[] = [];
   rt.onError = (_f, e) => errors.push(e);
@@ -141,7 +141,7 @@ async function boot() {
   const tree: Entry[] = [
     // A config with a function, as the server's has: an edit must keep it.
     { id: "graph", plugin: "graph.ts", config: { onListen: () => {} } },
-    ...["action", "types", "record", "history", "switch", "low", "high"].map((id) => ({ id, plugin: `${id}.ts` })),
+    ...["action", "types", "record", "history", "switch", "low", "high"].map((id) => ({ id, plugin: `${id}.ts`, ...(id === "switch" && config ? { config } : {}) })),
   ];
   await loader.apply(tree);
   await rt.settle();
@@ -191,6 +191,21 @@ test("switch.set: the way back can't be turned off, and a host adds its own lock
   assert.equal(state("history"), "active");
   assert.equal(state("low"), "active", "refused whole: nothing else in the same call goes off");
   assert.deepEqual(refused(["gateway", "low", "graph"], ["gateway"]), ["gateway", "graph"]);
+});
+
+test("switch.set page only: the page's plugins turn, the server's are refused", async () => {
+  const { rt, call, state } = await boot({ pageOnly: true });
+  const refusedOut = await call(SET, { server: ["low"], page: ["map"], on: false });
+  assert.equal(refusedOut.ok, false, "refused whole");
+  assert.match(JSON.stringify(refusedOut.ok ? {} : refusedOut.refused), /only the page's plugins/);
+  assert.ok(SERVER_HELD.includes("page's plugins"));
+  const read = rt.root.get<GraphRead>("graph.read");
+  assert.equal((await read.of(PAGE_TYPE, { limit: 2 })).items.length, 0, "nothing written");
+
+  const out = await call(SET, { page: ["map"], on: false });
+  assert.ok(out.ok && out.change);
+  assert.deepEqual((await read.of(PAGE_TYPE, { limit: 2 })).items.map((i) => i.fields.plugins), [{ map: { off: true } }]);
+  assert.equal(state("low"), "active");
 });
 
 test("switch: an item that says a locked plugin is off is never followed at start", () => {
