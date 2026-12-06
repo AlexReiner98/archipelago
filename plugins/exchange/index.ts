@@ -12,6 +12,9 @@
  * line at a time. Loading streams the file the same way. So the heap holds
  * an index of the record, never the record: a hosted map's journal of
  * 180,000 events (300 MB) is a few MB of it.
+ *
+ * Edition 17: exchange.person, the record as one person sees it on a map
+ * several people share: only the runs whose fact `person` is theirs.
  */
 import type { RunId, RunInfo } from "../../spec/agent.ts";
 import type { Dispose, Page, PageRequest } from "../../spec/common.ts";
@@ -19,6 +22,7 @@ import type {
   ExchangeAppend,
   ExchangeEvent,
   ExchangeFilter,
+  ExchangePerson,
   ExchangeRead,
   ExchangeWatch,
 } from "../../spec/exchange.ts";
@@ -63,7 +67,14 @@ interface Record {
   /** Records an event; `done` once it is kept (written, with a journal). */
   append(e: NewEvent): { event: ExchangeEvent; done: Promise<void> };
   events(run: RunId, page?: PageRequest): Promise<Page<ExchangeEvent>>;
-  said(node: string, page?: PageRequest): Promise<Page<ExchangeEvent>>;
+  /** A node's events, newest first; with `keep`, only those of the runs it keeps. */
+  said(node: string, page?: PageRequest, keep?: (run: RunId) => boolean): Promise<Page<ExchangeEvent>>;
+}
+
+/** The person a run is, by its fact `person` (spec/exchange.ts, ExchangePerson); undefined for a run with none. */
+export function personOf(info: RunInfo | undefined): string | undefined {
+  const p = info?.facts?.person;
+  return typeof p === "string" && p ? p : undefined;
 }
 
 /** A run's summary as its events arrive: begins merged, the first's start, an end after the last begin, the last time. */
@@ -137,8 +148,9 @@ export class Log implements Record {
     return pageOf(this.runs.get(run) ?? [], page);
   }
 
-  async said(node: string, page?: PageRequest) {
-    return pageOf([...(this.byNode.get(node) ?? [])].reverse(), page);
+  async said(node: string, page?: PageRequest, keep?: (run: RunId) => boolean) {
+    const list = [...(this.byNode.get(node) ?? [])].reverse();
+    return pageOf(keep ? list.filter((e) => keep(e.run)) : list, page);
   }
 }
 
@@ -159,6 +171,8 @@ export class FileLog implements Record {
   private readonly at: number[] = [];
   private readonly len: number[] = [];
   private readonly seqs: number[] = [];
+  /** Per event, by its number: its run. */
+  private readonly runOf: RunId[] = [];
   /** Where the next line goes, counted as each is queued, so a line's place is known before it is written. */
   private size = 0;
   private queue: Promise<unknown> = Promise.resolve();
@@ -177,6 +191,7 @@ export class FileLog implements Record {
     this.at.push(at);
     this.len.push(len);
     this.seqs.push(e.seq);
+    this.runOf.push(e.run);
     const list = this.runs.get(e.run) ?? [];
     list.push(n);
     this.runs.set(e.run, list);
@@ -272,8 +287,9 @@ export class FileLog implements Record {
     return { ...p, items: await this.read(p.items) };
   }
 
-  async said(node: string, page?: PageRequest) {
-    const p = pageOf([...(this.byNode.get(node) ?? [])].reverse(), page);
+  async said(node: string, page?: PageRequest, keep?: (run: RunId) => boolean) {
+    const list = [...(this.byNode.get(node) ?? [])].reverse();
+    const p = pageOf(keep ? list.filter((n) => keep(this.runOf[n]!)) : list, page);
     return { ...p, items: await this.read(p.items) };
   }
 
@@ -333,6 +349,34 @@ const exchange: Plugin<ExchangeConfig> = {
       watch(filter, on): Dispose {
         return from.effect(() => {
           const w = { filter, on };
+          watchers.add(w);
+          return () => watchers.delete(w);
+        });
+      },
+    }));
+
+    // Edition 17: one person's runs only. A run is theirs by its fact `person`, read when each is asked for.
+    const theirs = (person: string) => (run: RunId) => !!person && personOf(record.info(run)) === person;
+    ctx.provide<ExchangePerson>("exchange.person", (_caller, from) => ({
+      async runs(person, page) {
+        const mine = theirs(person);
+        const infos = [...record.order]
+          .reverse()
+          .filter(mine)
+          .map((r) => record.info(r))
+          .filter((r): r is RunInfo => !!r);
+        return pageOf(infos, page);
+      },
+      async events(person, run, page) {
+        return theirs(person)(run) ? record.events(run, page) : { items: [] };
+      },
+      async said(person, node, page) {
+        return record.said(node, page, theirs(person));
+      },
+      watch(person, filter, on): Dispose {
+        const mine = theirs(person);
+        return from.effect(() => {
+          const w = { filter, on: (e: ExchangeEvent) => (mine(e.run) ? on(e) : undefined) };
           watchers.add(w);
           return () => watchers.delete(w);
         });

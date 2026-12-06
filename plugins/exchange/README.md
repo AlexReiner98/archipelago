@@ -23,5 +23,11 @@ Provides `exchange.append`, `exchange.read` and `exchange.watch`
   at a time; so is the file on load. A journal of 182,000 events (321 MB)
   is 6 MB of heap; holding the events, without the acts' bodies, was 64 MB,
   growing with every run.
+- `exchange.person` (edition 17) is the record as one person sees it on a
+  shared map: a run is theirs by its fact `person`, read from its summary
+  when it is asked for, so `runs`, `events`, `said` and `watch` skip every
+  other run, and a run with no person. `said` pages over the person's own
+  events (each event's run is in the index). The bridge serves it in place
+  of `exchange.read` and `exchange.watch` when the map is shared.
 - `exchange.append` should be given only to the agent plugin. Nothing here
   enforces it; narrowing it is the config tree's job.

@@ -147,7 +147,7 @@ test("through the bridge: a box reads the map and its action is credited to the 
   const rest: Plugin = {
     id: "rest",
     apply(ctx) {
-      for (const k of ["agent.tree", "exchange.read", "exchange.watch", "docs.read", "claim.read"]) ctx.provide(k, () => ({ nodes: () => [], watch: () => () => {} }));
+      for (const k of ["agent.tree", "exchange.read", "exchange.watch", "exchange.person", "docs.read", "claim.read"]) ctx.provide(k, () => ({ nodes: () => [], watch: () => () => {} }));
     },
   };
   let port = 0;

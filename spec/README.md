@@ -5,14 +5,14 @@ be changed silently. Each contract is a TypeScript module (the types) and a
 short doc.
 
 <!-- contracts: written by scripts/contracts.ts from the spec -->
-This is **edition 16**. A capability that came after edition 1 shows the edition it came in.
+This is **edition 17**. A capability that came after edition 1 shows the edition it came in.
 
 | Contract | Capabilities | What it is |
 |---|---|---|
 | [graph](graph.md) | `graph.read` `graph.watch` `graph.stage` `graph.commit` `graph.all` (12) `graph.scoped` (13) `graph.reads` (13) `graph.forget` (15) | The graph plugin stores items and links. |
 | [action](action.md) | `action.register` `action.list` `action.invoke` `action.attest` (11) `action.refusals` (13) | Every change goes through a declared action, whether a person or an agent makes it. |
 | [agent](agent.md) | `agent.node` `agent.tree` `agent.run` `agent.facts` (5) `agent.gate` (5) | Everything the map says to an agent and everything the agent does passes through one service. |
-| [exchange](exchange.md) | `exchange.append` `exchange.read` `exchange.watch` | One event for each thing that passes between the map and an agent. |
+| [exchange](exchange.md) | `exchange.append` `exchange.read` `exchange.watch` `exchange.person` (17) | One event for each thing that passes between the map and an agent. |
 | [slot](slot.md) | `slot.declare` `slot.fill` `slot.read` `slot.arrange` (8) | How the UI is put together out of plugins. |
 | [scene](scene.md) | `layout.region` `scene.layer` `scene.view` | How large graphs are drawn. |
 | [here](here.md) | `here.declare` `here.read` `here.set` | What is being looked at, now. |
@@ -38,6 +38,10 @@ Edition 3 adds the place `compact` and the person's acts, `decision` and
 `notice` ([agent](agent.md)). Edition 4 says a node's same words once per
 context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 ([agent](agent.md)), and the read side of profiles ([profile](profile.md)).
+Edition 17, proposed and not accepted yet, adds `exchange.person`: on a
+map several people share behind a host that names each person, the record
+as one person sees it, only the runs whose fact `person` is theirs
+([exchange](exchange.md)).
 Edition 16, proposed and not accepted yet (#95), adds six style tokens
 so a theme can change more than colour: `surface`, `shadow`, `glass`,
 `radius-control`, `pick-fg`, `accent-2`, `chosen` and `chosen-fg`
@@ -167,7 +171,7 @@ The spec has editions: 1, 2, 3… Plugins don't declare versions of anything.
 - Editions 1 to 12 are accepted (edition 1 on 20 Nov 2026, up to 9 on
   23 Nov 2026, the first public release, 10 the same day, 11 on
   25 Nov 2026, and 12 on 27 Nov 2026): their capabilities' meanings are
-  fixed. `ACCEPTED` in common.ts says up to which edition. Editions 13 to 15
+  fixed. `ACCEPTED` in common.ts says up to which edition. Editions 13 to 17
   are proposed, so what they add can still change. Their parts can be accepted
   separately: one left out moves to a later edition.
 - A test holds it: `test/spec-frozen.test.ts` compares every accepted

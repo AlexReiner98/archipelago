@@ -10,7 +10,7 @@ import { LIMIT_MAX, TYPE_NOT_GRANTED, type GraphCommit, type GraphRead, type Gra
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
 import { serverTree } from "../app/tree.ts";
-import bridge, { KEYS, SERVE } from "../plugins/bridge/server.ts";
+import bridge, { INJECT, KEYS, SERVE } from "../plugins/bridge/server.ts";
 import { byFolder } from "../plugins/docs/cards.ts";
 import type { PluginDoc } from "../plugins/docs/read.ts";
 import graph from "../plugins/graph/index.ts";
@@ -312,7 +312,7 @@ test("the record: newest first, pages that go on to older ones whatever was adde
 
 test("the page is given the record and the grants, and never graph.scoped", async () => {
   assert.ok(!(KEYS as readonly string[]).includes("graph.scoped"));
-  const stub: Plugin = { id: "stub", apply: (ctx) => KEYS.forEach((k) => ctx.provide(k, () => ({}))) };
+  const stub: Plugin = { id: "stub", apply: (ctx) => INJECT.forEach((k) => ctx.provide(k, () => ({}))) };
   // Its graph.read is the stub's: the reads here are all refused before it is asked.
   const reader: Plugin = { id: "summary", inject: ["graph.scoped"], apply() {} };
   const modules: Record<string, Plugin> = { stub, scope: scope as Plugin, serve, bridge: bridge as Plugin, reader };

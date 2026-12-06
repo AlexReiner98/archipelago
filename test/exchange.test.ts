@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import exchange, { FileLog, Log } from "../plugins/exchange/index.ts";
-import type { ExchangeAppend, ExchangeEvent, ExchangeRead } from "../spec/exchange.ts";
+import type { ExchangeAppend, ExchangeEvent, ExchangePerson, ExchangeRead } from "../spec/exchange.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader } from "../runtime/loader.ts";
 
@@ -146,5 +146,84 @@ test("with a journal, reads come back from the file: by node newest first, a run
     assert.deepEqual((await again.read.events("old")).items.map((e) => e.text), ["First"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** A run's begin with the fact `person`, as the harness adapter gives it on a shared map. */
+const beginAs = (run: string, time: string, person?: string): Omit<ExchangeEvent, "id" | "seq"> => ({
+  run,
+  time,
+  direction: "from_agent",
+  kind: "begin",
+  detail: { run, started: time, title: run, ...(person ? { facts: { person } } : {}) } as unknown as ExchangeEvent["detail"],
+});
+
+/** The plugin with a probe that injects exchange.person; over a journal when one is given. */
+async function personal(journal?: string) {
+  const rt = new Runtime();
+  const probe: Plugin = { id: "probe", inject: ["exchange.append", "exchange.read", "exchange.person"], apply() {} };
+  const modules: Record<string, Plugin> = { "exchange.ts": exchange, "probe.ts": probe };
+  const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)]! }) });
+  await loader.apply([
+    { id: "exchange", plugin: "exchange.ts", ...(journal ? { config: { journal } } : {}) },
+    { id: "probe", plugin: "probe.ts" },
+  ]);
+  const ctx = loader.fiber("probe")!.ctx;
+  return {
+    append: ctx.get<ExchangeAppend>("exchange.append"),
+    read: ctx.get<ExchangeRead>("exchange.read"),
+    person: ctx.get<ExchangePerson>("exchange.person"),
+    close: () => loader.apply([]),
+  };
+}
+
+for (const where of ["in memory", "with a journal"]) {
+  test(`exchange.person gives one person's runs only, ${where}: never a colleague's or a run with no person`, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "exchange-"));
+    const p = await personal(where === "with a journal" ? join(dir, "exchange.jsonl") : undefined);
+    try {
+      await p.append.append(beginAs("pat-1", "2026-12-06T09:00:00Z", "acc_pat"));
+      await p.append.append(beginAs("sam-1", "2026-12-06T09:01:00Z", "acc_sam"));
+      await p.append.append(beginAs("none", "2026-12-06T09:02:00Z"));
+      for (const run of ["pat-1", "sam-1", "none"]) await p.append.append(say(run, "2026-12-06T09:03:00Z"));
+      await p.append.append(act("sam-1", "2026-12-06T09:04:00Z", "sam's secret"));
+      // The map's own plugins still read the whole record.
+      assert.deepEqual((await p.read.runs()).items.map((r) => r.run).sort(), ["none", "pat-1", "sam-1"]);
+      // A person reads only the runs they began.
+      assert.deepEqual((await p.person.runs("acc_pat")).items.map((r) => r.run), ["pat-1"]);
+      assert.deepEqual((await p.person.runs("acc_sam")).items.map((r) => r.run), ["sam-1"]);
+      assert.deepEqual((await p.person.runs("acc_kim")).items, []);
+      assert.deepEqual((await p.person.runs("")).items, []);
+      assert.equal((await p.person.events("acc_pat", "pat-1")).items.length, 2);
+      assert.deepEqual(await p.person.events("acc_pat", "sam-1"), { items: [] });
+      assert.deepEqual(await p.person.events("acc_pat", "none"), { items: [] });
+      assert.deepEqual((await p.person.said("acc_pat", "words/a")).items.map((e) => e.run), ["pat-1"]);
+      // Paged over the person's own events, not everyone's.
+      const one = await p.person.said("acc_sam", "words/a", { limit: 1 });
+      assert.deepEqual([one.items.map((e) => e.run), one.next], [["sam-1"], undefined]);
+    } finally {
+      await p.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+test("exchange.person's watch hears only the person's own runs, and stops when disposed", async () => {
+  const p = await personal();
+  try {
+    await p.append.append(beginAs("pat-1", "2026-12-06T09:00:00Z", "acc_pat"));
+    await p.append.append(beginAs("sam-1", "2026-12-06T09:00:00Z", "acc_sam"));
+    const heard: string[] = [];
+    const stop = p.person.watch("acc_pat", {}, (e) => heard.push(`${e.run}:${e.kind}`));
+    await p.append.append(say("sam-1", "2026-12-06T09:01:00Z"));
+    await p.append.append(say("pat-1", "2026-12-06T09:01:00Z"));
+    await p.append.append(beginAs("pat-2", "2026-12-06T09:02:00Z", "acc_pat"));
+    await p.append.append(beginAs("other", "2026-12-06T09:02:00Z"));
+    assert.deepEqual(heard, ["pat-1:say", "pat-2:begin"]);
+    await stop();
+    await p.append.append(say("pat-1", "2026-12-06T09:03:00Z"));
+    assert.equal(heard.length, 2);
+  } finally {
+    await p.close();
   }
 });

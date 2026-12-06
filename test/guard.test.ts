@@ -13,7 +13,7 @@ import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader } from "../runtime/loader.ts";
 import { serve } from "../runtime/serve.ts";
 import claudeCode from "../plugins/claude-code/index.ts";
-import bridge, { KEYS } from "../plugins/bridge/server.ts";
+import bridge, { INJECT } from "../plugins/bridge/server.ts";
 import { serverTree } from "../app/tree.ts";
 
 const PAGE = "http://localhost:5999";
@@ -112,7 +112,7 @@ test("the adapter's /hook, /mcp and /health refuse a foreign Host or Origin; Cla
 });
 
 test("the bridge refuses a foreign Host or Origin, and answers its page with CORS", async () => {
-  const { port, close } = await load(bridge, KEYS, access);
+  const { port, close } = await load(bridge, INJECT, access);
   try {
     await cases(port, "/caps");
     await cases(port, "/call", "POST", JSON.stringify({ key: "agent.tree", method: "nodes" }));

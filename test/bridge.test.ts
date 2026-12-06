@@ -4,7 +4,9 @@ import type { Dispose } from "../spec/common.ts";
 import { Runtime, type Context, type Plugin } from "../runtime/core.ts";
 import { Loader } from "../runtime/loader.ts";
 import client from "../plugins/bridge/client.ts";
-import server, { agentActor, KEYS, SERVE, type BridgeServe } from "../plugins/bridge/server.ts";
+import server, { agentActor, INJECT, KEYS, SERVE, type BridgeServe } from "../plugins/bridge/server.ts";
+import exchange from "../plugins/exchange/index.ts";
+import type { ExchangeAppend, ExchangeEvent } from "../spec/exchange.ts";
 
 /** A stand-in for the browser's EventSource: the test opens, feeds and fails each one. */
 class FakeSource {
@@ -104,7 +106,7 @@ test("a caller through the bridge may say it is an agent, and acts as that agent
   const stub: Plugin = {
     id: "stub",
     apply(ctx: Context) {
-      for (const k of KEYS) ctx.provide(k, (caller) => (k === "action.invoke" ? { invoke: async () => ({ actor: caller.actor ?? null }) } : {}));
+      for (const k of INJECT) ctx.provide(k, (caller) => (k === "action.invoke" ? { invoke: async () => ({ actor: caller.actor ?? null }) } : {}));
     },
   };
   let port = 0;
@@ -139,7 +141,7 @@ test("on a shared map, each call acts as the person the host in front names, and
   const stub: Plugin = {
     id: "stub",
     apply(ctx: Context) {
-      for (const k of KEYS) ctx.provide(k, (caller) => (k === "action.invoke" ? { invoke: async () => ({ actor: caller.actor ?? null }) } : {}));
+      for (const k of INJECT) ctx.provide(k, (caller) => (k === "action.invoke" ? { invoke: async () => ({ actor: caller.actor ?? null }) } : {}));
     },
   };
   let port = 0;
@@ -173,7 +175,7 @@ test("a plugin from elsewhere has the bridge serve a key of its own, until it un
   const stub: Plugin = {
     id: "stub",
     apply(ctx: Context) {
-      for (const k of KEYS) ctx.provide(k, () => ({}));
+      for (const k of INJECT) ctx.provide(k, () => ({}));
     },
   };
   // What a plugin folder's plugin does with a key it injects: hands it to the bridge.
@@ -217,11 +219,11 @@ test("a watch through the bridge is only a watch, and on a shared map runs as th
   const stub: Plugin = {
     id: "stub",
     apply(ctx: Context) {
-      for (const k of KEYS)
+      for (const k of INJECT)
         ctx.provide(k, (caller) =>
           k === "action.invoke"
             ? { invoke: async () => void invoked.push(caller.actor ?? null) }
-            : k === "exchange.watch"
+            : k === "graph.watch"
               ? { watch: (on: (who: unknown) => void) => (watchers.push(caller.actor ?? null), on(caller.actor ?? null), () => {}) }
               : {},
         );
@@ -270,19 +272,139 @@ test("a watch through the bridge is only a watch, and on a shared map runs as th
     const as = { "x-archipelago-person": "acc_pat" };
     // Any method other than watch is refused, and nothing is called as the owner.
     assert.match((await watch(as, { stream: pat.stream, id: 1, key: "action.invoke", method: "invoke", args: [{}] })).error ?? "", /watch only/);
-    assert.match((await watch(as, { stream: pat.stream, id: 1, key: "exchange.watch", method: "watch", args: { 0: 1 } })).error ?? "", /args: a list/);
+    assert.match((await watch(as, { stream: pat.stream, id: 1, key: "graph.watch", method: "watch", args: { 0: 1 } })).error ?? "", /args: a list/);
     assert.deepEqual(invoked, []);
     // Without a person, or on someone else's stream: refused.
-    assert.match((await watch({}, { stream: pat.stream, id: 1, key: "exchange.watch", method: "watch", args: [] })).error ?? "", /no person/);
-    assert.match((await watch({ "x-archipelago-person": "acc_sam" }, { stream: pat.stream, id: 1, key: "exchange.watch", method: "watch", args: [] })).error ?? "", /no such stream/);
+    assert.match((await watch({}, { stream: pat.stream, id: 1, key: "graph.watch", method: "watch", args: [] })).error ?? "", /no person/);
+    assert.match((await watch({ "x-archipelago-person": "acc_sam" }, { stream: pat.stream, id: 1, key: "graph.watch", method: "watch", args: [] })).error ?? "", /no such stream/);
     assert.deepEqual(watchers, []);
     // A watch with the person's header runs as that person, and its calls come down their stream.
-    assert.deepEqual(await watch(as, { stream: pat.stream, id: 1, key: "exchange.watch", method: "watch", args: [] }), { ok: true });
+    assert.deepEqual(await watch(as, { stream: pat.stream, id: 1, key: "graph.watch", method: "watch", args: [] }), { ok: true });
     assert.deepEqual(watchers, [{ id: "person:acc_pat", kind: "person" }]);
     await until(() => pat.heard.length === 1);
     assert.deepEqual(pat.heard[0], { watch: 1, args: [{ id: "person:acc_pat", kind: "person" }] });
   } finally {
     for (const ac of aborts) ac.abort();
     await loader.apply([]);
+  }
+});
+
+test("on a shared map the bridge serves each person their own exchange: a colleague's runs only to an admin who asks", async () => {
+  // The real exchange, and stand-ins for the bridge's other keys.
+  const rest: Plugin = {
+    id: "rest",
+    apply(ctx: Context) {
+      for (const k of INJECT) if (!k.startsWith("exchange.")) ctx.provide(k, () => ({}));
+    },
+  };
+  const probe: Plugin = { id: "probe", inject: ["exchange.append"], apply() {} };
+  const modules: Record<string, Plugin> = { exchange: exchange as Plugin, rest, probe, bridge: server as Plugin };
+  const begin = (run: string, person?: string): Omit<ExchangeEvent, "id" | "seq"> => ({
+    run,
+    time: "2026-12-06T09:00:00Z",
+    direction: "from_agent",
+    kind: "begin",
+    detail: { run, started: "2026-12-06T09:00:00Z", ...(person ? { facts: { person } } : {}) } as unknown as ExchangeEvent["detail"],
+  });
+  const prompt = (run: string, text: string): Omit<ExchangeEvent, "id" | "seq"> => ({
+    run,
+    time: "2026-12-06T09:01:00Z",
+    place: "prompt",
+    direction: "to_agent",
+    kind: "say",
+    node: "words/a",
+    text,
+  });
+  for (const shared of [true, false]) {
+    let port = 0;
+    const rt = new Runtime();
+    const loader = new Loader(rt, { base: "mem:/", import: async (u) => ({ default: modules[u.slice("mem:/".length, -3)] }) });
+    const config = { port: 0, actor: { id: "person:owner", kind: "person" }, onListen: (p: number) => (port = p) };
+    await loader.apply([
+      { id: "exchange", plugin: "exchange.ts" },
+      { id: "rest", plugin: "rest.ts" },
+      { id: "probe", plugin: "probe.ts" },
+      { id: "bridge", plugin: "bridge.ts", config: shared ? { ...config, personHeader: "X-Archipelago-Person", admins: ["acc_admin"] } : config },
+    ]);
+    const append = loader.fiber("probe")!.ctx.get<ExchangeAppend>("exchange.append");
+    await append.append(begin("pat-1", "acc_pat"));
+    await append.append(begin("sam-1", "acc_sam"));
+    await append.append(begin("none"));
+    await append.append(prompt("pat-1", "pat's prompt"));
+    await append.append(prompt("sam-1", "sam's prompt"));
+    const call = async (person: string | undefined, method: string, args: unknown[] = [], extra: Record<string, unknown> = {}) => {
+      const headers: Record<string, string> = person ? { "x-archipelago-person": person } : {};
+      const r = await fetch(`http://127.0.0.1:${port}/call`, { method: "POST", headers, body: JSON.stringify({ key: "exchange.read", method, args, ...extra }) });
+      return (await r.json()) as { value?: any; error?: string };
+    };
+    const runs = async (person?: string, extra?: Record<string, unknown>) => {
+      const r = await call(person, "runs", [], extra);
+      return r.error ?? (r.value.items as { run: string }[]).map((x) => x.run).sort();
+    };
+    const aborts: AbortController[] = [];
+    try {
+      if (!shared) {
+        // One person's own map: nothing changes, every run is theirs to read.
+        assert.deepEqual(await runs(), ["none", "pat-1", "sam-1"]);
+        assert.equal((await call(undefined, "events", ["sam-1"])).value.items.length, 2);
+        continue;
+      }
+      // Each member reads only the runs they began.
+      assert.deepEqual(await runs("acc_pat"), ["pat-1"]);
+      assert.deepEqual(await runs("acc_sam"), ["sam-1"]);
+      assert.deepEqual(await runs("acc_kim"), []);
+      assert.deepEqual((await call("acc_pat", "events", ["sam-1"])).value, { items: [] });
+      assert.deepEqual((await call("acc_pat", "said", ["words/a"])).value.items.map((e: ExchangeEvent) => e.text), ["pat's prompt"]);
+      // Naming an agent doesn't widen it: the person behind the call is still the one reading.
+      assert.deepEqual(await runs("acc_pat", { actor: { id: "agent:script", kind: "agent" } }), ["pat-1"]);
+      // Everyone's runs: only an admin, and only by asking.
+      assert.match(String(await runs("acc_pat", { everyone: true })), /only an admin/);
+      assert.deepEqual(await runs("acc_admin"), []);
+      assert.deepEqual(await runs("acc_admin", { everyone: true }), ["none", "pat-1", "sam-1"]);
+
+      // A watch hears only the person's own runs; asking for everyone is refused to a member.
+      const ac = new AbortController();
+      aborts.push(ac);
+      const res = await fetch(`http://127.0.0.1:${port}/events`, { headers: { "x-archipelago-person": "acc_pat" }, signal: ac.signal });
+      const reader = res.body!.getReader();
+      const heard: any[] = [];
+      let stream = "";
+      void (async () => {
+        let text = "";
+        for (;;) {
+          const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
+          if (done) return;
+          text += new TextDecoder().decode(value);
+          let i;
+          while ((i = text.indexOf("\n\n")) >= 0) {
+            const line = text.slice(0, i);
+            text = text.slice(i + 2);
+            if (!line.startsWith("data: ")) continue;
+            const m = JSON.parse(line.slice(6));
+            if (m.stream) stream = m.stream;
+            else heard.push(m);
+          }
+        }
+      })();
+      await until(() => !!stream);
+      const watch = async (extra: Record<string, unknown> = {}) =>
+        (await (
+          await fetch(`http://127.0.0.1:${port}/watch`, {
+            method: "POST",
+            headers: { "x-archipelago-person": "acc_pat" },
+            body: JSON.stringify({ stream, id: 1, key: "exchange.watch", method: "watch", args: [{}], ...extra }),
+          })
+        ).json()) as { ok?: true; error?: string };
+      assert.match((await watch({ everyone: true })).error ?? "", /only an admin/);
+      assert.deepEqual(await watch(), { ok: true });
+      await append.append(prompt("sam-1", "sam again"));
+      await append.append(prompt("pat-1", "pat again"));
+      await until(() => heard.length === 1);
+      await new Promise((ok) => setTimeout(ok, 50));
+      assert.deepEqual(heard.map((m) => [m.watch, m.args[0].run, m.args[0].text]), [[1, "pat-1", "pat again"]]);
+    } finally {
+      for (const ac of aborts) ac.abort();
+      await loader.apply([]);
+    }
   }
 });
