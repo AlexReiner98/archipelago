@@ -14,7 +14,9 @@
  * harness shows, and `⇢` opens it there, when the learning loop's harness is
  * loaded. The harness keeps what was said and
  * done in a run; this keeps what it changed. People only look and undo:
- * every write is `history.undo`, through `action.invoke`.
+ * every write is `history.undo`, through `action.invoke`, but one: a run's
+ * "Forget this run…" runs `exchange.forget` on the person's word, after
+ * they say so a second time (it can't be undone).
  */
 import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
@@ -68,7 +70,9 @@ const STYLE = sheet(`
 .av-item .ui-btn.link:hover, .av-acts .ui-btn.link.quiet:hover { text-decoration:underline; color:var(--fg); }
 .av-ch + .av-ch { border-top:1px solid var(--line); padding-top:var(--space-4); }
 .av-err { grid-column:1 / -1; color:var(--failed); font-size:var(--text-m); }
-.av-run-acts { margin-top:var(--space-4); }
+.av-run-acts { margin-top:var(--space-4); display:flex; gap:var(--space-4); align-items:center; flex-wrap:wrap; }
+.av-forget { display:flex; gap:var(--space-3); align-items:center; flex-wrap:wrap; }
+.av-forget p { margin:0; flex-basis:100%; max-width:65ch; line-height:var(--leading); }
 .as { display:flex; gap:var(--space-5); align-items:baseline; white-space:nowrap; min-width:0; flex:1; }
 .as > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .as .go { cursor:pointer; }
@@ -280,6 +284,30 @@ const activity: Plugin = {
       </div>`;
     };
 
+    // ---------- forget a run ----------
+
+    /** Forgets a run for good, on the person's word: what it said and did, never what it changed on the map. */
+    const ForgetRun = ({ run }: { run: string }) => {
+      const [asking, setAsking] = useState(false);
+      const [said, setSaid] = useState("");
+      const [busyNow, setBusy] = useState(false);
+      const go = async () => {
+        setBusy(true);
+        const out = await invoke.invoke({ action: "exchange.forget", input: { run }, authority: { of: "human", basis: "chose Forget this run in the Activity view" }, reason: "Forget this run" });
+        setBusy(false);
+        setAsking(false);
+        if (!out.ok) return setSaid(out.refused.code === "action.unknown" ? "This map can't forget runs." : out.refused.message);
+        if (here.get<string>(KEYS.run) === run) set.set(KEYS.run, undefined);
+        await loadRuns();
+      };
+      if (!asking) return html`<${Button} link onClick=${() => (setSaid(""), setAsking(true))}>Forget this run…</${Button}>${said && html`<span class="av-dim"> ${said}</span>`}`;
+      return html`<div class="av-forget">
+        <p>Forget this run for good? What was said to the agent and what it did (prompts, tool output, replies) goes, from this map and from every backup of it. What it changed on the map stays, with its undo. This can't be undone.</p>
+        <${Button} primary disabled=${busyNow} onClick=${() => void go()}>Forget it</${Button}>
+        <${Button} link onClick=${() => setAsking(false)}>Keep it</${Button}>
+      </div>`;
+    };
+
     const TONE: Record<"live" | "open" | "ended", [Tone, string]> = { live: ["check", "Live"], open: ["off", "Quiet"], ended: ["done", "Ended"] };
 
     const GroupRow = ({ g, now, open, onToggle }: { g: Group; now: number; open: boolean; onToggle(): void }) => {
@@ -296,7 +324,10 @@ const activity: Plugin = {
         open=${open}
         onToggle=${onToggle}>
         ${g.changes.length ? html`<div class="av-changes">${g.changes.map((c) => html`<${ChangeRows} key=${c.id} c=${c} />`)}</div>` : html`<p class="av-dim">This run changed nothing on the map.</p>`}
-        ${g.key.startsWith("run:") && harnessOn() && html`<div class="av-run-acts"><${Button} onClick=${() => openRun(g.key.slice(4))}>Open its run</${Button}></div>`}
+        ${g.key.startsWith("run:") && (harnessOn() || g.run) && html`<div class="av-run-acts">
+          ${harnessOn() && html`<${Button} onClick=${() => openRun(g.key.slice(4))}>Open its run</${Button}>`}
+          ${g.run && html`<${ForgetRun} run=${g.run.run} />`}
+        </div>`}
       </${Row}>`;
     };
 

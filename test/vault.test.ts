@@ -333,7 +333,7 @@ test("the vault: a forgotten key opens as the digest, refuses sealing, and is de
     // Moved to another field, it doesn't open.
     assert.deepEqual(await sealer.open([{ id: "i_9", field: "note", value: s! }]), [{ broken: true }]);
     assert.equal(typeof map, "string");
-    // vault.forget is history's alone: anyone else is refused.
+    // vault.forget is history's (and the exchange's, for a run's key) alone: anyone else is refused.
     await assert.rejects(h.cap<VaultForget>("vault.forget").forget(["i_9"]), /Only history/);
     const keys = new Keys("m", randomBytes(32), undefined);
     try {

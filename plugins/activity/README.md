@@ -26,6 +26,12 @@ their new values (∅ cleared).
 - Undo runs `history.undo` through `action.invoke`, on the person's
   authority; on an undo the link says Redo. A refusal shows under the
   set, such as `graph.conflict` when a later change moved the same field.
+- "Forget this run…" on a run's row runs `exchange.forget`
+  ([exchange](../exchange/README.md)) on the person's authority, after a
+  second "Forget it" under words saying what goes (what was said and done
+  in the run, here and in every backup), what stays (what it changed on
+  the map, with its undo), and that it can't be undone. A refusal shows
+  beside the link: another person's run, or a map that can't forget runs.
   People write nothing else here.
 - Built from the shared parts (`sdk/ui.ts`): a `Page`, a `Filter` of
   "Changed the map" (runs that changed something, and live ones) and "All
