@@ -109,6 +109,17 @@ export const MIGRATIONS = [
 
 type Row = { n: number; id: string; fields: Fields };
 
+/**
+ * Who a read is for, where the map's sight is enforced (plugins/share): its
+ * statements run in a transaction as `role`, with `app.actor` set, so the
+ * database's policies give only the rows that actor may see. None: the read
+ * is the plugin's own, and sees every row.
+ */
+export interface Sight {
+  actor: string;
+  role: string;
+}
+
 const readOnlyRefusal = () => new Refused({ code: "graph.read_only", message: "This store is read-only: nothing writes to it.", by: { plugin: "graph" } });
 
 export class Store {
@@ -152,6 +163,8 @@ export class Store {
     if (this.readOnly) throw readOnlyRefusal();
     const ids = [...new Set(change.facts.map((f) => f[1]))];
     const T = this.T;
+    // Who the set is for (app.actor): a plugin keeping who made what (plugins/share) reads it in the same transaction.
+    const actor = change.header?.actor?.id;
     const committed = await this.sql.tx(async (q) => {
       // Taking the number first holds the row: the next writer waits here, and reads what this one left.
       const [n] = await q.query<{ value: number }>(`UPDATE ${T.meta} SET value = value + 1 WHERE key = 'seq' RETURNING value`);
@@ -175,7 +188,7 @@ export class Store {
       await q.query(`INSERT INTO ${T.changes} (seq, body) VALUES ($1, $2::json)`, [seq, JSON.stringify(done)]);
       if (seq > this.keep) await q.query(`DELETE FROM ${T.changes} WHERE seq <= $1`, [seq - this.keep]);
       return done;
-    });
+    }, actor ? { actor } : undefined);
     this.seq = Math.max(this.seq, committed.seq);
     return committed;
   }
@@ -213,22 +226,29 @@ export class Store {
     return n;
   }
 
-  async get(ids: Id[]): Promise<(Item | null)[]> {
+  /** Rows of one read: as the sight's actor and role when there is one, else the store's own. */
+  private read<T>(sight: Sight | undefined, text: string, params: readonly unknown[]): Promise<T[]> {
+    if (!sight) return this.sql.query<T>(text, params);
+    return this.sql.tx((q) => q.query<T>(text, params), { actor: sight.actor, role: sight.role });
+  }
+
+  async get(ids: Id[], sight?: Sight): Promise<(Item | null)[]> {
     const want = ids.slice(0, LIMIT_MAX);
     const found = new Map<Id, Item>();
-    for (const r of await this.sql.query<Row>(`SELECT id, fields FROM ${this.T.items} WHERE id = ANY($1)`, [want])) found.set(r.id, itemOf(r.id, r.fields));
+    for (const r of await this.read<Row>(sight, `SELECT id, fields FROM ${this.T.items} WHERE id = ANY($1)`, [want])) found.set(r.id, itemOf(r.id, r.fields));
     return want.map((id) => found.get(id) ?? null);
   }
 
-  async of(type: string, page?: PageRequest): Promise<Page<Item>> {
+  async of(type: string, page?: PageRequest, sight?: Sight): Promise<Page<Item>> {
     const limit = limitOf(page);
-    return this.paged(await this.sql.query<Row>(`SELECT n, id, fields FROM ${this.T.items} WHERE type = $1 AND n > $2 ORDER BY n LIMIT $3`, [type, after(page), limit + 1]), limit);
+    return this.paged(await this.read<Row>(sight, `SELECT n, id, fields FROM ${this.T.items} WHERE type = $1 AND n > $2 ORDER BY n LIMIT $3`, [type, after(page), limit + 1]), limit);
   }
 
-  async links(id: Id, opts: { type?: string; dir: Direction }, page?: PageRequest): Promise<Page<Link>> {
+  async links(id: Id, opts: { type?: string; dir: Direction }, page?: PageRequest, sight?: Sight): Promise<Page<Link>> {
     const limit = limitOf(page);
     const end = opts.dir === "out" ? "src = $1" : opts.dir === "in" ? "dst = $1" : "(src = $1 OR dst = $1)";
-    const rows = await this.sql.query<Row>(
+    const rows = await this.read<Row>(
+      sight,
       `SELECT n, id, fields FROM ${this.T.items} WHERE ${end} AND ($2::text IS NULL OR type = $2) AND n > $3 ORDER BY n LIMIT $4`,
       [id, opts.type ?? null, after(page), limit + 1],
     );
@@ -236,9 +256,9 @@ export class Store {
   }
 
   /** Every item, a page at a time, in the order they were made: for export, not for plugins. */
-  async all(page?: PageRequest): Promise<Page<Item>> {
+  async all(page?: PageRequest, sight?: Sight): Promise<Page<Item>> {
     const limit = limitOf(page);
-    return this.paged(await this.sql.query<Row>(`SELECT n, id, fields FROM ${this.T.items} WHERE n > $1 ORDER BY n LIMIT $2`, [after(page), limit + 1]), limit);
+    return this.paged(await this.read<Row>(sight, `SELECT n, id, fields FROM ${this.T.items} WHERE n > $1 ORDER BY n LIMIT $2`, [after(page), limit + 1]), limit);
   }
 
   async since(page?: PageRequest): Promise<Page<Committed>> {

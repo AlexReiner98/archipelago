@@ -20,8 +20,8 @@ import { byPosition } from "../../spec/common.ts";
 import type { GraphAll, GraphCommit, GraphForget, GraphRead, GraphStage, GraphWatch, Stage, WatchFilter } from "../../spec/graph.ts";
 import { Refused } from "../../spec/common.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
-import type { Where } from "../../runtime/store.ts";
-import { Store } from "./store.ts";
+import type { Sql, Where } from "../../runtime/store.ts";
+import { Store, type Sight } from "./store.ts";
 
 export { applyFacts } from "./store.ts";
 
@@ -46,6 +46,24 @@ function touches(filter: WatchFilter, change: Committed, typeOf: (id: string) =>
 
 /** Who may digest the kept sets: the provider of `history.forget`. */
 const FORGETTER = "history";
+
+/** `graph.db`'s key: the graph's database, for the plugin that enforces sight in it. This plugin's key, not a spec contract. */
+export const GRAPH_DB = "graph.db";
+/** Who may have it: the share plugin (plugins/share), which puts its policies on the graph's tables. */
+const SIGHT_KEEPER = "share";
+
+/** `graph.db`: the graph's store, and the role its reads take for an actor while a guard is up. */
+export interface GraphDb {
+  /** The graph's schema in the map's database. Its tables: `sql.t("items")`. */
+  sql: Sql;
+  /**
+   * From now on every read through graph.read and graph.all is for its
+   * caller: it runs as `role` with `app.actor` set to who the call is for
+   * (`caller.as`), so the policies on the tables decide what it sees, except
+   * for actors `open` says see everything. The disposer takes the guard down.
+   */
+  guard(role: string, open: (actor: string) => boolean): Dispose;
+}
 
 const graph: Plugin<GraphConfig> = {
   id: "graph",
@@ -72,9 +90,8 @@ const graph: Plugin<GraphConfig> = {
 
     /** One commit at a time, so stages and the store see the graph as each set left it. */
     let queue: Promise<unknown> = Promise.resolve();
-    ctx.effect(() => () => {
-      void queue.finally(() => store.close());
-    });
+    // Unloading waits for the last commit and the store's close: the map's database is closed when the graph is gone.
+    ctx.effect(() => () => queue.catch(() => {}).finally(() => store.close()));
 
     const toStore = async (change: Proposed): Promise<Committed> => {
       const committed = await store.apply(change);
@@ -98,15 +115,37 @@ const graph: Plugin<GraphConfig> = {
       return next;
     };
 
-    ctx.provide<GraphRead>("graph.read", () => ({
+    // Sight: while a guard is up (plugins/share), a read is for the actor its call is for.
+    let guard: { role: string; open: (actor: string) => boolean } | undefined;
+    const sight = (caller: { readonly as: string }): Sight | undefined => {
+      if (!guard) return undefined;
+      const actor = caller.as;
+      return guard.open(actor) ? undefined : { actor, role: guard.role };
+    };
+    ctx.provide<GraphDb>(GRAPH_DB, (caller, from) => {
+      if (caller.plugin !== SIGHT_KEEPER) throw new Refused({ code: "graph.db", message: `Only ${SIGHT_KEEPER} reaches the graph's database; not ${caller.plugin}.`, by: { plugin: "graph" } });
+      return {
+        sql: store.sql,
+        guard: (role, open) =>
+          from.effect(() => {
+            const g = { role, open };
+            guard = g;
+            return () => {
+              if (guard === g) guard = undefined;
+            };
+          }),
+      };
+    });
+
+    ctx.provide<GraphRead>("graph.read", (caller) => ({
       async get(ids) {
-        return store.get(ids);
+        return store.get(ids, sight(caller));
       },
       async of(type, page) {
-        return store.of(type, page);
+        return store.of(type, page, sight(caller));
       },
       async links(id, opts, page) {
-        return store.links(id, opts, page);
+        return store.links(id, opts, page, sight(caller));
       },
       async since(page) {
         return store.since(page);
@@ -116,15 +155,18 @@ const graph: Plugin<GraphConfig> = {
       },
     }));
 
-    ctx.provide<GraphAll>("graph.all", () => ({
+    ctx.provide<GraphAll>("graph.all", (caller) => ({
       async all(page) {
-        return store.all(page);
+        return store.all(page, sight(caller));
       },
     }));
 
     ctx.provide<GraphWatch>("graph.watch", (_caller, from) => ({
-      watch(filter, on): Dispose {
+      watch(filter, watched): Dispose {
+        let on = watched;
         return from.effect(() => {
+          // A watcher hears in its own context, not the one of the call that committed: what it reads then is its own.
+          on = ((c: Committed, cursor: Cursor) => from.enter(() => watched(c, cursor))) as typeof on;
           if (filter.after === undefined) {
             const w = { filter, on };
             watchers.add(w);
