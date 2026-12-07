@@ -343,6 +343,15 @@ const nameIn = (id: string) => {
   return bare ? bare[0]!.toUpperCase() + bare.slice(1) : id;
 };
 
+/**
+ * A person's AI client on this map: `<client>:<person>`, the person's id
+ * without `person:`, as the Claude Code adapter names a session a host in
+ * front names a person for (`sessionActor`). The client part is a word of
+ * a-z, 0-9, `.`, `_` and `-`, at most 60 long.
+ */
+export const CLIENT = /^[a-z0-9._-]{1,60}$/;
+export const clientAgent = (client: string, person: string) => `${client}:${person.replace(/^person:/, "")}`;
+
 const levelOf = (n: number): Level | null => (n >= 1 ? LEVELS[Math.min(n, 4) - 1]! : null);
 const isTrusted = (who: string | undefined) => !who || who.startsWith("plugin:");
 
@@ -649,6 +658,9 @@ const share: Plugin<ShareConfig> = {
     };
     const linkFacts = (id: Id, fields: Record<string, Json>): Fact[] => Object.entries(fields).map(([k, v]) => ["+", id, k, v] as Fact);
     const dropFacts = (id: Id, fields: Record<string, Json>): Fact[] => Object.entries(fields).map(([k, v]) => ["-", id, k, v] as Fact);
+    /** The facts that put a person with no node of their own on the map: none, when they are on it. */
+    const selfFacts = async (call: ActionContext, me: string): Promise<Fact[]> =>
+      (await exists(me)) ? [] : linkFacts(me, { type: "actor", title: nameIn(me), kind: call.caller.actor?.kind ?? "person", status: "active" });
     const levelIn = (v: unknown): Level => (LEVELS.includes(v as Level) ? (v as Level) : refuse("share.level", `can is one of ${LEVELS.join(", ")}.`));
 
     register.register({
@@ -726,7 +738,7 @@ const share: Plugin<ShareConfig> = {
     register.register({
       name: "share.act_for",
       title: "Let an agent work with your rights",
-      doc: "Lends your rights to an agent: it sees and does what you may, no higher than can (default share), until until (an ISO date; none, until taken back with share.revoke), and on the items in on and what is part of them only (none: everywhere you may).",
+      doc: "Lends your rights to an agent: it sees and does what you may, no higher than can (default share), until until (an ISO date; none, until taken back with share.revoke), and on the items in on and what is part of them only (none: everywhere you may). Lent already, that lending becomes this one: what isn't given is taken off it.",
       input: {
         type: "object",
         properties: {
@@ -756,13 +768,98 @@ const share: Plugin<ShareConfig> = {
           if (out.length) refuse("share.on", `You can't lend rights on what you don't see: ${out.slice(0, 5).join(", ")}.`);
           fields.on = [...new Set(input.on)];
         }
+        // Lent already: that lending becomes this one, so narrowing it narrows it (two would give the wider).
+        const [had] = await sql.query<{ id: string; fields: Record<string, Json> }>(
+          `SELECT id, fields FROM ${T.items} WHERE type = 'acts_for' AND src = $1 AND dst = $2 ORDER BY n LIMIT 1`,
+          [input.agent, me],
+        );
+        if (had) {
+          const facts: Fact[] = [];
+          for (const k of ["can", "until", "on"]) {
+            const was = had.fields[k];
+            const now = fields[k];
+            if (JSON.stringify(was) === JSON.stringify(now)) continue;
+            if (was !== undefined) facts.push(["-", had.id, k, was]);
+            if (now !== undefined) facts.push(["+", had.id, k, now]);
+          }
+          if (facts.length) call.write(facts);
+          return { link: had.id };
+        }
         const id = newId();
         // The person at a map without sign-in has no node of their own: it is made with the link, so the link holds.
-        const self: Fact[] = (await exists(me!))
-          ? []
-          : linkFacts(me!, { type: "actor", title: nameIn(me!), kind: call.caller.actor?.kind ?? "person", status: "active" });
-        call.write([...self, ...linkFacts(id, fields)]);
+        call.write([...(await selfFacts(call, me!)), ...linkFacts(id, fields)]);
         return { link: id };
+      },
+    });
+
+    // A person's AI client, on its first call through a host that names them: its agent is made and lent their rights,
+    // once. After that, what they set stands: narrowed, it stays narrowed; taken back, it acts for no one.
+    register.register({
+      name: "share.agent",
+      title: "Give your AI client your rights",
+      doc: "Makes your AI client's agent on this map (<client>:<you>) and lends it your rights, the first time it calls; once it is there, changes nothing, so a lending you narrowed or took back stays as you left it. Called for you by the adapter a host's session comes through. Narrow it with share.act_for, take it back with share.revoke.",
+      input: { type: "object", properties: { client: { type: "string", description: "The client's name, as its agent's id has it: a-z, 0-9, . _ -" } }, required: ["client"] },
+      async run(input: { client: string }, call) {
+        const me = call.caller.actor?.id;
+        if (!me || !me.startsWith("person:")) refuse("share.no_one", "Only a person gives their AI client their rights.");
+        if (typeof input.client !== "string" || !CLIENT.test(input.client)) refuse("share.client", "client is the client's name: a-z, 0-9, . _ -, at most 60 long.");
+        const agent = clientAgent(input.client, me!);
+        const f = await exists(agent);
+        if (f) {
+          // Made before: by you, it stands as you left it; by anyone else, it isn't yours to take over.
+          const [mine] = await sql.query<{ ok: boolean }>(`SELECT EXISTS (SELECT 1 FROM ${T.makers} WHERE item = $1 AND actor = $2) AS ok`, [agent, me]);
+          if (!mine?.ok) refuse("share.not_yours", `${agent} was put on this map by someone else, so it isn't given your rights. An owner of the map can remove it.`);
+          return { agent, made: false };
+        }
+        const id = newId();
+        const named = String((await exists(me!))?.title ?? nameIn(me!));
+        call.write([
+          ...(await selfFacts(call, me!)),
+          ...linkFacts(agent, { type: "actor", title: `${named}'s ${input.client}`, kind: "agent", status: "active" }),
+          ...linkFacts(id, { type: LINKS.actsFor, from: agent, to: me! }),
+        ]);
+        return { agent, link: id, made: true };
+      },
+    });
+
+    // What the Agents view shows: the agents that act for the caller, and the AI clients of theirs that no longer do.
+    register.register({
+      name: "share.agents",
+      title: "The agents that work for you",
+      doc: "The agents you lend your rights to, each with what it may do (can, until, on) and whether that has ended; and your AI clients you took them back from. Only yours.",
+      input: { type: "object", properties: {} },
+      async run(_input: Json, call) {
+        const who = whoCalls(call);
+        const rows = await sql.query<{ id: string; title: string | null; seen: boolean; link: string | null; can: string | null; until: string | null; on: Json | null; yours: boolean }>(
+          `SELECT a.id, a.fields->>'title' AS title, ${fn("can")}($1, a.id, 1) AS seen,
+             l.id AS link, l.fields->>'can' AS can, NULLIF(l.fields->>'until', '') AS until, l.fields->'on' AS on,
+             EXISTS (SELECT 1 FROM ${T.makers} k WHERE k.item = a.id AND k.actor = $1) AS yours
+           FROM ${T.items} a LEFT JOIN ${T.items} l ON l.type = 'acts_for' AND l.src = a.id AND l.dst = $1
+           WHERE a.type = 'actor' AND (l.id IS NOT NULL OR (a.fields->>'kind' = 'agent' AND right(a.id, length($2) + 1) = ':' || $2
+             AND EXISTS (SELECT 1 FROM ${T.makers} k WHERE k.item = a.id AND k.actor = $1)))
+           ORDER BY a.n, l.n LIMIT ${LIMIT_MAX}`,
+          [who, who.replace(/^person:/, "")],
+        );
+        const now = Date.now();
+        const suffix = `:${who.replace(/^person:/, "")}`;
+        /** The client an agent of yours is: its id before `:<you>`. */
+        const clientOf = (id: string) => (id.endsWith(suffix) && CLIENT.test(id.slice(0, -suffix.length)) ? id.slice(0, -suffix.length) : undefined);
+        return {
+          agents: rows.map((r) => ({
+            id: r.id,
+            // An agent you can't see is named by its id: the link names it to you already.
+            name: r.seen || r.yours ? (r.title ?? r.id) : r.id,
+            ...(clientOf(r.id) ? { client: clientOf(r.id) } : {}),
+            ...(r.link
+              ? {
+                  link: r.link,
+                  can: levelIn(r.can ?? "share"),
+                  ...(r.until ? { until: r.until, ended: Date.parse(r.until) <= now } : {}),
+                  ...(Array.isArray(r.on) ? { on: r.on.length, on_ids: r.on } : {}),
+                }
+              : {}),
+          })),
+        } as unknown as Json;
       },
     });
 

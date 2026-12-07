@@ -272,12 +272,30 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
       }
     };
 
+    /**
+     * A session a host names a person for: on its first call, the person's client is given their rights, through
+     * share's declared action run as that person (`share.agent`): its agent made and lent to them once, so what they
+     * narrowed or took back since stands. A map without share, or one that refuses it, leaves the agent acting for no one.
+     */
+    const lendOnce = async (s: Session) => {
+      const person: Actor = { id: `person:${s.person}`, kind: "person" };
+      const invoke = ctx.intercept({ [META.actor]: person }).get<ActionInvoke>("action.invoke");
+      await invoke
+        .invoke({
+          action: "share.agent",
+          input: { client: s.client },
+          authority: { of: "human", basis: "signed in at the host this session came through" },
+          reason: `Lend ${s.person}'s rights to their ${s.client}, on its first call`,
+        })
+        .catch(() => undefined);
+    };
     /** A call from a session's client: the adapter reaches its places and records it. */
     const sessionCall = (s: Session, tool: ToolDef, args: Args, run: ToolRun): Promise<ToolResult> => {
       const st = s.state;
       return queued(st)(async (): Promise<ToolResult> => {
         const start: (string | undefined)[] = [];
         if (!st.begun) {
+          if (s.person) await lendOnce(s);
           await st.agent.begin({ run: s.run, agent: s.actor, harness: s.client, reaches: MCP_REACHES, title: s.client, ...(s.person ? { facts: { person: s.person } } : {}) });
           st.begun = true;
           start.push(HOOKLESS);

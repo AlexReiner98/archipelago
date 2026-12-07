@@ -49,7 +49,10 @@ actions `mcp.remember` and `mcp.forget`, so undo takes each back; `recall`
 is bounded by `LIMIT_MAX` with a cursor. The mcp plugin's six earlier
 tools (`hear`, `act`, `get`, `query`, `tell`, `run`) are gone. The Claude Code adapter's hooks and
 connect's folder writing are gone too: every client reaches a map through
-MCP alone. The rest of #129 (the `agent` and `exchange` contracts made
+MCP alone. A session a host names a person for gets that person's rights
+on its first call, through share's declared action `share.agent`, once;
+the person narrows or takes them back ([share](share.md), "A person's AI
+client"). The rest of #129 (the `agent` and `exchange` contracts made
 smaller) comes in later steps.
 Edition 21, proposed and not accepted yet (#122), adds plugins given to a
 map from the map itself ([plugins](plugins.md)): each an item of the
