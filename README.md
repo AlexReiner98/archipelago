@@ -176,7 +176,9 @@ and the MCP server to your user config
 
 One process ([app/server.ts](app/server.ts)) runs the server's plugins and the
 page's dev server; the page's own plugins are `pageTree()` in [app/tree.ts](app/tree.ts), which
-the server serves to [app/boot.ts](app/boot.ts).
+the server serves to [app/boot.ts](app/boot.ts). A host that serves the page
+beside pages of its own gives the frame links to them in that tree
+([frame](spec/frame.md), "The host's links").
 The [guide](guide/README.md) walks through the concepts and how to write a
 plugin.
 

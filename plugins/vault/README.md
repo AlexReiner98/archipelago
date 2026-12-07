@@ -83,7 +83,8 @@ vault, says why it isn't a Postgres table).
 
 `npm run vault -- migrate --data <map folder>` ([migrate.ts](migrate.ts)),
 with the map's server stopped (refused while one serves the folder): each
-SQLite store (in clear, or encrypted) checked as `history.verify` does;
+SQLite store (in clear, or encrypted) checked as `history.verify` does,
+a sealed journal's values opened with the map's keys before they are compared;
 the database built in `<map folder>/migrating/postgres`, encrypted; each
 store's rows moved into its schema by its plugin's mover (`fromSqlite` in
 `plugins/<plugin>/move.ts`; the graph's is in migrate.ts), a store without

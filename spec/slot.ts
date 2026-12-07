@@ -74,6 +74,25 @@ export type Region = (typeof REGIONS)[number];
  */
 export type Arrange = Record<string, string>;
 
+/**
+ * A link of the host's own, for the frame to show (frame.md, "The host's
+ * links", edition 19): a page the host serves beside the map's, such as
+ * the person's account or the host's list of maps. Whoever serves the page
+ * gives them as the config `links` of the entry that fills `root`; a frame
+ * shows them as plain links, in order, and nothing when there are none.
+ */
+export interface HostLink {
+  /** What the link says. */
+  label: string;
+  /** A path on the page's own origin (`/account`) or an `https:` or `http:` URL. A frame drops any other. */
+  href: string;
+  /** A longer line, shown on hover. */
+  title?: string;
+}
+
+/** The most host links a frame shows; past these it drops the rest. */
+export const HOST_LINKS_MAX = 8;
+
 /** A fill's key in `Arrange` and in `here.view`. */
 export const fillKey = (f: { plugin: PluginId; name: string }): string => `${f.plugin}/${f.name}`;
 

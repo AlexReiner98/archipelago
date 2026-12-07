@@ -38,7 +38,16 @@ regions and nothing in them. Any plugin that fills `root` can take its place.
   never paints another view first, whichever plugin's fill registered
   first.
 - **Over:** a layer above the page. Only its fills take the pointer.
+- **The host's links:** the config's `links` ([spec](../../spec/frame.md),
+  "The host's links"), each `{ label, href, title? }`, show as plain links
+  at the end of the top bar, after the facts, in the order given
+  ([links.ts](links.ts)). A link with no label, or whose href is neither a
+  path on this origin nor an http(s) URL, is dropped, and any past eight.
+  As shipped there are none, and nothing shows; with links and no top
+  fills, the top bar shows them alone. A host sets them where it serves
+  the page's tree:
+  `{ id: "frame", plugin: "plugins/frame/index.ts", config: { …, links: [{ label: "Account", href: "/account" }] } }`.
 
 Injects `slot.fill`, `slot.read`, `here.read`, `here.set` and
-`here.declare`. The folds are tested in `test/frame.test.ts`. Its sheet uses
+`here.declare`. The folds and the host's links are tested in `test/frame.test.ts`. Its sheet uses
 style tokens only.
