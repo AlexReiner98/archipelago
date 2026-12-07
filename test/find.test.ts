@@ -194,6 +194,30 @@ test("an item find didn't hold, given a type it shows, is read whole: a moved no
   assert.equal(index.item("n1")?.fields.title, "Moved rule");
 });
 
+test("a share, membership or lending given or taken away makes the page read its copy again: it now sees what the map gives it", async () => {
+  const { index } = await boot();
+  assert.equal(index.item("s1"), undefined);
+  ITEMS.push(["s1", "work", "Shared with me", "todo"]);
+  try {
+    watcher!({ facts: [["+", "l9", "type", "shared_with"], ["+", "l9", "from", "s1"], ["+", "l9", "to", "person:pat"]] });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(index.item("s1")?.fields.title, "Shared with me", "read again, the item now seen is in the copy");
+  } finally {
+    ITEMS.pop();
+  }
+});
+
+test("an item taken out of a whole is dropped when the map no longer gives it, and kept when it does", async () => {
+  const { index } = await boot();
+  WHOLE.set("b", { id: "b", type: "work", fields: { title: "Map UI", status: "doing" } });
+  assert.ok(index.item("a") && index.item("b"));
+  watcher!({ facts: [["-", "l0", "type", "part_of"], ["-", "l0", "from", "a"], ["-", "l0", "to", "hub"], ["-", "l1", "type", "part_of"], ["-", "l1", "from", "b"], ["-", "l1", "to", "hub"]] });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(index.item("a"), undefined, "a left the reader's sight with its whole");
+  assert.equal(index.item("b")?.fields.title, "Map UI", "b is still seen");
+  WHOLE.delete("b");
+});
+
 test("near: and in: take an item's title as well as its id (underscores for spaces, any case)", async () => {
   const { itemRef, run } = await import("../plugins/find/query.ts");
   const items = new Map([
