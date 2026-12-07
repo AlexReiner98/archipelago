@@ -21,9 +21,9 @@ import { openStore, type Db } from "../runtime/sqlite.ts";
 import { Store } from "../plugins/graph/store.ts";
 import { storeKey } from "../plugins/vault/crypto.ts";
 import { dbKey, openMap, type MapDb } from "../plugins/vault/db.ts";
-import { unmovedMap } from "../plugins/vault/index.ts";
+import { Keys, unmovedMap } from "../plugins/vault/index.ts";
 import { MIGRATING, openChain, rootKey, type Chain } from "../plugins/vault/keys.ts";
-import { DATABASE, KEPT, linesOf, migrate, type Checked, type MoveHooks } from "../plugins/vault/migrate.ts";
+import { check, DATABASE, KEPT, linesOf, migrate, type Checked, type MoveHooks } from "../plugins/vault/migrate.ts";
 import { folderState } from "../plugins/vault/pgfs.ts";
 import { recordCodec } from "../plugins/vault/records.ts";
 
@@ -206,6 +206,44 @@ test("migrate: a map encrypted in SQLite moves with its own keys, and its vault'
     const { db, items } = await moved(data, keys, root);
     assert.equal((items.get("w1") as { fields: { title: string } }).fields.title, SECRET);
     await db.close();
+  } finally {
+    clean(home);
+  }
+});
+
+test("migrate: a sealed journal is checked with its values opened, as history.verify opens them: the graph holds them in clear", () => {
+  const { home, data, keys, root } = place();
+  try {
+    const chain = openChain({ data, keys, root, create: true });
+    const keyOf = (s: string) => storeKey(chain.dataKey, chain.map, s).toString("hex");
+    sqliteMap(data, keyOf);
+    // The journal sealed as a map's first load under encryption at rest seals it: titles and notes with their item's key,
+    // a retraction naming the very sealed form it removes.
+    const vault = new Keys(chain.map, chain.dataKey, join(data, "vault.sqlite"));
+    const forms = new Map<string, Json>();
+    const sealed = (id: string, field: string, value: Json): Json => {
+      if (field !== "title" && field !== "note") return value;
+      const at = JSON.stringify([id, field, value]);
+      if (!forms.has(at)) forms.set(at, vault.seal([{ id, field, value }])[0] as unknown as Json);
+      return forms.get(at)!;
+    };
+    const j = openStore(join(data, "history.sqlite"), { key: keyOf("history.sqlite") });
+    j.exec("DELETE FROM entries");
+    SETS.forEach((facts, i) => j.prepare("INSERT INTO entries (seq, facts) VALUES (?, ?)").run(i + 1, JSON.stringify(facts.map(([op, id, field, value]) => [op, id, field, sealed(id, field, value)]))));
+    j.close();
+    const journal = openStore(join(data, "history.sqlite"), { readOnly: true, key: keyOf("history.sqlite") });
+    const graph = openStore(join(data, "graph.sqlite"), { readOnly: true, key: keyOf("graph.sqlite") });
+    try {
+      assert.equal(check(journal, graph).differ, 2, "compared in their sealed forms, the sealed items differ");
+      assert.deepEqual(check(journal, graph, (places) => vault.open(places as never)), { sets: 4, items: 3, differ: 0, tables: 3 });
+      // A value that doesn't open differs.
+      const breakW1 = (places: { id: string; field: string; value: Json }[]) => vault.open(places as never).map((o, k) => (places[k]!.id === "w1" && places[k]!.field === "title" ? { broken: true as const } : o));
+      assert.equal(check(journal, graph, breakW1).differ, 1);
+    } finally {
+      journal.close();
+      graph.close();
+      vault.close();
+    }
   } finally {
     clean(home);
   }

@@ -41,6 +41,9 @@ import { MIGRATING, OLD_STORES, openChain, type Chain, type Root } from "./keys.
 import { folderState } from "./pgfs.ts";
 import { recordCodec } from "./records.ts";
 
+/** Opens values sealed in the journal, as the vault's keys do (Keys.open): its value, its digest where forgotten, or broken. */
+export type Opener = (places: { id: string; field: string; value: Json }[]) => ({ value: Json } | { digest: unknown } | { broken: true })[];
+
 /** What the log makes against the graph's tables: what `history.verify` counts. */
 export interface Checked {
   /** Sets the log holds (a snapshot counts its sets). */
@@ -131,11 +134,13 @@ export function* linesOf(file: string, chunk = CHUNK): Generator<string, void, u
 /**
  * The log replayed from a SQLite journal's tables (snapshots or its
  * checkpoint, then entries) and compared with a SQLite graph's items by id:
- * as `history.verify` does for a journal in clear. Reads only. A sealed
- * journal compares by its sealed forms: what differs is counted the same
- * before the move and after.
+ * as `history.verify` does. Reads only. A sealed journal is replayed in its
+ * sealed forms (a retraction names the very form it removes), and `open`,
+ * the map's vault keys, opens each value the log ends with before it is
+ * compared, as `history.verify` opens them: a forgotten one (its digest)
+ * counts as the field removed, one that doesn't open differs.
  */
-export function check(journal: Db, graph: Db): Checked {
+export function check(journal: Db, graph: Db, open?: Opener): Checked {
   const items = new Map<string, Record<string, Json>>();
   const apply = (facts: [string, string, string, Json][], net = false) => {
     for (const [op, id, field, value] of facts) {
@@ -175,11 +180,21 @@ export function check(journal: Db, graph: Db): Checked {
   }
   let differ = 0;
   const one = graph.prepare("SELECT fields FROM items WHERE id = ?");
-  for (const [id, log] of items) {
+  for (const [id, made] of items) {
     const row = one.get(id) as { fields: string } | undefined;
     const table = row ? (JSON.parse(row.fields) as Record<string, Json>) : {};
+    let log = made;
+    let broken = false;
+    if (open) {
+      const places = Object.entries(made).map(([field, value]) => ({ id, field, value }));
+      log = {};
+      open(places).forEach((o, k) => {
+        if ("value" in o) log[places[k]!.field] = o.value;
+        else if ("broken" in o) broken = true;
+      });
+    }
     const fields = new Set([...Object.keys(log), ...Object.keys(table)]);
-    if ([...fields].some((f) => !same(log[f], table[f]))) differ++;
+    if (broken || [...fields].some((f) => !same(log[f], table[f]))) differ++;
   }
   const tables = (graph.prepare("SELECT count(*) AS n FROM items").get() as { n: number }).n;
   return { sets, items: items.size, differ, tables };
@@ -309,8 +324,8 @@ async function verifyMoved(db: MapDb, chain: Chain, stage: string, root: Root, k
   }
 }
 
-/** The SQLite map in `data` checked: each store opened with its key, or plain. */
-function checkSqlite(data: string, keyOf: (store: string) => string | undefined): Checked {
+/** The SQLite map in `data` checked: each store opened with its key, or plain; a sealed journal's values opened with `opener`. */
+function checkSqlite(data: string, keyOf: (store: string) => string | undefined, opener?: Opener): Checked {
   const open = (store: string) => {
     const file = join(data, store);
     if (!existsSync(file)) return undefined;
@@ -322,7 +337,7 @@ function checkSqlite(data: string, keyOf: (store: string) => string | undefined)
   try {
     if (!graph) return { sets: 0, items: 0, differ: 0, tables: 0 };
     if (!journal) return { sets: 0, items: 0, differ: 0, tables: (graph.prepare("SELECT count(*) AS n FROM items").get() as { n: number }).n };
-    return check(journal, graph);
+    return check(journal, graph, opener);
   } finally {
     journal?.close();
     graph?.close();
@@ -418,16 +433,20 @@ export async function migrate(opts: { data: string; keys: string; root: Root; bu
       one.pragma("wal_checkpoint(TRUNCATE)");
       one.close();
     }
-    const before = checkSqlite(data, keyOf);
-    say(`checked in SQLite: the log holds ${before.sets} sets making ${before.items} items, ${before.differ} differing from the tables.`);
-
     // The vault's keys stay a store apart: copied as they are (an encrypted map), or made (a map in clear).
     if (existsSync(join(data, VAULT))) copyFileSync(join(data, VAULT), join(stage, VAULT));
     // The stage opens as the map does, for the check after: its marker beside its keys.
     if (!inClearMap) copyFileSync(join(data, "vault.json"), join(stage, "vault.json"));
     const vaultKeys = new Keys(c.map, c.dataKey, join(stage, VAULT));
     if (inClearMap && existsSync(join(data, EXCHANGE))) vaultKeys.store(EXCHANGE, "exchange");
-    vaultKeys.close();
+    // Checked with the vault's keys: a sealed journal's values are opened before they are compared, as history.verify opens them after.
+    let before: Checked;
+    try {
+      before = checkSqlite(data, keyOf, (places) => places.length ? vaultKeys.open(places as never) : []);
+    } finally {
+      vaultKeys.close();
+    }
+    say(`checked in SQLite: the log holds ${before.sets} sets making ${before.items} items, ${before.differ} differing from the tables.`);
 
     db = await openMap(join(stage, DATABASE), dbKey(c.dataKey, c.map));
     for (const f of files) {
