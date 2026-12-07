@@ -111,3 +111,18 @@ test("it says what it takes, and new wants a folder", async () => {
   const version = await sdk(tmp, "--version");
   assert.equal(version.out.trim(), VERSION);
 });
+
+test("CI tries the package on every system a member may have, and only a tag on main publishes it, in the npm environment", () => {
+  const smoke = readFileSync(join(repo, ".github", "workflows", "sdk-package.yml"), "utf8");
+  assert.match(smoke, /os: \[ubuntu, macos, windows\]/);
+  assert.match(smoke, /node scripts\/sdk-package\.ts .* --pack/);
+  assert.match(smoke, /node scripts\/sdk-smoke\.ts /);
+  const publish = readFileSync(join(repo, ".github", "workflows", "sdk-publish.yml"), "utf8");
+  assert.match(publish, /on:\n  push:\n    tags: \["sdk-v\*"\]\n\n/);
+  assert.match(publish, /environment: npm/);
+  assert.match(publish, /merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/);
+  // The smoke runs before the publish, and the version is the tag's, never an expression in the script.
+  assert.ok(publish.indexOf("sdk-smoke.ts") < publish.indexOf("npm publish"));
+  assert.doesNotMatch(publish, /run: .*\$\{\{/);
+  for (const script of ["scripts/sdk-package.ts", "scripts/sdk-smoke.ts"]) assert.ok(existsSync(join(repo, script)), script);
+});
