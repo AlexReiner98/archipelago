@@ -114,6 +114,8 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     },
     // Roles: what their members may see and do, under conditions; share enforces them (plugins/role).
     { id: "role", plugin: "plugins/role/index.ts" },
+    // Rules: changes the map refuses, with their own words, the owners' too (plugins/rule).
+    { id: "rule", plugin: "plugins/rule/index.ts" },
     { id: "page", plugin: "plugins/page/index.ts" },
     { id: "views", plugin: "plugins/views/index.ts" },
     { id: "switch", plugin: "plugins/switch/server.ts" },

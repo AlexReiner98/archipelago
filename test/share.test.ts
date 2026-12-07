@@ -21,6 +21,7 @@ import items from "../plugins/items/index.ts";
 import links from "../plugins/links/index.ts";
 import record from "../plugins/record/index.ts";
 import role from "../plugins/role/index.ts";
+import rule from "../plugins/rule/index.ts";
 import share from "../plugins/share/index.ts";
 import { holds, sayWhen } from "../plugins/share/when.ts";
 import { sayWho } from "../plugins/share/view.ts";
@@ -92,10 +93,15 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
         title: "within their approval limit",
         test: ({ item, my }) => typeof item?.fields.amount === "number" && my.some((m) => typeof m.limit === "number" && (item.fields.amount as number) <= m.limit),
       });
+      ctx.get<ShareCondition>("share.condition").register({
+        name: "asks.over_limit",
+        title: "over their approval limit",
+        test: ({ item, my }) => typeof item?.fields.amount === "number" && !my.some((m) => typeof m.limit === "number" && (item.fields.amount as number) <= m.limit),
+      });
     },
   };
-  const modules: Record<string, Plugin> = { graph, action, types, work, record, actor, links, items, share, role, history, probe, asks };
-  const tree: Entry[] = ["graph", "action", "types", "work", "record", "actor", "links", "items", "share", "role", "history", "probe", "asks"].map((id) => ({
+  const modules: Record<string, Plugin> = { graph, action, types, work, record, actor, links, items, share, role, rule, history, probe, asks };
+  const tree: Entry[] = ["graph", "action", "types", "work", "record", "actor", "links", "items", "share", "role", "rule", "history", "probe", "asks"].map((id) => ({
     id,
     plugin: `${id}.ts`,
     ...(id === "share" && owners ? { config: { owners, ...(agents ? { agents } : {}) } } : {}),
@@ -130,7 +136,7 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
   const ids = (list: (Item | null)[]) => list.map((i) => i?.id ?? null);
   const can = (who: string, ids: string[]) => loader.fiber("asks")!.ctx.intercept({ actor: person(who) }).get<ShareCan>("share.can").can(ids);
   /** The same tree without share, and what asks it. */
-  const unshare = () => loader.apply(tree.filter((e) => e.id !== "share" && e.id !== "role" && e.id !== "asks"));
+  const unshare = () => loader.apply(tree.filter((e) => e.id !== "share" && e.id !== "role" && e.id !== "rule" && e.id !== "asks"));
   return { as, invoke, ok, refused, read, hears, ids, can, unshare, errors, stop: () => loader.apply([]) };
 }
 
@@ -716,6 +722,85 @@ test("grants on actions: input., links. and a condition a plugin wrote in code; 
     assert.equal(await m.refused(ARI, "history.undo", { change: (granted as { change: string }).change }), "ok");
     assert.equal(await m.refused(ARI, "history.undo", { change: (made as { change: string }).change }), "ok");
     assert.deepEqual(m.errors, []);
+  } finally {
+    await m.stop();
+  }
+});
+
+// ---- Rules (issue #118, step 3): items that refuse a change, with their own words.
+
+test("rules: an invoice over 10,000 needs two approvals; the owner is bound too; stopped, undone, and never stopping a change to rules", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    await invoices(m);
+    const says = "An invoice over 10,000 needs two approvals.";
+    const made = await m.invoke(OLIVE, "rule.make", { says, applies: "probe.pay", on: { kind: "invoice" }, when: { amount: { ">=": 10_000 }, "links.approved_by": { "<": 2 } } });
+    assert.ok(made.ok, JSON.stringify(made));
+    const id = (made.output as { rule: string }).rule;
+    // The owner is refused, in the rule's words, and the refusal is recorded as the rule's.
+    const paid = await m.invoke(OLIVE, "probe.pay", { id: "i_big" });
+    assert.ok(!paid.ok && paid.refused.code === "rule.refused" && paid.refused.message === says && paid.refused.by.plugin === "rule", JSON.stringify(paid));
+    const refusals = (await m.as(OLIVE).get<ActionRefusals>("action.refusals").list({ by: "rule" })).items;
+    assert.equal(refusals[0]?.refused.message, says);
+    // Under 10,000 it doesn't hold; another action it doesn't apply to.
+    assert.equal(await m.refused(OLIVE, "probe.pay", { id: "i_small" }), "ok");
+    assert.equal(await m.refused(OLIVE, "items.set", { id: "i_big", fields: { note: "chased" } }), "ok");
+    // One approval: still refused; two: paid.
+    await m.ok(OLIVE, "probe.approve", { id: "i_big" });
+    assert.equal(await m.refused(OLIVE, "probe.pay", { id: "i_big" }), "rule.refused");
+    await m.ok(OLIVE, "probe.facts", { facts: link("ap_i_big_2", "approved_by", "i_big", TESS) });
+    assert.equal(await m.refused(OLIVE, "probe.pay", { id: "i_big" }), "ok");
+    // Links counted as the change leaves them: a change that adds the second approval and pays at once passes.
+    await m.ok(OLIVE, "probe.facts", { facts: node("i_huge", "invoice", "Invoice 11", { amount: 50_000 }) });
+    await m.ok(OLIVE, "probe.approve", { id: "i_huge" });
+    const both = await m.invoke(OLIVE, "probe.facts", { facts: [...link("ap_huge_2", "approved_by", "i_huge", TESS), ["+", "i_huge", "paid", true]] });
+    assert.ok(both.ok, JSON.stringify(both));
+    // Rules are owners' and admins' to make: Ari is refused.
+    assert.equal(await m.refused(ARI, "rule.make", { says: "No.", applies: "*", when: {} }), "share.denied");
+    assert.equal(await m.refused(OLIVE, "rule.make", { says: "No.", applies: "pay", when: {} }), "rule.wrong");
+    assert.equal(await m.refused(OLIVE, "rule.make", { says: "", applies: "*", when: {} }), "rule.wrong");
+    // A rule that refuses everything still lets rules be stopped.
+    const all = (await m.ok(OLIVE, "rule.make", { says: "The books are closed for the year.", applies: "*", when: {} })).rule as string;
+    assert.equal(await m.refused(OLIVE, "items.set", { id: "r_val", fields: { value: 1 } }), "rule.refused");
+    assert.equal(await m.refused(OLIVE, "rule.stop", { rule: all }), "ok");
+    assert.equal(await m.refused(OLIVE, "items.set", { id: "r_val", fields: { value: 1 } }), "ok");
+    // Stopped, it refuses nothing; the stop undone, it refuses again.
+    const stop = await m.invoke(OLIVE, "rule.stop", { rule: id });
+    await m.ok(OLIVE, "probe.facts", { facts: node("i_new", "invoice", "Invoice 12", { amount: 20_000 }) });
+    assert.equal(await m.refused(OLIVE, "probe.pay", { id: "i_new" }), "ok");
+    await m.ok(OLIVE, "history.undo", { change: (stop as { change: string }).change });
+    await m.ok(OLIVE, "probe.facts", { facts: node("i_new2", "invoice", "Invoice 13", { amount: 20_000 }) });
+    assert.equal(await m.refused(OLIVE, "probe.pay", { id: "i_new2" }), "rule.refused");
+    // Changed: from 10,000 to 30,000.
+    assert.equal(await m.refused(OLIVE, "rule.set", { rule: id, when: { amount: { ">=": 30_000 }, "links.approved_by": { "<": 2 } } }), "ok");
+    assert.equal(await m.refused(OLIVE, "probe.pay", { id: "i_new2" }), "ok");
+    assert.deepEqual(m.errors, []);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("rules: $me and a condition in code, tested on the item a link leads from", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    await invoices(m);
+    await m.ok(OLIVE, "probe.facts", { facts: [["+", TESS, "limit", 3000]] });
+    // No one approves what they made.
+    await m.ok(OLIVE, "rule.make", { says: "No one approves an invoice they made.", applies: "probe.approve", on: { kind: "invoice" }, when: { maker: "$me" } });
+    // Approvals past the approver's limit, by a condition the asks plugin wrote.
+    await m.ok(OLIVE, "rule.make", { says: "That is over your approval limit.", applies: "probe.approve", on: { kind: "invoice" }, when: { $check: "asks.over_limit" } });
+    const approvers = (await m.ok(OLIVE, "role.make", { title: "Approvers", grants: [{ can: "see", on: { kind: "invoice" } }, { can: "probe.approve", on: { kind: "invoice" } }] })).role as string;
+    await m.ok(OLIVE, "role.join", { actor: ARI, role: approvers });
+    await m.ok(OLIVE, "role.join", { actor: TESS, role: approvers });
+    const ari = await m.invoke(ARI, "probe.approve", { id: "i_small" });
+    assert.ok(!ari.ok && ari.refused.message === "No one approves an invoice they made.", JSON.stringify(ari));
+    const tess = await m.invoke(TESS, "probe.approve", { id: "i_small" });
+    assert.ok(!tess.ok && tess.refused.message === "That is over your approval limit.", JSON.stringify(tess));
+    // Within it, she approves.
+    await m.ok(OLIVE, "probe.facts", { facts: [["-", TESS, "limit", 3000], ["+", TESS, "limit", 5000]] });
+    assert.equal(await m.refused(TESS, "probe.approve", { id: "i_small" }), "ok");
   } finally {
     await m.stop();
   }

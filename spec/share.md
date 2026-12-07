@@ -54,7 +54,7 @@ only by the map's owners and those a grant gives `role.*`; a change to a
 role written any other way is refused.
 
 Grants only add. There is no deny on sight: a forgotten deny would leak,
-and every read would be slower. Rules refuse writes (below).
+and every read would be slower. Rules refuse writes (Rules, below).
 
 ## Conditions (edition 20)
 
@@ -106,6 +106,30 @@ with its id, words that read after "when", and a test given who acts, who
 they are (`me`, `my`), the action and input, and the item. A grant or a
 rule names it with `$check`: `{ "$check": "books.within_limit" }`. A
 condition no plugin registers now never holds.
+
+## Rules (edition 20)
+
+A rule is an item that refuses a change, with its own words: "An invoice
+over 10,000 needs two approvals." It is a record of the flavour `rule`:
+
+| Field | Means |
+|---|---|
+| `applies` | The action it applies to (`books.pay`), a prefix (`books.*`), or `*` for every change |
+| `on` | `{ item }`, one item and its parts, or `{ kind }`; absent, every item |
+| `when` | The condition that refuses (Conditions, above): fields, `$me`, `$my.<field>`, `links.<type>`, `$check` |
+| `says` | Its words, given with the refusal |
+
+The rule plugin tests every current rule on every change set, in the write
+chain, before it is stored: on each item the set touches and each item a
+link it makes or takes away leads from, as the set would leave them, with
+links counted as they would be. One that holds refuses the whole set
+(`rule.refused`, by `rule`), its words the message. A stopped rule
+(`superseded`) refuses nothing.
+
+Rules bind everyone: the map's owners too, and plugins. They are business
+logic, not sight. They never stop a change to rules, so a wrong one can
+always be stopped, or undone. Only the map's owners and those a grant gives
+`rule.*` make and change rules.
 
 ## Who sees what
 
