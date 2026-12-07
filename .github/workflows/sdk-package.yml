@@ -1,0 +1,51 @@
+name: SDK package
+
+# The SDK package (scripts/sdk-package.ts) installed and run from its
+# tarball as a firm's member runs it, with only Node: its first run installs
+# the core's packages for real, with no install scripts and no build tools,
+# then new, check, test and try (scripts/sdk-smoke.ts). On each system a
+# member may have.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "sdk/**"
+      - "scripts/sdk-package.ts"
+      - "scripts/sdk-smoke.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".npmrc"
+      - "runtime/**"
+      - "app/**"
+      - ".github/workflows/sdk-package.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: sdk (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu, macos, windows]
+        node: ["22.18.0", "latest"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node == 'latest' && '*' || matrix.node }}
+          check-latest: ${{ matrix.node == 'latest' }}
+      # No npm ci here: building the package needs only Git and Node, as the member needs only Node.
+      - run: node scripts/sdk-package.ts "${{ runner.temp }}/sdk" --version 0.0.0-ci.${{ github.run_number }} --pack
+      - run: node scripts/sdk-smoke.ts "${{ runner.temp }}/sdk"
