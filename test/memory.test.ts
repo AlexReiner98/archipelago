@@ -19,6 +19,8 @@ import action from "../plugins/action/index.ts";
 import actor from "../plugins/actor/index.ts";
 import agent from "../plugins/agent/index.ts";
 import claudeCode from "../plugins/claude-code/index.ts";
+import code from "../plugins/code/index.ts";
+import codeProcess from "../plugins/code/process.ts";
 import exchange from "../plugins/exchange/index.ts";
 import graph from "../plugins/graph/index.ts";
 import history from "../plugins/history/index.ts";
@@ -333,18 +335,18 @@ test("a memory call reads in plain words in a run's trail", () => {
   assert.equal(memoryTitle("remember", { title: "a".repeat(100) }, "{}")!.length, "remembered: ".length + 60);
 });
 
-test("over MCP with hooks: false, Claude Code gets a session and the note, and remembers and recalls", async () => {
+test("over MCP with hooks: false, Claude Code gets a session and the note, remembers and recalls, and a script does both in bulk", async () => {
   const rt = new Runtime();
   const dir = await mkdtemp(join(tmpdir(), "memory-cc-"));
   let port = 0;
-  const modules: Record<string, Plugin> = { graph, action, types, work, question, record, actor, links, items, schema, history, exchange, agent, cc: claudeCode, mcp };
+  const modules: Record<string, Plugin> = { graph, action, types, work, question, record, actor, links, items, schema, history, exchange, agent, cc: claudeCode, mcp, "code-process": codeProcess, code };
   const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length, -3)] }) });
-  const ids = ["graph", "action", "types", "work", "question", "record", "actor", "links", "items", "schema", "history", "exchange", "agent", "cc", "mcp"];
+  const ids = ["graph", "action", "types", "work", "question", "record", "actor", "links", "items", "schema", "history", "exchange", "agent", "cc", "mcp", "code-process", "code"];
   await loader.apply(
     ids.map((id) => ({
       id,
       plugin: `${id}.ts`,
-      ...(id === "history" ? { config: { store: { dir } } } : id === "cc" ? { config: { port: 0, hooks: false, onListen: (p: number) => (port = p) } } : {}),
+      ...(id === "history" ? { config: { store: { dir } } } : id === "cc" ? { config: { port: 0, hooks: false, onListen: (p: number) => (port = p) } } : id === "code" ? { config: { limits: { time: 60_000 } } } : {}),
     })),
   );
   await rt.settle();
@@ -360,6 +362,12 @@ test("over MCP with hooks: false, Claude Code gets a session and the note, and r
     const list = await post({ jsonrpc: "2.0", id: 2, method: "tools/list" }, s);
     const names = list.json.result.tools.map((t: any) => t.name);
     for (const t of Object.values(TOOLS)) assert.ok(names.includes(t));
+    // The hints a client decides by: recall it may run without asking; forget retires what is there.
+    const hints = Object.fromEntries(list.json.result.tools.map((t: any) => [t.name, t.annotations]));
+    assert.equal(hints.recall.readOnlyHint, true);
+    assert.deepEqual([hints.remember.readOnlyHint, hints.remember.destructiveHint], [false, false]);
+    assert.deepEqual([hints.forget.readOnlyHint, hints.forget.destructiveHint], [false, true]);
+    assert.equal(hints.code.readOnlyHint, false);
     const kept = await post({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "remember", arguments: { title: "Tabs, not spaces", text: "The team's code uses tabs." } } }, s);
     const text: string = kept.json.result.content[0].text;
     assert.ok(!kept.json.result.isError, text);
@@ -368,6 +376,20 @@ test("over MCP with hooks: false, Claude Code gets a session and the note, and r
     const got = await post({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "recall", arguments: { find: "tabs" } } }, s);
     const found = JSON.parse(got.json.result.content[0].text);
     assert.deepEqual(found.items.map((i: any) => i.title), ["Tabs, not spaces"]);
+
+    // Code mode, with no hooks: one script remembers three items and recalls them, each call the session's own.
+    const script = [
+      "const made = [];",
+      "for (const t of ['Ports: staging 8443', 'Ports: dev 5280', 'Ports: prod 443']) made.push((await tools.remember({ title: t, text: t + '.' })).id);",
+      "const { items } = await tools.recall({ find: 'ports' });",
+      "return { made: made.length, found: items.map((i) => i.title).sort() };",
+    ].join("\n");
+    const ran = await post({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "code", arguments: { script } } }, s);
+    const out = ran.json.result.content[0].text as string;
+    assert.ok(!ran.json.result.isError, out);
+    const body = JSON.parse(out.split("\n\n")[0]!);
+    assert.deepEqual(body.value, { made: 3, found: ["Ports: dev 5280", "Ports: prod 443", "Ports: staging 8443"] });
+    assert.deepEqual(body.calls.map((c: any) => c.tool), ["remember", "remember", "remember", "recall"]);
   } finally {
     await loader.apply([]);
     await rt.settle();

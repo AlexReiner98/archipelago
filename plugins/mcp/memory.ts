@@ -31,6 +31,7 @@ import {
 import type { TypeInfo } from "../../spec/types.ts";
 import { closed, parse, run as find, type Index, type Row } from "../find/query.ts";
 import type { ToolDef, ToolResult, ToolRun } from "./host.ts";
+import { FORGET_OUTPUT, RECALL_OUTPUT, REMEMBER_OUTPUT } from "./shapes.ts";
 
 /**
  * What a client without hooks is told at `initialize`, and with its first
@@ -281,6 +282,8 @@ export function memoryTools(d: MemoryDeps): ToolDef[] {
   return [
     {
       name: "recall",
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      outputSchema: RECALL_OUTPUT,
       description: () => MEMORY_DESCRIPTIONS.recall,
       inputSchema: {
         type: "object",
@@ -327,6 +330,8 @@ export function memoryTools(d: MemoryDeps): ToolDef[] {
     },
     {
       name: "remember",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      outputSchema: REMEMBER_OUTPUT,
       description: () => MEMORY_DESCRIPTIONS.remember,
       inputSchema: {
         type: "object",
@@ -362,6 +367,8 @@ export function memoryTools(d: MemoryDeps): ToolDef[] {
     },
     {
       name: "forget",
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      outputSchema: FORGET_OUTPUT,
       description: () => MEMORY_DESCRIPTIONS.forget,
       inputSchema: {
         type: "object",

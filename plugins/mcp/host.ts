@@ -57,8 +57,25 @@ export interface ToolDef {
   inputSchema: { [key: string]: Json };
   /** The shape of the JSON in a result's `text`. Not in the tool list yet. */
   outputSchema?: { [key: string]: Json };
+  /**
+   * MCP's hints about what a call does, sent in the tool list: a client may run a read-only tool without asking,
+   * and ask before one that changes or retires things. Hints, not guarantees. Absent: a client assumes it may write.
+   */
+  annotations?: ToolHints;
   /** `run` is absent when the host can't tell whose call it is. */
   call(args: { [key: string]: Json }, run: ToolRun | undefined): Promise<ToolResult>;
+}
+
+/** MCP's tool annotations (2025-06-18): what a call does, for a client deciding whether to ask the person first. */
+export interface ToolHints {
+  /** Changes nothing. */
+  readOnlyHint?: boolean;
+  /** May change or retire what is there (true), rather than only add (false). Read only when it doesn't read only. */
+  destructiveHint?: boolean;
+  /** The same call twice does no more than once. */
+  idempotentHint?: boolean;
+  /** Reaches outside the map (the web, other systems). */
+  openWorldHint?: boolean;
 }
 
 export interface McpHost {

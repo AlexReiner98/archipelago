@@ -42,6 +42,14 @@ the actions `mcp.remember` and `mcp.forget`, whose change sets say
 them in words and the trail draws each call as a line
 ([trail](../trail/README.md)). Tested in `test/memory.test.ts`.
 
+## Hints for the client
+
+Each tool says what a call does with MCP's `annotations` in the tool list
+(`ToolHints` in [host.ts](host.ts)): `recall`, `get`, `query` and `hear` are
+read-only, so a client may run them without asking the person; `remember`
+adds and `forget` retires (`destructiveHint`). Hints, not guarantees: what
+a call may do is still the actions' to say.
+
 ## The recall test
 
 Pulled memory is only as good as the agent's habit of calling `recall` (the
@@ -56,6 +64,7 @@ what it found, and remembered what it should.
 node scripts/recall-test.ts                  every task, one run each
 node scripts/recall-test.ts --only deploy    one task
 node scripts/recall-test.ts --model sonnet   another model
+node scripts/recall-test.ts --mode code      only the code tool, whose scripts call the three
 ```
 
 The first run (7 Dec 2026, Claude Code 2.1, its default model, about
@@ -64,6 +73,13 @@ what the map holds, and the one task that brought news remembered it,
 replacing the old item; none remembered without news. The miss (python) was
 read by a check that also failed `uv pip install`; the check is fixed, and
 the report now keeps what each task wrote.
+
+In code mode, the same day (`--mode code`, about $0.44): 6 of 6 recalled
+before writing, inside the first script, 6 of 6 wrote what the map holds,
+and the news was remembered once, by a script, replacing the old item. On
+the way the agent tried a direct `remember`, which that mode doesn't offer
+and the client refused; such a call isn't counted now. One run each, on one
+model: the two modes did as well as each other on these tasks.
 
 It needs `claude` on the PATH and spends usage (one `claude -p` per task).
 The report is printed and written to `.data/recall-test/<time>.json`.

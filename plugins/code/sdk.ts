@@ -74,8 +74,8 @@ export function declaration(tools: readonly ToolDef[], { args = true, out = true
 /** What the agent is told of the tool, and how to write a script for it. */
 export function describe(tools: readonly ToolDef[], limits: Limits): string {
   const about = [
-    "Runs one script that makes several reads of the map and returns only what you need from them. Use it when one read needs another's result, or when you would drop most of what comes back.",
-    "The script is the body of an async function, in plain JavaScript: use await and return, but no types, import or export. Call tools.name(args) (or tools[\"a-name\"](args)): it gives the tool's answer as parsed JSON, and throws if the call fails or is refused. Return a JSON value. Anything it logs is dropped. It can't call act, tell or run.",
+    "Runs one script that makes many calls to the team's shared memory and returns only what you need. Use it for work across many items: several searches, a search and then each item's links, or many items remembered or retired at once. For one search or one item, call the tool itself.",
+    "The script is the body of an async function, in plain JavaScript: use await and return, but no types, import or export. Call tools.name(args) (or tools[\"a-name\"](args)): it gives the tool's answer as parsed JSON, and throws if the call fails or is refused. Return a JSON value. Anything it logs is dropped.",
     `At most ${limits.calls} calls (${limits.together === 1 ? "one at a time" : `${limits.together} at once`}), ${limits.time / 1000} s, and ${limits.output} bytes returned. Each call is recorded as if you had made it yourself.`,
   ].join("\n");
   if (!tools.some((t) => NAME.test(t.name))) return `${about}\nNone of the tools it can call is served now.`;

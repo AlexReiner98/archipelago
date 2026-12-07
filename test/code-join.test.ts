@@ -56,7 +56,7 @@ async function serve(t: TestContext) {
       plugin: id,
       ...(id === "claude-code" ? { config: { port: 0, onListen: (p: number) => (port = p) } } : {}),
       // The most time there is: what is tested doesn't depend on the machine's speed.
-      ...(id === "code" ? { config: { limits: { time: 60_000 } } } : {}),
+      ...(id === "code" ? { config: { allow: ["query", "get"], limits: { time: 60_000 } } } : {}),
     })),
   );
   const read = loader.fiber("probe")!.ctx.get<ExchangeRead>("exchange.read");
@@ -131,14 +131,17 @@ test("a script has no act, and the description lists only what it can call", asy
   assert.doesNotMatch(said, /\bact\(args/);
 });
 
-test("only a call the hook saw can run a script, and only once", async (t) => {
+test("a call the hook saw runs a script, once, and so does a client's MCP session; a guessed run never does", async (t) => {
   const h = await serve(t);
   const first = await h.script("return 1");
   assert.equal(first.body?.value, 1, first.text);
-  const refused = { "a used id": { id: first.id }, "an unknown id": { id: "toolu_unknown" }, "no id": {}, "an MCP session": { session: await h.open() } };
+  const refused = { "a used id": { id: first.id }, "an unknown id": { id: "toolu_unknown" }, "no id": {} };
   for (const [who, from] of Object.entries(refused)) {
     const out = await h.call("return 1", from);
     assert.equal(out.isError, true, who);
-    assert.match(out.text, /only works in a Claude Code session/, who);
+    assert.match(out.text, /can't make a script's calls as yours/, who);
   }
+  const session = await h.call("return 2", { session: await h.open() });
+  assert.equal(session.isError, false, session.text);
+  assert.match(session.text, /^\{"value":2/);
 });

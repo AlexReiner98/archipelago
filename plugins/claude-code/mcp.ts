@@ -59,7 +59,7 @@ export async function rpc(msg: JsonRpc, ports: McpPorts): Promise<object | undef
       return result(msg.id, {});
     case "tools/list": {
       const tools = await Promise.all(
-        ports.tools().map(async (t) => ({ name: t.name, description: await t.description(), inputSchema: t.inputSchema })),
+        ports.tools().map(async (t) => ({ name: t.name, description: await t.description(), inputSchema: t.inputSchema, ...(t.annotations ? { annotations: t.annotations } : {}) })),
       );
       return result(msg.id, { tools: tools as unknown as Json });
     }

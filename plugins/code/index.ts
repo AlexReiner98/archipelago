@@ -1,10 +1,13 @@
 /**
  * The code plugin: the MCP tool `code`, a trial. An agent sends one script,
- * which calls some of the map's other tools and returns only what it needs.
+ * which calls some of the map's other tools and returns only what it needs:
+ * memory work across many items at once (spec/memory.md), beside the three
+ * memory tools an agent uses for one search or one item.
  *
- * - Only a run with Claude Code's hooks can use it (`run.hooked`), on a host
- *   that can make inner calls (`run.call`). A hosted map has hosted.ts
- *   instead of this file (app/tree.ts).
+ * - Any run whose calls the host can make as its own (`run.call`): a hooked
+ *   Claude Code call, or a client's MCP session. Never a guessed run, which
+ *   has no `run.call`. A hosted map has hosted.ts instead of this file
+ *   (app/tree.ts), so only a map on the person's own machine runs scripts.
  * - A script sends a tool's name and arguments, nothing else. Each name is
  *   checked here against the allowed list, and the call is made with
  *   `run.call`, as the run's own, so nodes hear it and it is recorded. A
@@ -27,9 +30,10 @@ import { ARGS_KEPT, ERROR_KEPT, READ, RESULT_KEPT, SAID_KEPT, type Call, type Co
 import { describe, NAME } from "./sdk.ts";
 
 export const TOOL = "code";
-/** The tools a script can never call, whatever the config says: they write, change the run, or are this one. */
+/** The tools a script can never call, whatever the config says: any action at all, the run, the harness's record, or this one. */
 export const NEVER: readonly string[] = ["act", "tell", "run", TOOL];
-export const ALLOW: readonly string[] = ["query", "get"];
+/** The memory tools: a script reads with recall and writes only through remember and forget, each call one change set. */
+export const ALLOW: readonly string[] = ["recall", "remember", "forget"];
 
 /** `together` is 1 because Claude Code's adapter runs inner calls one at a time: one handed over early could still start after its script ended. */
 export const LIMITS: Limits = { source: 20_000, time: 10_000, memory: 64, calls: 50, together: 1, message: 20_000, output: 40_000 };
@@ -90,7 +94,7 @@ const traceOf = (calls: readonly Call[]): Json =>
 
 const code: Plugin<CodeConfig> = {
   id: "code",
-  about: "A trial tool: an agent sends one script to read many things from the map at once.",
+  about: "A trial tool: an agent sends one script to work on many things at once.",
   category: "agents",
   inject: [HOST, EXECUTOR, "action.register"],
   apply(ctx: Context, config: CodeConfig = {}) {
@@ -251,10 +255,11 @@ const code: Plugin<CodeConfig> = {
       host.add({
         name: TOOL,
         description: () => describe(served(), limits),
+        annotations: { readOnlyHint: false, destructiveHint: allow.includes("forget"), openWorldHint: false },
         inputSchema: { type: "object", properties: { script: { type: "string", description: `Plain JavaScript, at most ${limits.source} characters.` } }, required: ["script"] },
         async call({ script: source }, run) {
-          if (run?.hooked !== true) return refuse("The code tool only works in a Claude Code session with Archipelago's hooks, and this call didn't come from one. Use the other tools.");
-          if (!run.call) return refuse("The code tool isn't available: this server's tools can't call each other yet. Use the other tools.");
+          if (!run) return refuse("The code tool needs to know whose call this is, and this server can't tell. Use the other tools.");
+          if (!run.call) return refuse("The code tool isn't available for this call: this server can't make a script's calls as yours. Use the other tools.");
           if (typeof source !== "string" || !source.trim()) return refuse("Give script: the JavaScript to run.");
           if (running.size >= most) return refuse(`${most} scripts are already running. Try again when one has ended.`);
           const stop = new AbortController();

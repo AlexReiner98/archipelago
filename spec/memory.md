@@ -96,6 +96,19 @@ history, is no longer recalled, and undo brings it back. `reason` is
 required and kept in the change set's reason. Refused in words: no reason,
 no such item, a link, an item already gone.
 
+## Hints, and code mode
+
+Each tool is listed with MCP's `annotations`: `recall` read-only;
+`remember` not read-only and not destructive (it adds); `forget`
+destructive (it retires what is there) and idempotent. A client can then
+run `recall` without asking and ask the person before the others.
+
+A map on the person's own machine can also serve the `code` tool
+([code](../plugins/code/README.md)), off by default: one script calls the
+three tools many times, for work across many items. It calls them as the
+same tools, so each call is recorded and each write is its own change set.
+The three tools stay the surface every client sees.
+
 ## Where it shows
 
 A memory call is shown in plain words wherever a run's tool calls are

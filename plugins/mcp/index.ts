@@ -390,6 +390,7 @@ const mcp: Plugin<McpConfig> = {
     const tools: Omit<ToolDef, "description">[] = [
       {
         name: "hear",
+        annotations: { readOnlyHint: true, openWorldHint: false },
         inputSchema: {
           type: "object",
           properties: { place: { type: "string", description: "Such as file:spec/agent.ts or tool:Bash." } },
@@ -408,6 +409,7 @@ const mcp: Plugin<McpConfig> = {
       },
       {
         name: "act",
+        annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
         inputSchema: {
           type: "object",
           properties: {
@@ -447,6 +449,7 @@ const mcp: Plugin<McpConfig> = {
       },
       {
         name: "get",
+        annotations: { readOnlyHint: true, openWorldHint: false },
         inputSchema: {
           type: "object",
           properties: {
@@ -489,6 +492,7 @@ const mcp: Plugin<McpConfig> = {
       },
       {
         name: "query",
+        annotations: { readOnlyHint: true, openWorldHint: false },
         inputSchema: {
           type: "object",
           properties: {
@@ -538,6 +542,7 @@ const mcp: Plugin<McpConfig> = {
       },
       {
         name: "tell",
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
         inputSchema: {
           type: "object",
           properties: {
@@ -567,6 +572,7 @@ const mcp: Plugin<McpConfig> = {
       },
       {
         name: "run",
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
         inputSchema: {
           type: "object",
           properties: {

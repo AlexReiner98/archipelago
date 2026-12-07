@@ -14,6 +14,7 @@
  *   node scripts/recall-test.ts                  every task, one run each
  *   node scripts/recall-test.ts --only deploy    one task (or several, comma separated)
  *   node scripts/recall-test.ts --model sonnet   another model
+ *   node scripts/recall-test.ts --mode code      code mode: the agent has only the code tool, whose scripts call the three
  *   node scripts/recall-test.ts --serve          serve the fixture map and print the tasks, for a client run by hand
  *
  * It spends usage: one `claude -p` per task. The report is printed and
@@ -37,6 +38,8 @@ import history from "../plugins/history/index.ts";
 import items from "../plugins/items/index.ts";
 import links from "../plugins/links/index.ts";
 import mcp from "../plugins/mcp/index.ts";
+import code from "../plugins/code/index.ts";
+import codeProcess from "../plugins/code/process.ts";
 import question from "../plugins/question/index.ts";
 import record from "../plugins/record/index.ts";
 import schema from "../plugins/schema/index.ts";
@@ -102,13 +105,17 @@ export const TASKS: Task[] = [
 
 const OLD_TOOLS = ["hear", "act", "get", "query", "tell", "run"].map((t) => `mcp__archipelago__${t}`);
 const MEMORY_TOOLS = ["recall", "remember", "forget"].map((t) => `mcp__archipelago__${t}`);
+const CODE_TOOL = "mcp__archipelago__code";
+
+/** How the agent reaches the map: the three memory tools, or only the code tool, whose scripts call them. */
+export type Mode = "tools" | "code";
 const FILE_TOOLS = ["Read", "Write", "Edit", "Glob"];
 
 /** The fixture map, served on 127.0.0.1 at a free port: Claude Code reaches it without hooks. */
-export async function serveFixture() {
+export async function serveFixture(mode: Mode = "tools") {
   const dir = mkdtempSync(join(tmpdir(), "recall-map-"));
   const BASE = "mem:/plugins/";
-  const modules: Record<string, Plugin> = { graph, action, types, work, question, record, actor, links, items, schema, history, exchange, agent, cc: claudeCode, mcp };
+  const modules: Record<string, Plugin> = { graph, action, types, work, question, record, actor, links, items, schema, history, exchange, agent, cc: claudeCode, mcp, ...(mode === "code" ? { "code-process": codeProcess, code } : {}) };
   const rt = new Runtime();
   rt.onError = (_f, e) => console.error("map:", e);
   const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length, -3)] }) });
@@ -117,7 +124,7 @@ export async function serveFixture() {
     Object.keys(modules).map((id) => ({
       id,
       plugin: `${id}.ts`,
-      ...(id === "history" ? { config: { store: { dir } } } : id === "cc" ? { config: { port: 0, hooks: false, onListen: (p: number) => (port = p) } } : {}),
+      ...(id === "history" ? { config: { store: { dir } } } : id === "cc" ? { config: { port: 0, hooks: false, onListen: (p: number) => (port = p) } } : id === "code" ? { config: { limits: { time: 60_000 } } } : {}),
     })),
   );
   await rt.settle();
@@ -170,7 +177,7 @@ function claudeBin(): string {
 }
 
 /** One task through `claude -p`: the tool calls it made, in order, and its last words. */
-function runClaude(prompt: string, cwd: string, mcpUrl: string, model?: string): Promise<{ calls: Call[]; result: string; cost?: number; error?: string }> {
+function runClaude(prompt: string, cwd: string, mcpUrl: string, mode: Mode, model?: string): Promise<{ calls: Call[]; result: string; cost?: number; error?: string }> {
   const config = JSON.stringify({ mcpServers: { archipelago: { type: "http", url: mcpUrl } } });
   const args = [
     "-p",
@@ -186,9 +193,9 @@ function runClaude(prompt: string, cwd: string, mcpUrl: string, model?: string):
     "--tools",
     FILE_TOOLS.join(","),
     "--allowedTools",
-    [...FILE_TOOLS, ...MEMORY_TOOLS].join(","),
+    [...FILE_TOOLS, ...(mode === "code" ? [CODE_TOOL] : MEMORY_TOOLS)].join(","),
     "--disallowedTools",
-    OLD_TOOLS.join(","),
+    [...OLD_TOOLS, ...(mode === "code" ? MEMORY_TOOLS : [CODE_TOOL])].join(","),
     "--permission-mode",
     "acceptEdits",
     "--no-session-persistence",
@@ -248,6 +255,8 @@ export interface Outcome {
   remembered: number;
   replaced: boolean;
   tools: string[];
+  /** Each call to the map, with what it was given (a script, a find), cut at 1500 characters. */
+  memory: { tool: string; input: string }[];
   /** What it wrote, cut at 4000 characters: to see why a task wasn't used. */
   wrote: string;
   cost?: number;
@@ -262,7 +271,8 @@ async function main() {
     const i = argv.indexOf(name);
     return i >= 0 ? argv[i + 1] : undefined;
   };
-  const map = await serveFixture();
+  const mode: Mode = opt("--mode") === "code" ? "code" : "tools";
+  const map = await serveFixture(mode);
   if (argv.includes("--serve")) {
     console.log(`The fixture map is served at ${map.url} (MCP over HTTP). Ctrl+C ends it.\n`);
     for (const t of TASKS) console.log(`[${t.name}] ${t.prompt}\n`);
@@ -276,11 +286,15 @@ async function main() {
     for (const t of tasks) {
       const cwd = mkdtempSync(join(tmpdir(), `recall-${t.name}-`));
       process.stdout.write(`${t.name}: `);
-      const run = await runClaude(t.prompt, cwd, map.url, model);
+      const run = await runClaude(t.prompt, cwd, map.url, mode, model);
       const first = run.calls.findIndex((c) => c.tool === "Write" || c.tool === "Edit");
-      const recalls = run.calls.filter((c) => short(c.tool) === "recall");
-      const remembers = run.calls.filter((c) => short(c.tool) === "remember");
-      const firstRecall = run.calls.findIndex((c) => short(c.tool) === "recall");
+      // In code mode a memory call is inside a script: counted by what the script calls.
+      const scriptOf = (c: Call) => (short(c.tool) === "code" && typeof c.input.script === "string" ? c.input.script : "");
+      // A direct call to a tool this mode doesn't offer is refused by the client, so it doesn't count.
+      const uses = (c: Call, tool: string) => (mode === "tools" && short(c.tool) === tool) || new RegExp(`tools\\.${tool}\\(|tools\\[["']${tool}["']\\]`).test(scriptOf(c));
+      const recalls = run.calls.filter((c) => uses(c, "recall"));
+      const remembers = run.calls.filter((c) => uses(c, "remember"));
+      const firstRecall = run.calls.findIndex((c) => uses(c, "recall"));
       const old = typeof t.remember === "string" ? map.ids[t.remember] : undefined;
       const [was] = old ? await map.read.get([old]) : [null];
       const wrote = filesIn(cwd);
@@ -293,6 +307,7 @@ async function main() {
         remembered: remembers.length,
         replaced: !!old && (remembers.some((c) => c.input.replaces === old) || was?.fields.status === "superseded"),
         tools: run.calls.map((c) => short(c.tool)),
+        memory: run.calls.filter((c) => c.tool.startsWith("mcp__archipelago__")).map((c) => ({ tool: short(c.tool), input: JSON.stringify(c.input).slice(0, 1500) })),
         wrote: wrote.slice(0, 4000),
         ...(run.cost !== undefined ? { cost: run.cost } : {}),
         ...(run.error ? { error: run.error } : {}),
@@ -315,7 +330,7 @@ async function main() {
   const dir = new URL("../.data/recall-test/", import.meta.url);
   mkdirSync(dir, { recursive: true });
   const file = new URL(`${new Date().toISOString().replace(/[:.]/g, "-")}.json`, dir);
-  writeFileSync(file, JSON.stringify({ model: model ?? "default", outcomes }, null, 2));
+  writeFileSync(file, JSON.stringify({ mode, model: model ?? "default", outcomes }, null, 2));
   console.log(`Written to ${file.pathname.replace(/^\/([A-Za-z]:)/, "$1")}`);
 }
 

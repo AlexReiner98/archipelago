@@ -44,7 +44,8 @@ async function setup(run: (job: Job) => Promise<Ended>, { config = {}, tools = [
       ctx.provide<ActionRegister>("action.register", () => ({ register: (def: ActionDef<any, any>) => (actions.set(def.name, def), () => void actions.delete(def.name)) }) as ActionRegister);
     },
   });
-  const fiber = rt.root.plugin(code, config);
+  // The fake host serves query and get, so they are what a script is allowed here unless a test says otherwise.
+  const fiber = rt.root.plugin(code, { allow: ["query", "get"], ...config });
   await rt.settle();
   const made: [string, Json][] = [];
   const caller = (answer: (name: string, args: Args) => InnerResult | Promise<InnerResult> = () => ({ text: "{}" }), over: Partial<ToolRun> = {}) =>
@@ -152,25 +153,23 @@ test("the description follows the tools served now, stays short, and gives a too
 
 // ── who can use it ──────────────────────────────────────────────────────
 
-test("only a hooked run that can make inner calls runs a script, and refusals are counted", async () => {
+test("any run whose calls the host makes as its own runs a script, hooks or none; refusals are counted", async () => {
   let ran = 0;
   const s = await setup(async () => (ran++, done(1)));
   const ok = s.caller();
   const noCall = s.caller();
   delete noCall.call;
-  for (const run of [undefined, s.caller(undefined, { hooked: false }), s.caller(undefined, { hooked: undefined }), s.caller(undefined, { hooked: "true" as unknown as boolean })]) {
-    const out = await s.use(run);
-    assert.ok(out.isError);
-    assert.match(out.text, /hooks/);
-  }
-  assert.match((await s.use(noCall)).text, /can't call each other yet/);
+  assert.match((await s.use(undefined)).text, /can't tell/);
+  assert.match((await s.use(noCall)).text, /can't make a script's calls as yours/, "a guessed run has no run.call");
   for (const script of [null, 3, "", "  "]) assert.match((await s.use(ok, script)).text, /Give script/);
   assert.equal(ran, 0);
   const { refused, scripts } = await s.state();
-  assert.deepEqual([refused.count, scripts.length], [9, 0]);
+  assert.deepEqual([refused.count, scripts.length], [6, 0]);
   assert.match(refused.last!.why, /Give script/);
   assert.equal((await s.use(ok)).body.value, 1);
-  assert.equal(ran, 1);
+  // An MCP session of a client with no hooks: its calls are its own, so it runs too.
+  assert.equal((await s.use(s.caller(undefined, { hooked: undefined }))).body.value, 1);
+  assert.equal(ran, 2);
   await s.stop();
 });
 
@@ -186,7 +185,7 @@ test("on a host that doesn't list its tools, the tool isn't added, and the page 
 });
 
 test("the config: the tools that write are never allowed, and a limit can't be unknown or out of range", async () => {
-  assert.deepEqual(allowOf(), ["query", "get"]);
+  assert.deepEqual(allowOf(), ["recall", "remember", "forget"], "the memory tools by default");
   assert.deepEqual(allowOf(["act", "tell", "run", "code", "get", "get"]), ["get"]);
   for (const bad of ["get", ["a b"], [3], Array(21).fill("get")]) assert.throws(() => allowOf(bad as string[]), /allow is a list/);
   assert.deepEqual(limitsOf({ calls: 3 }), { ...LIMITS, calls: 3 });
@@ -470,7 +469,7 @@ test("the tree: off by default, and a hosted map can't run scripts whatever its 
   const options = { data: "/home/me/data", port: 5180, write: false };
   const local = serverTree(options).filter((e) => e.id.startsWith("code"));
   assert.deepEqual(local.map((e) => [e.id, e.plugin, e.disabled]), [["code-process", "plugins/code/process.ts", true], ["code", "plugins/code/index.ts", true]]);
-  assert.deepEqual((local[1]!.config as CodeConfig).allow, ["query", "get"]);
+  assert.deepEqual((local[1]!.config as CodeConfig).allow, ["recall", "remember", "forget"]);
 
   for (const host of [{ origins: ["https://map.example.test"] }, { hosts: ["map.example.test"] }]) {
     const base = serverTree({ ...options, ...host });

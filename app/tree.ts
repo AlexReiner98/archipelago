@@ -168,7 +168,7 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
       ? [{ id: "code", plugin: "plugins/code/hosted.ts", disabled: true }]
       : [
           { id: "code-process", plugin: "plugins/code/process.ts", disabled: true },
-          { id: "code", plugin: "plugins/code/index.ts", config: { allow: ["query", "get"] }, disabled: true },
+          { id: "code", plugin: "plugins/code/index.ts", config: { allow: ["recall", "remember", "forget"] }, disabled: true },
         ]),
     {
       id: "bridge",
