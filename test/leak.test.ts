@@ -35,6 +35,8 @@ const SECRETS = [
   "tess@example.org", "uma@example.org", "ari@example.org", "lee@example.org",
   "Tess's holding", "Uma's holding", "Company books", "Invoice 7", "Olive's exit plan", "Advisors",
   "secret: Tess sold", "Northwind set up",
+  // A role grants Sam his bills under 10,000 (issue #118): the big one is hidden as any item is.
+  "w_sam_big", "Sam's big bill",
 ];
 
 const node = (id: string, type: string, title: string, more: Record<string, Json> = {}): Fact[] => [
@@ -76,13 +78,19 @@ const NORTHWIND: Fact[] = [
     ...link(`s_h_${w}`, "shared_with", `r_h_${w}`, p(w), { can: "see" }),
     ...link(`ab_${w}`, "about", `r_h_${w}`, "r_val"),
   ]),
+  // A role with a condition: Payers see the bills that are theirs, under 10,000.
+  ...node("role_payers", "role", "Payers", { status: "active", grants: [{ can: "see", on: { kind: "bill" }, when: { for: "$me", amount: { "<": 10_000 } } }] }),
+  ...link("m_sam_payers", "member_of", p("sam"), "role_payers"),
+  ...node("w_sam_bill", "bill", "Sam's bill", { for: p("sam"), amount: 500 }),
+  ...node("w_sam_big", "bill", "Sam's big bill", { for: p("sam"), amount: 50_000 }),
 ];
 
 /** Writes raw facts, for Olive to make Northwind with. */
 const probe: Plugin = {
   id: "probe",
-  inject: ["action.register", "action.invoke", "action.list"],
+  inject: ["action.register", "action.invoke", "action.list", "types.define"],
   apply(ctx) {
+    ctx.get<{ flavour(d: unknown): void }>("types.define").flavour({ name: "bill", base: "work", doc: "A bill.", fields: { for: { kind: "id" }, amount: { kind: "number" } } });
     ctx.get<{ register(d: unknown): void }>("action.register").register({
       name: "probe.facts",
       title: "Write facts",
@@ -164,6 +172,7 @@ async function alike(what: string, ask: (id: string) => Promise<unknown>) {
 before(async () => {
   const tree: Entry[] = serverTree({ data: join(home, "map"), port: 47000, write: false, vault: { keys: join(home, "keys"), root: "11".repeat(32) } }).map((e) => {
     if (e.id === "share") return { ...e, config: { owners: [OLIVE] } };
+    if (e.id === "role") return { ...e, config: { admin: true } };
     if (e.id === "bridge") return { ...e, config: { ...(e.config as object), port: 0, personHeader: "X-Archipelago-Person", onListen: (n: number) => (port = n) } };
     if (e.id === "claude-code") return { ...e, config: { ...(e.config as object), port: 0, onListen: () => {} } };
     return e;
@@ -245,6 +254,9 @@ test("each read and call, as Sam, gives nothing of what he can't see", async () 
   // What he does see, he sees: the room, the valuation and his own holding, and no more.
   const records = (await call("graph.read", "of", ["record", { limit: 500 }])) as { value: { items: { id: string }[] } };
   assert.deepEqual(records.value.items.map((i) => i.id).sort(), ["r_h_sam", "r_room", "r_val"]);
+  // And through his role, the bill under 10,000, not the one over.
+  const bills = (await call("graph.read", "of", ["bill", { limit: 500 }])) as { value: { items: { id: string }[] } };
+  assert.deepEqual(bills.value.items.map((i) => i.id), ["w_sam_bill"]);
   none();
 });
 
@@ -259,6 +271,17 @@ test("every action, as Sam, aimed at an item he can't see, answers as for an ite
       continue;
     }
     await alike(`action ${a.name}`, run);
+  }
+  none();
+});
+
+test("syncing and turning plugins on and off are the admins': Sam is refused, and told so without a role's name", async () => {
+  const actions = loader.fiber("probe")!.ctx.intercept({ actor: { id: `person:${SAM}`, kind: "person" } }).get<ActionList>("action.list").list();
+  const held = actions.filter((a) => a.name.startsWith("sync.") || a.name === "switch.set");
+  assert.ok(held.length >= 2, held.map((a) => a.name).join(", "));
+  for (const a of held) {
+    const r = (await call("action.invoke", "invoke", [{ action: a.name, input: fill(a.input as Schema, "x"), authority: { of: "human", basis: "test" }, reason: "try" }])) as { value: Outcome };
+    check(!r.value.ok && r.value.refused.code === "share.denied" && !/Admins/.test(r.value.refused.message), `${a.name} as Sam: ${JSON.stringify(r).slice(0, 300)}`);
   }
   none();
 });
@@ -306,8 +329,11 @@ test("every watch, as Sam, hears nothing of what he can't see, and hears what he
   none();
 });
 
-/** Actions whose input names plugins, not items, and which keep what they are given: one call shows the last. Checked only for what they give. */
-const PLUGINS_NOT_ITEMS = new Set(["page.set", "switch.set"]);
+/**
+ * Actions whose input names no item: plugins, kept as given (one call shows the last), or nothing at all, listing what
+ * Sam sees, the groups he made in this test among it. Checked only for what they give.
+ */
+const PLUGINS_NOT_ITEMS = new Set(["page.set", "switch.set", "share.roles", "rule.list"]);
 
 type Schema = { type?: string | string[]; properties?: Record<string, Schema>; required?: string[]; items?: Schema; enum?: unknown[] };
 /** An input for a schema with the id wherever a string goes. */

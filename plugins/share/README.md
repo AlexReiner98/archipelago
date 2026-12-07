@@ -1,13 +1,15 @@
 # share
 
 Who may see and change what on a map ([spec](../../spec/share.md), edition
-18, proposed; issue #99). **You see what's shared with you and everything
-inside it, and the database enforces it for every person, agent and
-plugin.**
+18, proposed; issue #99; roles, edition 20, issue #118). **You see what's
+shared with you and everything inside it, and the database enforces it for
+every person, agent and plugin.** It also enforces what roles grant
+([role](../role/README.md)).
 
 | File | Runs | What it is |
 |---|---|---|
-| [index.ts](index.ts) | server | Three kinds of link, the flavour `group`, the database's functions and policy, a check on every change set, six actions, `share.can`. Injects `graph.db`, `graph.stage`, `graph.read`, `action.register`, `types.define` |
+| [index.ts](index.ts) | server | Three kinds of link, the flavour `group`, the database's functions and policy (roles' grants and their conditions included), a check on every change set, six actions, `share.can`. `share.condition`, a guard on every call. Injects `graph.db`, `graph.stage`, `graph.read`, `action.register`, `action.guard`, `types.define` |
+| [when.ts](when.ts) | both | Conditions on fields: checked, tested and said in words, the same on the server and the page |
 | [view.ts](view.ts) | page | **Share…** on the item page: who can see it and why (directly, or through what it is part of). Injects `here.read`, `slot.fill`, `action.invoke` |
 | [sight-view.ts](sight-view.ts) | page | On each plugin's page in Plugins, **Whose items it sees**: on the server, what the person asking sees, and every item when it works on its own; in the page, what you see; a box, what is shared with its agent `box:<folder>`. Injects `slot.fill` |
 
@@ -24,7 +26,10 @@ A group is an `actor` of the flavour `group`. Owners are named in
 tree names its sign-in owners and the person at the machine's own page
 (app/tree.ts). **Without owners nothing is enforced**: one person's own
 map stays open, everyone may share, and the links are kept for when it is
-shared. `config.agents` names agents that act for a person without a link:
+shared. On such a map the role plugin makes the admin role
+([role](../role/README.md)): admins share whatever they see, make roles
+and rules, sync, and turn plugins on and off; owners stay the way in.
+`config.agents` names agents that act for a person without a link:
 the server's tree names Claude Code on its own machine for the person at
 it.
 
@@ -39,7 +44,8 @@ Each is one change set, undone like any (`history.undo`).
 | `share.group {title}` | Makes a group | (anyone; its maker may share it, and so add people) |
 | `share.join {actor, group}` | Adds someone to a group | `share` on the group |
 | `share.act_for {agent, can?, until?, on?}` | Lends your rights to an agent, on some items only with `on`; makes your own node when you have none (the person at a map without sign-in) | (your own rights only; `on`, what you see) |
-| `share.who {item}` | Who it is shared with, at what level, directly or `through` a whole it is part of; what you may do; with `share`, who it could be shared with; a group's `members`, an agent's `lent` | `see` on the item; others' shares, members and lendings only with `share` |
+| `share.who {item}` | Who it is shared with, at what level, directly or `through` a whole it is part of; what you may do; with `share`, who it could be shared with; a group's `members`, an agent's `lent`; the `roles` whose grants reach it and whose condition holds, each in words |  `see` on the item; others' shares, members, lendings and roles only with `share` (else only your own roles) |
+| `share.roles {}` | The roles, each grant in words, their members, who may join them, and the conditions plugins wrote in code; `may`, whether you change them | (what you see; roles are seen by their members, owners and admins) |
 
 ## How it is enforced
 
@@ -53,6 +59,26 @@ Each is one change set, undone like any (`history.undo`).
   call is for (`graph.db` guard, `caller.as`): Postgres gives them only the
   rows they may see, at whatever depth the call is made. Owners, plugins in
   their own context, and an agent acting fully for an owner read as before.
+- **Roles.** `share_can` also reads the grants of every role the reader
+  is in (through `member_of`, nested, and the people they act for): a
+  level on an item and its parts, or on every item of a kind, when the
+  grant's condition holds of the item. The condition is tested in SQL
+  (`share_when`, `share_test`, `share_vals`): `=`, `!=`, `<`, `<=`, `>`,
+  `>=`, `in`, `$me`, `$my.<field>`, on the item's own fields only.
+  `test/share.test.ts` reads each kind of test both in the database and
+  in [when.ts](when.ts), and holds them alike.
+- **Acting.** A guard (`action.guard`) asks before each call runs: an
+  action a role's grant names, by name or prefix, is held, and runs only
+  for those a grant gives it, where its `on` reaches the target (the
+  input's `id`, else `item`) and its `when` holds of the target and the
+  input (`input.<name>`, `links.<type>`, `$check`). The refusal names the
+  roles the caller is in and what each needs, never another role or an
+  item. Share's own actions aren't held. What a granted action writes
+  isn't checked against levels.
+- **Conditions in code.** `share.condition` registers a kind of condition
+  a plugin writes (`books.within_limit`), named in a `when` with
+  `$check`; it is tested on acting and writing, never on seeing. `holds`
+  tests a whole condition as acting does, for the rule plugin.
 - **Links.** A link is seen when both its ends are. A `shared_with` is
   seen by those it names and those who may share its item; a `member_of`
   by the member and those who may share the group; an `acts_for` by the
@@ -61,7 +87,10 @@ Each is one change set, undone like any (`history.undo`).
   its actor: changing an item needs `edit` (makers have it on what they
   made), a new `part_of` needs `add` on the whole, any other new link sight
   of both ends, and an access link `share`. A refusal (`share.denied`)
-  names the item and what was needed. A trigger keeps who made each item
+  names the item and what was needed. A change to a role, or to a rule
+  (plugins/rule), is refused unless the map's owners make it, or a grant
+  gives its actor `role.*` (or `rule.*`) and it is made through those
+  actions or an undo. A trigger keeps who made each item
   (a table beside the items), from the change set's actor.
 - **Change sets.** `since`, `watch` and the journal give a restricted
   caller only the facts on what it sees (spec/graph.md, "Who may read").
@@ -74,6 +103,12 @@ Each is one change set, undone like any (`history.undo`).
 (or a new group) to share it with. On a group: its members, and Add to
 group. On an agent: whom it works for, with Take back, and Lend my rights
 (a level, and a day it ends).
+
+Through roles: the roles that let people see or change the item, each
+named with its condition ("Approvers: can see any invoice when amount
+under 10,000. You're in it."). Roles are changed in the Roles and rules
+view (plugins/role). Taking a share back says it is gone: from then on
+they don't see the item from there. No record is kept of what was read.
 
 A person's open page follows what they see (plugins/find): a share, a
 membership or a lending given or taken away makes it read the map again,

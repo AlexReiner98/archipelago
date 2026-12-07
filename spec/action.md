@@ -14,6 +14,7 @@ a plugin changing data does it through an action too. Types:
 | `action.invoke` | Run one |
 | `action.attest` (11) | Run one on a test's word, at the version of its inputs |
 | `action.refusals` (13) | The record of refused calls |
+| `action.guard` (20) | A check every call passes before its action runs |
 
 An `action.input` refusal says how to fix the input (11): see below.
 
@@ -151,3 +152,21 @@ ctx["action.refusals"].watch({ action: "items.set" }, (record) => …)
   `list` and `watch`, only the records of calls made as them: a refusal's
   words may name and describe items they can't see. An owner is given
   every record.
+
+## Guards (edition 20)
+
+`action.guard` adds a check that every call passes before its action runs:
+after its input is checked, before anything is written. Only the outermost
+action of a call is guarded; the actions it calls are its own doing. A
+guard says no by throwing `Refused`, and the call is answered `{ ok: false }`
+and recorded in `action.refusals`, as any refusal is. A guard is the
+plugin's, and goes when it unloads.
+
+```ts
+ctx["action.guard"].guard(async ({ action, title, input, caller }) => {
+  if (action === "books.pay" && !mayPay(caller)) throw new Refused({ code: "books.denied", message: `“${title}” needs an approver.`, by: { plugin: "books" } });
+});
+```
+
+The share plugin guards with what roles grant (spec [share](share.md),
+"Acting").
