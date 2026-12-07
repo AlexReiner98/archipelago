@@ -35,7 +35,7 @@ action, with its actor and authority.
 | `plugins.reload` | `{ name }` | A generation on: what runs it fetches or reads it again and starts it again. |
 | `plugins.remove` | `{ name }` | Takes it off (`superseded`): it stops, and what it added (types, actions, checks, views) goes with it, as when any plugin unloads. |
 | `plugins.state` | `{ name, generation, state, detail?, go? }` | Whatever runs it says how it is going: `installing`, `running`, `failed` or `stopped`, with why in words. Refused for an older generation. |
-| `plugins.list` | `{ limit?, after? }` | Writes nothing: `{ kinds, items, next? }`, the plugins given a page at a time (`LIMIT_MAX`), each as `Given`. |
+| `plugins.list` | `{ limit?, after? }` | Writes nothing: `{ kinds, help?, items, next? }`, the plugins given a page at a time (`LIMIT_MAX`), each as `Given`. `help` is where to read how to make a plugin for this map, when what runs it gives one (the Add line links it). |
 
 ## Undo
 

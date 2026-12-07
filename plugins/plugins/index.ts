@@ -60,6 +60,8 @@ export interface PluginsConfig {
   max?: number;
   /** The repositories' hosts it takes, as origins. Default GitHub's. */
   origins?: string[];
+  /** Where to read how to make a plugin for this map, shown by the Add line: a path or an https address. */
+  help?: string;
 }
 
 /** What a source is, and the plugin's name from it; or why it is no source this map takes. */
@@ -137,6 +139,7 @@ const plugins: Plugin<PluginsConfig> = {
     const register = ctx.get<ActionRegister>("action.register");
     const kinds = (config.kinds ?? []).filter((k): k is Kind => k === "folder" || k === "repository");
     const max = Number.isInteger(config.max) && config.max! >= 0 ? config.max! : MAX_DEFAULT;
+    const help = typeof config.help === "string" && /^(\/[^/]|https:\/\/)/.test(config.help) ? config.help : undefined;
     const origins = config.origins?.length ? config.origins.map((o) => new URL(o).origin) : ["https://github.com"];
 
     /** Every item, a page at a time: the map holds at most a few, so the first page is nearly always all. */
@@ -253,7 +256,7 @@ const plugins: Plugin<PluginsConfig> = {
       async run(input: { limit?: number; after?: string }) {
         const page = await graph.of(FLAVOUR, { limit: Math.min(input.limit ?? LIMIT_MAX, LIMIT_MAX), ...(input.after ? { after: input.after } : {}) });
         const said = new Map((await all(STATE_FLAVOUR)).map((i) => [String(i.fields.plugin), i]));
-        const out: GivenPage = { kinds, items: page.items.map((i) => givenOf(i, said.get(i.id))), ...(page.next ? { next: page.next } : {}) };
+        const out: GivenPage = { kinds, ...(help ? { help } : {}), items: page.items.map((i) => givenOf(i, said.get(i.id))), ...(page.next ? { next: page.next } : {}) };
         return out as unknown as Json;
       },
     });

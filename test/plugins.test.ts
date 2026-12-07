@@ -68,6 +68,14 @@ test("plugins.add: an item the map follows, and refusals in words", async () => 
   assert.deepEqual(errors, []);
 });
 
+test("plugins.list: a help link when what runs the map gives one, and only a path or https", async () => {
+  assert.equal((await boot({ ...REPO, help: "/box/help" }).then((b) => b.list())).help, "/box/help");
+  assert.equal((await boot({ ...REPO, help: "https://example.org/make" }).then((b) => b.list())).help, "https://example.org/make");
+  assert.equal((await boot({ ...REPO, help: "javascript:alert(1)" }).then((b) => b.list())).help, undefined);
+  assert.equal((await boot({ ...REPO, help: "//example.org" }).then((b) => b.list())).help, undefined);
+  assert.equal((await boot(REPO).then((b) => b.list())).help, undefined);
+});
+
 test("plugins.add: a map with nothing that runs them takes none", async () => {
   const { call, list, refusal } = await boot();
   assert.deepEqual((await list()).kinds, []);

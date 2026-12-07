@@ -146,6 +146,7 @@ const view: Plugin<PluginsViewConfig> = {
         <div class="pg-add">
           <input aria-label="Add a plugin" placeholder=${askFor(page.kinds)} value=${from} onInput=${(e: any) => setFrom(e.currentTarget.value)} onKeyDown=${(e: KeyboardEvent) => e.key === "Enter" && void add()} />
           <${Button} primary disabled=${busy} onClick=${() => add()}>Add</${Button}>
+          ${page.help ? html`<a href=${page.help}>How to make one</a>` : null}
         </div>
         ${page.items.length > 0 && html`<div class="ui-list">${[...on, ...off].map(row)}</div>`}
         ${said && html`<${Foot}><span class=${said.bad ? "bad" : "said"}>${said.text}</span>${said.undo ? html`<${Button} link onClick=${() => undo(said.undo!)}>Undo</${Button}>` : null}</${Foot}>`}

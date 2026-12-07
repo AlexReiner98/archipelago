@@ -71,6 +71,8 @@ export interface StateInput {
 /** `plugins.list`'s output: what the map takes plugins from (none: it can't be given any), and a page of them. */
 export interface GivenPage {
   kinds: Kind[];
+  /** Where to read how to make a plugin for this map, when what runs it says. A path or an https address. */
+  help?: string;
   items: Given[];
   next?: string;
 }

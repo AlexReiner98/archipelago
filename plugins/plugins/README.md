@@ -28,6 +28,7 @@ change is in history and undo takes it back.
 | `kinds` | `"folder"`, `"repository"`: what the map takes plugins from. None (the default here): nothing runs them, so every add is refused and the view shows nothing. |
 | `max` | At most this many given and not taken off. Default 8. |
 | `origins` | The repositories' hosts it takes. Default `https://github.com`. |
+| `help` | Where to read how to make a plugin for this map: a path or an https address. The Add line links it. |
 
 A plugin's name is the repository's or the folder's, lowercased, with
 anything but letters, digits and `-` made `-`. One name is one source:
