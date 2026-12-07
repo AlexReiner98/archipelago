@@ -9,13 +9,14 @@
  * - Its server: `<home>/servers/<name>.json` (`Served`), written by
  *   app/server.ts while it runs (scripts/maps.ts writes it).
  * - A map served elsewhere: `<home>/remotes/<name>.json` (`Remote`).
+ * - Accounts linked on hosts: `<home>/accounts/<host>.json` (`Account`).
  * - The switch: `<home>/current`, the one map a session given `current`
  *   reaches (`reachOf`), set with `npm run map -- use <name>`.
  *
  * Plain Node, no imports from the repository: hook.ts loads it only when a
  * hook names a map.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -126,6 +127,59 @@ export function remoteOf(name: string, home = homeOf()): Remote | undefined {
   }
 }
 
+/**
+ * An account on a host, linked from this computer (`archipelago connect`,
+ * relay/accounts.ts): `<home>/accounts/<host>.json`, readable by its owner
+ * only. Its token reaches every map the account can open; `maps` is the list
+ * as the host last gave it.
+ */
+export interface Account {
+  /** The host's origin, `https://app.archipelago.tools`. */
+  url: string;
+  /** The account's name on the host. */
+  account: string;
+  token: string;
+  maps: AccountMap[];
+  linked: string;
+}
+
+export interface AccountMap {
+  /** The map's name on the host (its slug). */
+  name: string;
+  title?: string;
+  /** Its MCP address. */
+  mcp: string;
+}
+
+export const accountsDir = (home = homeOf()) => join(home, "accounts");
+
+/** Every linked account, by its file. */
+export function accounts(home = homeOf()): Account[] {
+  let names: string[];
+  try {
+    names = readdirSync(accountsDir(home)).filter((n) => n.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  const out: Account[] = [];
+  for (const n of names) {
+    try {
+      const a = JSON.parse(readFileSync(join(accountsDir(home), n), "utf8")) as Account;
+      if (typeof a.url === "string" && typeof a.token === "string" && Array.isArray(a.maps)) out.push(a);
+    } catch {}
+  }
+  return out;
+}
+
+/** A map one of the linked accounts can open, with the account's token. */
+export function accountMapOf(name: string, home = homeOf()): { account: Account; map: AccountMap } | undefined {
+  for (const account of accounts(home)) {
+    const map = account.maps.find((m) => m.name === name && typeof m.mcp === "string" && /^https?:\/\//.test(m.mcp));
+    if (map) return { account, map };
+  }
+  return undefined;
+}
+
 /** Where a map is reached now: its MCP and hook endpoints, and the token a remote one takes. */
 export interface Reach {
   /** The map's own name (the switch's, for `current`). */
@@ -138,8 +192,9 @@ export interface Reach {
 
 /**
  * Where the named map (or, for `current`, the one the switch names) is
- * reached now: a remote map by its address, a local one by its adapter while
- * it runs; else nothing.
+ * reached now: a remote map by its address, else a map a linked account can
+ * open, with the account's token, else a local one by its adapter while it
+ * runs; else nothing.
  */
 export function reachOf(name: string, home = homeOf(), env: Record<string, string | undefined> = process.env): Reach | undefined {
   const map = name === CURRENT ? currentOf(home) : name;
@@ -150,6 +205,8 @@ export function reachOf(name: string, home = homeOf(), env: Record<string, strin
     const token = r.token_env ? env[r.token_env] : undefined;
     return { map, mcp: `${base}/mcp`, hook: `${base}/hook`, ...(token ? { token } : {}), remote: true };
   }
+  const held = accountMapOf(map, home);
+  if (held) return { map, mcp: held.map.mcp, hook: `${held.account.url.replace(/\/+$/, "")}/hook`, token: held.account.token, remote: true };
   const a = adapterOf(map, home);
   return a ? { map, mcp: `${a}/mcp`, hook: `${a}/hook` } : undefined;
 }
