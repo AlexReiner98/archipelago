@@ -10,7 +10,6 @@
  * config, `kinds`. With none, every add is refused, and the Plugins view
  * offers no way to add one.
  */
-import { basename } from "node:path";
 import type { ActionContext, ActionRegister, JsonSchema } from "../../spec/action.ts";
 import type { Fact } from "../../spec/changeset.ts";
 import type { Json } from "../../spec/common.ts";
@@ -94,8 +93,10 @@ export function sourceOf(raw: string, kinds: readonly Kind[], origins: readonly 
   }
   if (!kinds.includes("folder")) return { error: "This map takes plugins from repositories: give its address (https://…)." };
   if (!/^(\/|[a-zA-Z]:[\\/])/.test(from)) return { error: "Give the folder's whole path." };
-  const name = named(basename(from.replace(/[\\/]+$/, "")));
-  if (!PLUGIN_NAME.test(name)) return { error: `"${basename(from)}" doesn't make a plugin's name.` };
+  // Either separator, whatever system this runs on: a server on Linux can be given a Windows folder.
+  const last = from.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
+  const name = named(last);
+  if (!PLUGIN_NAME.test(name)) return { error: `"${last}" doesn't make a plugin's name.` };
   return { kind: "folder", from, name };
 }
 
