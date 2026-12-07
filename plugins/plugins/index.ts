@@ -1,0 +1,239 @@
+/**
+ * The plugins plugin, server side: the plugins a map was given from the map
+ * itself (spec/plugins.md, edition 21). Each is an item of the flavour
+ * `plugin`, written only by its actions: `plugins.add`, `plugins.reload`,
+ * `plugins.remove`, and `plugins.state` for whatever runs the map to say how
+ * each is going. `plugins.list` reads them, a page at a time.
+ *
+ * It runs nothing itself. Whatever runs the map follows the items (a host's
+ * box fetches and starts a repository); the kinds it takes are this entry's
+ * config, `kinds`. With none, every add is refused, and the Plugins view
+ * offers no way to add one.
+ */
+import { basename } from "node:path";
+import type { ActionContext, ActionRegister, JsonSchema } from "../../spec/action.ts";
+import type { Fact } from "../../spec/changeset.ts";
+import type { Json } from "../../spec/common.ts";
+import { Refused } from "../../spec/common.ts";
+import { LIMIT_MAX, type GraphRead, type Item } from "../../spec/graph.ts";
+import { ACTIONS, FLAVOUR, PLUGIN_NAME, STATES, type Given, type GivenPage, type Kind, type State, type StateInput } from "../../spec/plugins.ts";
+import type { FlavourDef, TypesDefine } from "../../spec/types.ts";
+import type { Context, Plugin } from "../../runtime/core.ts";
+
+export const PLUGIN_DEF: FlavourDef = {
+  name: FLAVOUR,
+  base: "record",
+  doc: "A plugin the map was given from the map itself: current while given, superseded once taken off. Whatever runs the map follows it.",
+  trial: false,
+  fields: {
+    name: { kind: "text", doc: "The plugin's name: its types and actions are <name>.…" },
+    from: { kind: "text", doc: "The folder or the repository's address it comes from." },
+    by: { kind: "text", doc: "Who gave it: an actor id." },
+    generation: { kind: "number", doc: "One more at every add and reload." },
+    state: { kind: "text", doc: "How it is going: installing, running, failed or stopped." },
+    detail: { kind: "text", doc: "Why, in words." },
+    go: { kind: "text", doc: "Where a person goes to let it go on." },
+  },
+};
+
+/** How many plugins a map runs at most, when its config doesn't say. */
+export const MAX_DEFAULT = 8;
+
+export interface PluginsConfig {
+  /** What the map takes plugins from: whatever runs it follows these. None: it can't be given any. */
+  kinds?: Kind[];
+  /** At most this many given and not taken off. Default 8. */
+  max?: number;
+  /** The repositories' hosts it takes, as origins. Default GitHub's. */
+  origins?: string[];
+}
+
+/** What a source is, and the plugin's name from it; or why it is no source this map takes. */
+export function sourceOf(raw: string, kinds: readonly Kind[], origins: readonly string[] = ["https://github.com"]): { kind: Kind; from: string; name: string } | { error: string } {
+  const from = raw.trim();
+  if (!kinds.length) return { error: "This map can't be given plugins: nothing here runs them." };
+  if (!from) return { error: "Give a repository's address or a folder." };
+  const named = (n: string) =>
+    n
+      .toLowerCase()
+      .replace(/\.git$/, "")
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^[^a-z]+/, "")
+      .replace(/-+$/, "")
+      .slice(0, 40);
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(from)) {
+    if (!kinds.includes("repository")) return { error: "This map takes plugins from folders, not repositories." };
+    let u: URL;
+    try {
+      u = new URL(from);
+    } catch {
+      return { error: "That isn't an address." };
+    }
+    if (!origins.includes(u.origin)) return { error: `Only repositories on ${origins.map((o) => new URL(o).host).join(" or ")} are taken here.` };
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (parts.length !== 2 || u.search || u.hash) return { error: `A repository's address is ${origins[0]}/<owner>/<repository>.` };
+    const name = named(parts[1]!);
+    if (!PLUGIN_NAME.test(name)) return { error: `"${parts[1]}" doesn't make a plugin's name.` };
+    return { kind: "repository", from: `${u.origin}/${parts[0]}/${parts[1]!.replace(/\.git$/, "")}`, name };
+  }
+  if (!kinds.includes("folder")) return { error: "This map takes plugins from repositories: give its address (https://…)." };
+  if (!/^(\/|[a-zA-Z]:[\\/])/.test(from)) return { error: "Give the folder's whole path." };
+  const name = named(basename(from.replace(/[\\/]+$/, "")));
+  if (!PLUGIN_NAME.test(name)) return { error: `"${basename(from)}" doesn't make a plugin's name.` };
+  return { kind: "folder", from, name };
+}
+
+/** An item read as a plugin given. */
+export function givenOf(item: Item): Given {
+  const f = item.fields;
+  const from = String(f.from ?? "");
+  return {
+    id: item.id,
+    name: String(f.name ?? ""),
+    from,
+    kind: /^[a-z][a-z0-9+.-]*:\/\//i.test(from) ? "repository" : "folder",
+    ...(typeof f.by === "string" ? { by: f.by } : {}),
+    on: f.status !== "superseded",
+    generation: typeof f.generation === "number" ? f.generation : 0,
+    ...(STATES.includes(f.state as State) ? { state: f.state as State } : {}),
+    ...(typeof f.detail === "string" && f.detail ? { detail: f.detail } : {}),
+    ...(typeof f.go === "string" && f.go ? { go: f.go } : {}),
+  };
+}
+
+const newId = () => `i_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+/** A field from one value to another: nothing when it stays. */
+const move = (id: string, field: string, was: Json | undefined, now: Json | undefined): Fact[] =>
+  JSON.stringify(was) === JSON.stringify(now) ? [] : [...(was !== undefined ? [["-", id, field, was] as Fact] : []), ...(now !== undefined ? [["+", id, field, now] as Fact] : [])];
+
+const refuse = (code: string, message: string): never => {
+  throw new Refused({ code: `plugins.${code}`, message, by: { plugin: "plugins" } });
+};
+
+const plugins: Plugin<PluginsConfig> = {
+  id: "plugins",
+  about: "The plugins this map was given from the map itself, from a folder or a repository.",
+  category: "system",
+  inject: ["types.define", "action.register", "graph.read"],
+  apply(ctx: Context, config: PluginsConfig = {}) {
+    ctx.get<TypesDefine>("types.define").flavour(PLUGIN_DEF);
+    const graph = ctx.get<GraphRead>("graph.read");
+    const register = ctx.get<ActionRegister>("action.register");
+    const kinds = (config.kinds ?? []).filter((k): k is Kind => k === "folder" || k === "repository");
+    const max = Number.isInteger(config.max) && config.max! >= 0 ? config.max! : MAX_DEFAULT;
+    const origins = config.origins?.length ? config.origins.map((o) => new URL(o).origin) : ["https://github.com"];
+
+    /** Every item, a page at a time: the map holds at most a few, so the first page is nearly always all. */
+    const all = async (): Promise<Item[]> => {
+      const out: Item[] = [];
+      let after: string | undefined;
+      do {
+        const page = await graph.of(FLAVOUR, { limit: LIMIT_MAX, ...(after ? { after } : {}) });
+        out.push(...page.items);
+        after = page.next;
+      } while (after);
+      return out;
+    };
+    const named = async (name: unknown): Promise<Item> => {
+      if (typeof name !== "string" || !PLUGIN_NAME.test(name)) return refuse("name", "Name a plugin given to this map.");
+      const item = (await all()).find((i) => i.fields.name === name);
+      return item ?? refuse("unknown", `No plugin named ${name} was given to this map.`);
+    };
+    const NAME: JsonSchema = { type: "object", properties: { name: { type: "string" } }, required: ["name"], additionalProperties: false };
+
+    register.register({
+      name: ACTIONS.add,
+      title: "Give the map a plugin, from a repository or a folder",
+      doc: "Whatever runs the map fetches it and starts it. Its name is the repository's or the folder's.",
+      input: { type: "object", properties: { from: { type: "string", description: "A repository's address (https://…) or a folder's whole path." } }, required: ["from"], additionalProperties: false },
+      async run(input: { from: string }, call: ActionContext) {
+        const s = sourceOf(input.from, kinds, origins);
+        if ("error" in s) return refuse("source", s.error);
+        const items = await all();
+        const had = items.find((i) => i.fields.name === s.name);
+        const on = items.filter((i) => i.fields.status !== "superseded");
+        if (had && had.fields.status !== "superseded") return refuse("taken", had.fields.from === s.from ? `${s.name} is given already.` : `${had.fields.from} runs as ${s.name} here already: take it off first.`);
+        if (on.length >= max) return refuse("max", `This map runs at most ${max} plugins given to it. Take one off first.`);
+        const by = call.caller.actor?.id;
+        if (had) {
+          const f = had.fields;
+          const generation = (typeof f.generation === "number" ? f.generation : 0) + 1;
+          call.write([...move(had.id, "status", f.status, "current"), ...move(had.id, "from", f.from, s.from), ...move(had.id, "by", f.by, by), ...move(had.id, "generation", f.generation, generation)]);
+          return givenOf({ ...had, fields: { ...f, status: "current", from: s.from, generation, ...(by ? { by } : {}) } }) as unknown as Json;
+        }
+        const id = newId();
+        const fields: Record<string, Json> = { type: FLAVOUR, status: "current", title: s.name, name: s.name, from: s.from, generation: 1, ...(by ? { by } : {}) };
+        call.write(Object.entries(fields).map(([k, v]) => ["+", id, k, v] as Fact));
+        const { type: _t, ...rest } = fields;
+        return givenOf({ id, type: FLAVOUR, fields: rest }) as unknown as Json;
+      },
+    });
+
+    register.register({
+      name: ACTIONS.reload,
+      title: "Fetch a plugin given to the map again, and start it again",
+      input: NAME,
+      async run(input: { name: string }, call: ActionContext) {
+        const item = await named(input.name);
+        if (item.fields.status === "superseded") return refuse("off", `${input.name} is taken off: add it again.`);
+        const generation = (typeof item.fields.generation === "number" ? item.fields.generation : 0) + 1;
+        call.write(move(item.id, "generation", item.fields.generation, generation));
+        return givenOf({ ...item, fields: { ...item.fields, generation } }) as unknown as Json;
+      },
+    });
+
+    register.register({
+      name: ACTIONS.remove,
+      title: "Take a plugin given to the map off",
+      doc: "It stops, and what it added goes with it. Undo gives it back.",
+      input: NAME,
+      async run(input: { name: string }, call: ActionContext) {
+        const item = await named(input.name);
+        if (item.fields.status === "superseded") return refuse("off", `${input.name} is taken off already.`);
+        call.write(move(item.id, "status", item.fields.status, "superseded"));
+        return givenOf({ ...item, fields: { ...item.fields, status: "superseded" } }) as unknown as Json;
+      },
+    });
+
+    register.register({
+      name: ACTIONS.state,
+      title: "Say how a plugin given to the map is going",
+      doc: "For whatever runs the map. Refused for an older generation.",
+      input: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          generation: { type: "integer" },
+          state: { type: "string", enum: [...STATES] },
+          detail: { type: "string" },
+          go: { type: "string" },
+        },
+        required: ["name", "generation", "state"],
+        additionalProperties: false,
+      },
+      async run(input: StateInput, call: ActionContext) {
+        const item = await named(input.name);
+        if (input.generation !== item.fields.generation) return refuse("stale", `${input.name} is at generation ${item.fields.generation}, not ${input.generation}.`);
+        const detail = input.detail ? input.detail.slice(0, 2000) : undefined;
+        const go = input.go && /^(https?:\/\/|\/)/.test(input.go) ? input.go : undefined;
+        call.write([...move(item.id, "state", item.fields.state, input.state), ...move(item.id, "detail", item.fields.detail, detail), ...move(item.id, "go", item.fields.go, go)]);
+        const { detail: _d, go: _g, ...fields } = item.fields;
+        return givenOf({ ...item, fields: { ...fields, state: input.state, ...(detail ? { detail } : {}), ...(go ? { go } : {}) } }) as unknown as Json;
+      },
+    });
+
+    register.register({
+      name: ACTIONS.list,
+      title: "List the plugins given to the map",
+      doc: "Writes nothing: what the map takes plugins from, and a page of the plugins given, taken off ones too.",
+      input: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: LIMIT_MAX }, after: { type: "string" } }, additionalProperties: false },
+      async run(input: { limit?: number; after?: string }) {
+        const page = await graph.of(FLAVOUR, { limit: Math.min(input.limit ?? LIMIT_MAX, LIMIT_MAX), ...(input.after ? { after: input.after } : {}) });
+        const out: GivenPage = { kinds, items: page.items.map(givenOf), ...(page.next ? { next: page.next } : {}) };
+        return out as unknown as Json;
+      },
+    });
+  },
+};
+
+export default plugins;
