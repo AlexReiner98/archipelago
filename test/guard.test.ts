@@ -97,7 +97,7 @@ async function load(plugin: Plugin, keys: readonly string[], config: Record<stri
 }
 
 test("the adapter's /mcp and /health refuse a foreign Host or Origin; Claude Code's own requests go through", async () => {
-  const { port, close } = await load(claudeCode, ["agent.run", "agent.tree", "action.invoke", "action.list", "exchange.read"], access);
+  const { port, close } = await load(claudeCode, ["agent.run", "agent.tree", "action.invoke", "action.list", "exchange.read", "exchange.append"], access);
   try {
     await cases(port, "/health");
     // A cross-site simple POST (text/plain, no preflight) is refused before its body is read.

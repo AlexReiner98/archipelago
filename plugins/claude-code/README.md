@@ -4,14 +4,18 @@ The map's MCP adapter, named for the first client it served. Its MCP
 sessions are mere callers of `agent.run` ([spec](../../spec/agent.md)):
 what a tool's answer tells the model is what the nodes say or refuse at a
 place, and what the agent does comes in as an act. Nothing past this plugin
-knows which client runs. Injects `agent.run`, `agent.tree` and
-`action.invoke`, so it waits for an agent plugin and an action plugin.
+knows which client runs. Injects `agent.run`, `agent.tree`,
+`action.invoke`, `exchange.read` and `exchange.append` (runs from
+transcripts), so it waits for an agent plugin, an action plugin and an
+exchange.
 
 There are no hooks (#129). Every client, Claude Code included, reaches the
 map through MCP alone, usually by the [relay](../../relay/README.md), which
 `archipelago connect --local` installs at user level. Hooks gave the map
 words at moments MCP has no place for (a prompt, a file, the reply's end, a
-compaction) and a record of the whole session; those went with them.
+compaction); those went with them. A record of the whole session comes
+back another way: the relay reads the transcripts of the repositories a
+person turned on and sends them as runs ([intake](#runs-from-transcripts)).
 
 ## What the agent gets
 
@@ -222,6 +226,20 @@ variable at each call. `registry.ts` `reachOf` answers, for a name or
 `current`, where a map is reached now; `npm run map -- ls` marks the
 current map with `*`, and each map's page says whether it is the current
 one ([serving](../serving/README.md)).
+
+## Runs from transcripts
+
+The relay ([relay/analysis.ts](../../relay/analysis.ts)) reads the transcripts
+of the repositories a person turned on for analysis, filters them on their
+computer, and sends what is left as one JSON-RPC call on `/mcp`,
+`archipelago/runs`, with the same token as every other call. No MCP session
+is needed. [intake.ts](intake.ts) checks the call's shape (at most 50 runs
+and 2,000 events) and records each run on the exchange: a `begin` with the
+facts `remote`, `branch`, `source` and `level`, then an act for each prompt,
+reply and tool call ([exchange](../../spec/exchange.md), edition 22,
+proposed). Who the run is for comes from the host's header, never from the
+call; a run already recorded for another person is refused. So the adapter
+injects `exchange.append` too.
 
 ## Running it
 

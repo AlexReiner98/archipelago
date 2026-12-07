@@ -19,6 +19,7 @@ AI tool ─ stdio ─▶ relay (in the session's folder)
 | [routes.ts](routes.ts) | `<home>/connections.json`: each repository to a map or `off`; the route, in order: the session's own, else the repository's, else the default map (`<home>/current`), else none |
 | [sessions.ts](sessions.ts) | `<home>/sessions/<pid>.json`: one file per session while it runs, with its own map when one was chosen for it; a stale one goes when the list is read. `<home>/seen.json`: the repositories a session has run in, and when |
 | [page.ts](page.ts) | The Connections page, served by `archipelago connections` |
+| [analysis.ts](analysis.ts) | Optional analysis: the transcripts of the repositories turned on (`<home>/analysis.json`), filtered here and sent to their map; every payload written to `<home>/sent.log` first |
 | [relay.ts](relay.ts) | The MCP server: records the session, routes each message through [proxy.ts](../plugins/claude-code/proxy.ts) |
 | [accounts.ts](accounts.ts) | Linking this computer to an account on a host by device code; the account kept in `<home>/accounts/<host>.json`, readable by its owner only |
 | [tools.ts](tools.ts) | The AI tools found here and the one entry each gets; what was written kept in `<home>/installed.json`, for `disconnect` |
@@ -60,6 +61,10 @@ archipelago use default --here        this repository follows the default again
 archipelago status                    where this folder goes, the sessions connected now, accounts and their maps,
                                       and every repository's own route
 archipelago connections [--no-open]   the Connections page, in the browser
+archipelago analysis on --here        this repository's transcripts read, filtered, and sent to its map
+archipelago analysis full --here      the same, with each tool call's input and result
+archipelago analysis off --here       nothing more is read
+archipelago analysis [--now]          which repositories are on and what was sent last; --now reads once, now
 ```
 
 ## The Connections page
@@ -111,6 +116,33 @@ A map an account can open is reached by its name on the host, like any
 other map: `archipelago use <name>`, or `--here`. Order when names agree: a
 remote named by hand (`<home>/remotes`), then an account's map, then a map
 on this computer.
+
+## Analysis (optional)
+
+Off for every repository until the person turns it on, per repository
+(`archipelago analysis on --here`, or the Analysis column on the Connections
+page). Then the relay reads that repository's Claude Code transcripts
+(`~/.claude/projects`, or `CLAUDE_CONFIG_DIR`), from the moment it was
+turned on, never before. It filters them on this computer and sends what
+is left to the map the repository reaches, where it is recorded as runs
+([intake.ts](../plugins/claude-code/intake.ts)). A folder outside git is
+never read.
+
+| Level | Sent | Never sent |
+|---|---|---|
+| `filtered` (on) | prompts and replies; tool names; the path a call names, relative to the repository's top, when it is inside it; how long each call took; token counts and the model; whether each call worked | file contents, edits, commands, their output, any tool's result, any path outside the repository |
+| `full` | the same, and each call's input and result, cut at 4,000 characters | |
+
+Every payload is appended to `<home>/sent.log` before it is sent, so what
+left can be read back exactly (`archipelago analysis` lists the last ones;
+the page shows them under "Sent lately"). A transcript's place
+(`<home>/transcripts.json`) moves on only once its map took what was read:
+while the map isn't running, it waits. One relay on the computer reads, every
+15 seconds, holding `<home>/analysis.lock`; the others wait for it.
+
+Codex's and Gemini CLI's transcripts are not read yet. What is recorded shows
+on the map wherever runs do. Suggestions to the person from it are a
+separate, later step.
 
 ## What it doesn't do yet
 

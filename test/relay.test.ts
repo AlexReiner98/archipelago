@@ -16,7 +16,7 @@ import { accountFile, forgetAccount, originOf, refreshMaps, saveAccount, startLi
 import { BEGIN, install, ledger, uninstall, type Env } from "../relay/tools.ts";
 import { folderKey, OFF, readConnections, remoteKey, repoOf, routeOf, routeWords, setRepo } from "../relay/routes.ts";
 import { forget, markSeen, record, seen, sessions, sessionsDir, setSessionMap } from "../relay/sessions.ts";
-import { change, servePage, stateOf } from "../relay/page.ts";
+import { change, html, servePage, stateOf } from "../relay/page.ts";
 import { relay } from "../relay/relay.ts";
 
 const home = mkdtempSync(join(tmpdir(), "archipelago-relay-"));
@@ -320,8 +320,20 @@ test("the page's state lists maps, repositories seen, sessions and their routes;
   assert.match(change("session", { pid: 999999, map: "kept" }, h).why!, /ended/);
   assert.match(change("tools", {}, h).why!, /can't connect/);
   assert.match(change("nothing", {}, h).why!, /no change called nothing/);
+  // Analysis, per repository: off, filtered or full, and the repository shows with it.
+  assert.equal(change("analysis", { key: "github.com/me/x", level: "everything" }, h).why, "analysis is off, filtered or full");
+  assert.equal(change("analysis", { key: "not a key", level: "filtered" }, h).why, "which repository?");
+  assert.ok(change("analysis", { key: "github.com/me/x", level: "filtered" }, h).ok);
+  assert.equal(stateOf(h).repos.find((r) => r.key === "github.com/me/x")?.analysis, "filtered");
+  assert.ok(change("analysis", { key: "github.com/me/x", level: "off" }, h).ok);
+  assert.equal(stateOf(h).repos.find((r) => r.key === "github.com/me/x")?.analysis, undefined);
   forget(process.pid, h);
   rmSync(h, { recursive: true, force: true });
+});
+
+test("the page's script parses", () => {
+  const script = /<script>([\s\S]*)<\/script>/.exec(html())![1]!;
+  assert.doesNotThrow(() => new Function(script));
 });
 
 test("the page answers only at its own address, and takes changes only from itself", async () => {
@@ -337,7 +349,7 @@ test("the page answers only at its own address, and takes changes only from itse
   assert.equal(face.status, 200, "the typeface needs no token");
   assert.equal(face.headers.get("content-type"), "font/woff2");
   assert.equal((await fetch(`${origin}/plugins/style/fonts/..%2F..%2F..%2Fpackage.json`)).status, 404, "only the faces the style names");
-  assert.deepEqual(Object.keys(await (await fetch(`${page.url}state`)).json()).sort(), ["accounts", "maps", "repos", "sessions", "tools"]);
+  assert.deepEqual(Object.keys(await (await fetch(`${page.url}state`)).json()).sort(), ["accounts", "maps", "repos", "sent", "sentLog", "sessions", "tools"]);
   const post = (headers: Record<string, string>) => fetch(`${page.url}change/repo`, { method: "POST", headers, body: JSON.stringify({ key: "github.com/me/x", map: "off" }) });
   assert.equal((await post({ "content-type": "application/json" })).status, 403, "no origin: refused");
   assert.equal((await post({ "content-type": "application/json", origin: "https://elsewhere.example.org" })).status, 403, "another site: refused");

@@ -27,6 +27,8 @@ import type { AgentRun, AgentTree } from "../../spec/agent.ts";
 import { CONTEXT_MAX, refusalText, spoken, trim, type Speakers } from "./context.ts";
 import type { Actor, Json } from "../../spec/common.ts";
 import { META } from "../../spec/common.ts";
+import type { ExchangeAppend, ExchangeRead } from "../../spec/exchange.ts";
+import { checkBatches, record, RUNS_METHOD } from "./intake.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { refuse, type LocalAccess } from "../../runtime/guard.ts";
 import { rpc, type JsonRpc } from "./mcp.ts";
@@ -165,8 +167,11 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
   id: "claude-code",
   about: "Lets any AI tool reach the map's tools.",
   category: "agents",
-  inject: ["agent.run", "agent.tree", "action.invoke"],
+  inject: ["agent.run", "agent.tree", "action.invoke", "exchange.read", "exchange.append"],
   async apply(ctx: Context, config: ClaudeCodeConfig = {}) {
+    const read = ctx.get<ExchangeRead>("exchange.read");
+    // Edition 22 (proposed): runs the relay read from transcripts are recorded here, not through agent.run (intake.ts).
+    const append = ctx.get<ExchangeAppend>("exchange.append");
     const tree = ctx.get<AgentTree>("agent.tree");
     /** Who a node is, as loaded now: its title tags its words, its kind orders session_start. */
     const speakers: Speakers = (id) => {
@@ -387,6 +392,12 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
           if (req.method !== "POST") return send(res, 405);
           if (session) session.last = Date.now();
           const parsed = JSON.parse(await body(req)) as JsonRpc | JsonRpc[];
+          // The relay's runs, read from transcripts on the person's computer and filtered there (intake.ts).
+          if (!Array.isArray(parsed) && parsed?.method === RUNS_METHOD) {
+            const batches = checkBatches(parsed.params);
+            if (typeof batches === "string") return send(res, 200, { jsonrpc: "2.0", id: parsed.id ?? null, error: { code: -32602, message: batches } });
+            return send(res, 200, { jsonrpc: "2.0", id: parsed.id ?? null, result: await record(batches, { append: (e) => append.append(e), read }, person) });
+          }
           const opened = session || Array.isArray(parsed) ? undefined : sessionOf(parsed, person, fromHere(req));
           if (opened) res.setHeader("mcp-session-id", opened);
           // A session's own answers, `initialize` included: it is told what is recorded.
