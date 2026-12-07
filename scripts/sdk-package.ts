@@ -23,7 +23,7 @@ import { RENAMED } from "../sdk/package/core.mjs";
 export const PACKAGE_NAME = "archipelago-sdk";
 
 /** What the core needs to run `plugins new|try|check|test`: these folders and files, as Git tracks them. */
-export const CORE = ["app", "bin", "plugins", "runtime", "scripts", "sdk", "spec", ".npmrc", "LICENSE", "package.json", "package-lock.json", "tsconfig.json"];
+export const CORE = ["app", "bin", "plugins", "relay", "runtime", "scripts", "sdk", "spec", ".npmrc", "LICENSE", "package.json", "package-lock.json", "tsconfig.json"];
 
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");

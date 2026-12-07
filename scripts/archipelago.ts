@@ -10,8 +10,22 @@
  *   down  <map>                         stops the map's server
  *   ls                                  every server: map, port, commit, checkout, the folders that report to it;
  *                                       remote maps; and which map is current (*)
- *   use   [name]                        the switch: the map every session connected to `current` reaches, from
- *                                       its next call (<home>/current). No name: says which it is.
+ *   use   [name]                        the switch: the default map, which every session connected to `current`,
+ *                                       and every relay session without a route of its own, reaches from its
+ *                                       next call (<home>/current). No name: says which it is.
+ *   use   <name|off|default> --here     this repository's own route, for the relay (relay/routes.ts): a map,
+ *                                       off, or back to the default. No name: says where it goes.
+ *   connect [--host url | --local] [--no-open] [--no-tools]
+ *        gives every AI tool found here (Claude Code, Codex, Cursor, Gemini CLI) one user-level MCP entry, the
+ *        relay (relay/README.md), and unless --local links this computer to an account on the host (default
+ *        app.archipelago.tools) by a code approved in the browser. --no-tools links the account only.
+ *        Writes into no repository.
+ *   connections [--port n] [--no-open]  the Connections page (relay/page.ts), on this computer only: maps,
+ *                                       repositories, the sessions connected now and the AI tools; a change
+ *                                       there is the same as the command that makes it
+ *   disconnect [--forget]               takes out what connect wrote; --forget also drops the account link here
+ *   status                              where this folder's sessions go, the relay sessions connected now,
+ *                                       and every repository with a route of its own
  *   remote [ls | add <name> <url> [--token-env VAR] | rm <name>]
  *        maps served elsewhere, reached at their address (their /mcp and
  *        /hook), with the token read from VAR at each call: never written.
@@ -61,7 +75,7 @@
  * one line when those are taken.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -70,7 +84,13 @@ import { forget, FROM_WORDS, readFolder, remember, remembered } from "../runtime
 import { checkFolder } from "../sdk/check.ts";
 import { firmLines, readFirm, repoOf, TOKEN_ENV } from "../sdk/firm.ts";
 import { EXTENDS, newFolder, notEmpty, testsOf, tryData, writeLocal } from "../sdk/folder.ts";
-import { addRemote, currentOf, defaultMap, hasMap, homeOf, MAP_NAME, mapDir, remotes, removeRemote, reporting, servedOf, serverFile, servers, useMap, alive, type Served } from "./maps.ts";
+import { OFF, readConnections, repoOf as repoAt, routeOf, routeWords, setRepo } from "../relay/routes.ts";
+import { sessions } from "../relay/sessions.ts";
+import { forgetAccount, HOST, originOf, refreshMaps, saveAccount, startLink, waitLink } from "../relay/accounts.ts";
+import { install, uninstall, type Outcome } from "../relay/tools.ts";
+import { servePage } from "../relay/page.ts";
+import { accountMapOf, accounts, currentFile } from "../plugins/claude-code/registry.ts";
+import { addRemote, currentOf, defaultMap, hasMap, homeOf, MAP_NAME, mapDir, remoteOf, remotes, removeRemote, reporting, servedOf, serverFile, servers, useMap, alive, type Served } from "./maps.ts";
 
 const here = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const home = homeOf();
@@ -94,9 +114,26 @@ const { values, positionals } = parseArgs({
     token: { type: "string" },
     keep: { type: "string" },
     "token-env": { type: "string" },
+    here: { type: "boolean", default: false },
+    host: { type: "string" },
+    local: { type: "boolean", default: false },
+    forget: { type: "boolean", default: false },
+    tools: { type: "boolean", default: true },
   },
 });
 const verb = positionals[0] ?? "ls";
+
+/** How an AI tool runs the relay: this Node, this checkout's relay. */
+function relayCommand(): { command: string; args: string[] } {
+  return { command: process.execPath, args: ["--disable-warning=ExperimentalWarning", join(here, "relay", "relay.ts")] };
+}
+
+/** Why a name is not a map here or remote, or nothing when it is one. */
+function useMapCheck(name: string): string | undefined {
+  if (!MAP_NAME.test(name) || name === "current") return `"${name}" is not a map name`;
+  if (remoteOf(name, home) || accountMapOf(name, home) || hasMap(mapDir(name, home))) return undefined;
+  return `no map ${name} here: archipelago ls lists them`;
+}
 
 /** The map a verb is for, and where it copies from on its first start. */
 function target(): { map: string; from?: string } {
@@ -360,6 +397,29 @@ switch (verb) {
   }
   case "use": {
     const name = positionals[1];
+    if (values.here) {
+      // This repository only (relay/routes.ts): a map, off, or back to the default.
+      const folder = resolve(values.folder ?? process.env.INIT_CWD ?? process.cwd());
+      const repo = repoAt(folder);
+      if (!repo) {
+        console.log(`refused: ${folder} is not in a git repository; use without --here sets the default for every folder`);
+        process.exit(1);
+      }
+      if (!name) {
+        console.log(routeWords(routeOf(repo.key, home), repo.key));
+        break;
+      }
+      if (name !== OFF && name !== "default") {
+        const r = useMapCheck(name);
+        if (r) {
+          console.log(`refused: ${r}`);
+          process.exit(1);
+        }
+      }
+      setRepo(repo.key, name === "default" ? undefined : name, home);
+      console.log(`${routeWords(routeOf(repo.key, home), repo.key)}. Sessions there follow from their next call.`);
+      break;
+    }
     if (!name) {
       const c = currentOf(home);
       console.log(c ? `current: ${c}` : "no map is current: npm run map -- use <name>");
@@ -372,6 +432,102 @@ switch (verb) {
     }
     const running = r.remote || servedOf(name, home);
     console.log(`current: ${name}${r.was && r.was !== name ? ` (was ${r.was})` : ""}. Every session connected to "current" reaches it from its next call${running ? "" : `; it isn't running: npm run map -- up --map ${name}`}.`);
+    break;
+  }
+  case "connections": {
+    // The Connections page, on this computer only, until Ctrl+C.
+    const page = await servePage({ ...(values.port ? { port: Number(values.port) } : {}), tools: { cmd: relayCommand() } });
+    console.log(`Connections: ${page.url}
+On this computer only; the address carries its own key. Ctrl+C stops it.`);
+    if (values.open) openPage(page.url);
+    process.on("SIGINT", () => void page.close().then(() => process.exit(0)));
+    break;
+  }
+  case "connect": {
+    // One entry per AI tool, at user level, and (unless --local) this computer linked to an account by device code.
+    const relayCmd = relayCommand();
+    let maps: string[] = [];
+    if (!values.local) {
+      const origin = originOf(values.host ?? HOST);
+      if (typeof origin !== "string") {
+        console.log(`refused: ${origin.why}`);
+        process.exit(1);
+      }
+      const had = accounts(home).find((a) => a.url === origin);
+      const fresh = had ? await refreshMaps(had, home) : undefined;
+      if (fresh && !("why" in fresh)) {
+        console.log(`already linked to ${fresh.account || "an account"} on ${origin}`);
+        maps = fresh.maps.map((m) => m.name);
+      } else {
+        if (fresh) console.log(fresh.why);
+        const started = await startLink(origin);
+        if ("why" in started) {
+          console.log(`refused: ${started.why}`);
+          process.exit(1);
+        }
+        const go = started.verification_uri_complete ?? started.verification_uri;
+        console.log(`Open ${started.verification_uri} and enter ${started.user_code} to link this computer${values.open ? " (opening it now)" : ""}.`);
+        if (values.open) openPage(go);
+        const got = await waitLink(origin, started);
+        if ("why" in got) {
+          console.log(`not linked: ${got.why}`);
+          process.exit(1);
+        }
+        saveAccount(got, home);
+        console.log(`linked to ${got.account || "your account"} on ${origin}`);
+        maps = got.maps.map((m) => m.name);
+      }
+    }
+    // --no-tools: the account link only, no AI tool touched.
+    const done = values.tools ? install(relayCmd) : [];
+    const said = (o: Outcome) => `  ${o.label}: ${{ added: "connected", kept: "connected already", skipped: `left as it is: ${o.why}`, absent: "not found", failed: `not connected: ${o.why}`, removed: "removed" }[o.state]}${o.where && o.state !== "absent" ? ` (${o.where})` : ""}`;
+    for (const o of done) console.log(said(o));
+    if (!currentOf(home) && maps[0]) {
+      mkdirSync(home, { recursive: true });
+      writeFileSync(currentFile(home), `${maps[0]}
+`);
+      console.log(`default map: ${maps[0]}${maps.length > 1 ? ` (also: ${maps.slice(1).join(", ")}; archipelago use <map> changes it)` : ""}`);
+    }
+    const on = done.filter((o) => o.state === "added" || o.state === "kept").map((o) => o.label);
+    const d = currentOf(home);
+    console.log(
+      on.length
+        ? `Connected: ${on.join(" and ")} ${d ? `reach map ${d} from every folder` : "reach no map yet (archipelago use <map>)"}. Nothing was written into any repository. archipelago status shows where each folder goes; archipelago disconnect takes it all out.`
+        : values.tools
+          ? "No AI tool was connected: none of Claude Code, Codex, Cursor or Gemini CLI was found."
+          : `Linked; no AI tool was touched (--no-tools).${d ? ` The default map is ${d}.` : ""} archipelago connect without it gives them the relay.`,
+    );
+    break;
+  }
+  case "disconnect": {
+    const done = uninstall();
+    for (const o of done) console.log(`  ${o.label}: ${o.state === "removed" ? "disconnected" : "nothing of ours there"}${o.where ? ` (${o.where})` : ""}`);
+    if (!done.length) console.log("no AI tool was connected by archipelago connect");
+    if (values.forget) {
+      for (const a of accounts(home)) {
+        forgetAccount(a.url, home);
+        console.log(`forgot the link to ${a.url}: revoke this computer on its account page to end the token there too`);
+      }
+    }
+    break;
+  }
+  case "status": {
+    // Where this folder's sessions go, the sessions connected now, and every repository's own route.
+    const folder = resolve(values.folder ?? process.env.INIT_CWD ?? process.cwd());
+    const repo = repoAt(folder);
+    console.log(`here: ${routeWords(routeOf(repo?.key, home), repo?.key)}`);
+    const d = currentOf(home);
+    console.log(d ? `default map: ${d}${servedOf(d, home) || remoteOf(d, home) || accountMapOf(d, home) ? "" : " (not running)"}` : "default map: none (archipelago use <map>)");
+    for (const a of accounts(home)) console.log(`account ${a.account || "?"} on ${a.url}: ${a.maps.map((m) => m.name).join(", ") || "no maps"}`);
+    const now = sessions(home);
+    console.log(now.length ? `sessions connected now (${now.length}):` : "no session is connected now");
+    for (const s of now) {
+      const r = routeOf(s.repo, home);
+      console.log(`  ${s.client ?? "starting"}	pid ${s.pid}	${s.folder}	${r.map ? `map ${r.map}` : r.why === "off" ? "off" : "no map"}`);
+    }
+    const own = Object.entries(readConnections(home).repos);
+    if (own.length) console.log("repositories with their own route:");
+    for (const [k, m] of own.sort()) console.log(`  ${k}	${m}`);
     break;
   }
   case "remote": {

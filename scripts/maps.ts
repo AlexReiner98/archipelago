@@ -19,7 +19,7 @@ import { join, resolve } from "node:path";
 import { copyStore, openStore } from "../runtime/sqlite.ts";
 import { storeKey } from "../plugins/vault/crypto.ts";
 import { keysDir, openChain, rootKey } from "../plugins/vault/keys.ts";
-import { alive, CURRENT, currentFile, currentOf, entryOf, homeOf, MAP_NAME, mapDir, remoteFile, remoteOf, serverFile, type Remote, type Served } from "../plugins/claude-code/registry.ts";
+import { accountMapOf, alive, CURRENT, currentFile, currentOf, entryOf, homeOf, MAP_NAME, mapDir, remoteFile, remoteOf, serverFile, type Remote, type Served } from "../plugins/claude-code/registry.ts";
 
 export { alive, CURRENT, currentOf, homeOf, MAP_NAME, mapDir, reachOf, remoteOf, serverFile, servedOf, type PluginFolders, type Remote, type Served } from "../plugins/claude-code/registry.ts";
 
@@ -292,7 +292,7 @@ export function reporting(data: string): string[] {
  */
 export function useMap(name: string, home = homeOf()): { ok: true; was?: string; remote: boolean } | { ok: false; why: string } {
   if (!MAP_NAME.test(name) || name === CURRENT) return { ok: false, why: `"${name}" is not a map name (letters, digits, ".", "_" and "-"; not "${CURRENT}")` };
-  const remote = !!remoteOf(name, home);
+  const remote = !!remoteOf(name, home) || !!accountMapOf(name, home);
   if (!remote && !hasMap(mapDir(name, home))) return { ok: false, why: `no map ${name} here: npm run map -- ls lists them, and npm run map -- remote add ${name} <url> names one served elsewhere` };
   const was = currentOf(home);
   mkdirSync(home, { recursive: true });
