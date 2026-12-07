@@ -4,7 +4,7 @@
  * cards: one line to give a repository's address or a folder, and each
  * plugin given with how it is going ("Installing", "Running", "Failed: …"),
  * a link where a person must let it go on, and Reload and Remove; one taken
- * off, Add again.
+ * off, Add again. What was said of it (its detail) shows until it runs.
  *
  * Every change is an action (`plugins.add`, `plugins.reload`,
  * `plugins.remove`), and the foot says what happened, with Undo
@@ -129,7 +129,7 @@ const view: Plugin<PluginsViewConfig> = {
           wide
           status=${html`<${Status} tone=${st.tone}>${st.words}</${Status}>`}
           title=${g.name}
-          detail=${html`<span class="pg-from">${g.from}</span>${g.on && g.detail ? html`<div class=${`pg-detail${failed ? " bad" : ""}`}>${g.detail}</div>` : null}`}
+          detail=${html`<span class="pg-from">${g.from}</span>${g.on && g.detail && g.state !== "running" ? html`<div class=${`pg-detail${failed ? " bad" : ""}`}>${g.detail}</div>` : null}`}
           aside=${html`<span class="pg-acts">
             ${g.on && g.go ? html`<a href=${g.go}>Let it go on</a>` : null}
             ${g.on
