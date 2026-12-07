@@ -33,8 +33,9 @@ is an `act` with `ok: false`.
 
 ## The service
 
-- `append(event)`: the agent service records each event. It's the only
-  caller.
+- `append(event)`: the agent service records each event; edition 22
+  (proposed) adds the runs read from transcripts (below). Nothing else
+  calls it.
 - `runs(page)`, `events(run, page)`: the record, bounded like every read.
 - `said(node, page)`: a node's events across runs, for the node's page.
 - `watch(filter, on)`: live, by run, node, plugin or kind. Returns a
@@ -76,6 +77,27 @@ the run's events out of the record. An event the run sends after is not
 kept. On a run with the fact `person`, only that person may forget it. It
 is the one thing on the exchange that can't be undone, and it touches no
 item or change set on the map.
+
+## Runs read from transcripts (edition 22, proposed)
+
+Issue #129 moves recording off hooks. A run can also come from the relay on
+a person's computer, which reads the transcripts of the repositories they
+turned on, filters them there and sends what is left on the map's MCP
+address as one call, `archipelago/runs` (the claude-code adapter's
+[intake.ts](../plugins/claude-code/intake.ts)). The adapter records each run
+with `exchange.append`, so it is given it beside the agent plugin:
+
+- a `begin` the first time the run is seen, its facts `remote` (the
+  repository), `branch`, `source: transcript`, `level` (`filtered` or
+  `full`) and, behind a host, `person`;
+- an `act` (`from_agent`) for each prompt (`prompt`), reply (`reply_end`)
+  and tool call (`tool:<name>`). A filtered run's tool act holds only the
+  path inside the repository, if any, and whether it worked; its `detail`
+  holds the call's `ms`, the message's `tokens` and `model`. A `full` run's
+  holds the call's input and result, cut at 4,000 characters.
+
+No `say`, `refuse` or `gated` comes from it: the map says nothing to these
+runs. A run already recorded for another person is refused.
 
 ## Where the events live
 

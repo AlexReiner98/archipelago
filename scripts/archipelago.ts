@@ -23,6 +23,10 @@
  *   connections [--port n] [--no-open]  the Connections page (relay/page.ts), on this computer only: maps,
  *                                       repositories, the sessions connected now and the AI tools; a change
  *                                       there is the same as the command that makes it
+ *   analysis [on|full|off] --here       analysis for this repository (relay/analysis.ts): its transcripts read on this
+ *                                       computer, filtered (full: with each call's input and result), and sent to its
+ *                                       map; every payload written to <home>/sent.log first. No word: how it stands.
+ *   analysis --now                      one pass now, and what it sent
  *   disconnect [--forget]               takes out what connect wrote; --forget also drops the account link here
  *   status                              where this folder's sessions go, the relay sessions connected now,
  *                                       and every repository with a route of its own
@@ -89,6 +93,7 @@ import { sessions } from "../relay/sessions.ts";
 import { forgetAccount, HOST, originOf, refreshMaps, saveAccount, startLink, waitLink } from "../relay/accounts.ts";
 import { install, uninstall, type Outcome } from "../relay/tools.ts";
 import { servePage } from "../relay/page.ts";
+import { lastSent, pass, sentLog, setAnalysis, settings } from "../relay/analysis.ts";
 import { accountMapOf, accounts, currentFile } from "../plugins/claude-code/registry.ts";
 import { addRemote, currentOf, defaultMap, hasMap, homeOf, MAP_NAME, mapDir, remoteOf, remotes, removeRemote, reporting, servedOf, serverFile, servers, useMap, alive, type Served } from "./maps.ts";
 
@@ -119,6 +124,7 @@ const { values, positionals } = parseArgs({
     local: { type: "boolean", default: false },
     forget: { type: "boolean", default: false },
     tools: { type: "boolean", default: true },
+    now: { type: "boolean", default: false },
   },
 });
 const verb = positionals[0] ?? "ls";
@@ -509,6 +515,43 @@ On this computer only; the address carries its own key. Ctrl+C stops it.`);
         console.log(`forgot the link to ${a.url}: revoke this computer on its account page to end the token there too`);
       }
     }
+    break;
+  }
+  case "analysis": {
+    // Optional, per repository: transcripts read here, filtered, sent to the repository's map (relay/analysis.ts).
+    const word = positionals[1];
+    if (values.now) {
+      const p = await pass({ home });
+      console.log(p.sent.length ? p.sent.map((s) => `sent ${s.events} events of ${s.runs} runs to map ${s.map}`).join("\n") : "nothing new to send");
+      if (p.waiting.length) console.log(`waiting for a map that isn't running: ${[...new Set(p.waiting)].join(", ")}`);
+      break;
+    }
+    if (word) {
+      if (!values.here) {
+        console.log("refused: analysis is turned on per repository: add --here");
+        process.exit(1);
+      }
+      const folder = resolve(values.folder ?? process.env.INIT_CWD ?? process.cwd());
+      const repo = repoAt(folder);
+      if (!repo) {
+        console.log(`refused: ${folder} is not in a git repository; a folder outside git is never read`);
+        process.exit(1);
+      }
+      if (word !== "on" && word !== "full" && word !== "off") {
+        console.log("refused: on, full or off");
+        process.exit(1);
+      }
+      setAnalysis(repo.key, word === "off" ? undefined : word === "full" ? "full" : "filtered", home);
+      const r = routeOf(repo.key, home);
+      console.log(word === "off" ? `${repo.key}: analysis off; nothing more is read` : `${repo.key}: analysis ${word === "full" ? "on, with each call's input and result" : "on, filtered"}, to ${r.map ? `map ${r.map}` : "no map yet (archipelago use <map>)"}, from now on. What is sent is written to ${sentLog(home)} first.`);
+      break;
+    }
+    const on = Object.entries(settings(home));
+    if (!on.length) console.log("analysis is off for every repository (archipelago analysis on --here turns it on for one)");
+    for (const [k, s] of on.sort()) console.log(`  ${k}	${s.level}	since ${s.since}	to ${routeOf(k, home).map ?? "no map"}`);
+    const last = lastSent(5, home);
+    if (last.length) console.log(`last sent (${sentLog(home)}):`);
+    for (const l of last) console.log(`  ${l.at}	map ${l.map}	${l.runs} runs, ${l.events} events`);
     break;
   }
   case "status": {

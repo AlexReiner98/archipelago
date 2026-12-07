@@ -47,7 +47,7 @@ export interface ExchangeFilter {
   kinds?: string[];
 }
 
-/** `exchange.append`: only the provider of `agent.run` should be given it. */
+/** `exchange.append`: only the provider of `agent.run` should be given it, and (edition 22, proposed) whatever records runs read from transcripts. */
 export interface ExchangeAppend {
   /** Records an event and gives it its id and seq. */
   append(event: Omit<ExchangeEvent, "id" | "seq">): Promise<ExchangeEvent>;
