@@ -29,10 +29,9 @@ Provides `exchange.append`, `exchange.read`, `exchange.watch` and
   into an empty record, streamed, 500 events a transaction; sealed lines
   open with `recordCodec` and the key the map's vault kept for
   `exchange.jsonl`. `npm run vault -- migrate` runs it through
-  `fromFile(path, key, sql)` ([move.ts](move.ts)). A line sealed per run
-  (`$s`, from a journal of edition 17) is kept as it is; its begins need
-  the vault to open them, so a journal with any is moved only with a
-  sealer.
+  `fromFile(path, key, sql, vault)` ([move.ts](move.ts)). A line sealed per
+  run (`$s`, from a journal of edition 17) is kept as it is; its begins
+  open with the map's vault keys, which the migration gives as `vault`.
 - Watchers hear events appended through this server. A second server
   serving the same map has its own: hearing each other's needs a
   notification from the database (LISTEN and NOTIFY), which the store

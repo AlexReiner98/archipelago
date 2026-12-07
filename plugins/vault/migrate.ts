@@ -30,6 +30,7 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync,
 import { join } from "node:path";
 import type { Json } from "../../spec/common.ts";
 import type { ActionInvoke } from "../../spec/action.ts";
+import type { Digest, Place, Sealed } from "../../spec/vault.ts";
 import { inClear, openStore, type Db } from "../../runtime/sqlite.ts";
 import type { Sql } from "../../runtime/store.ts";
 import { Runtime, type Plugin } from "../../runtime/core.ts";
@@ -244,8 +245,20 @@ export const moveGraph: Mover = async (old, sql) => {
   await store.close();
 };
 
-/** Moves the exchange's journal file (in clear, or sealed records with `key`) into its schema; how many events. */
-export type FileMover = (path: string, key: string | undefined, sql: Sql) => Promise<number>;
+/**
+ * The map's vault keys, for a mover whose file holds values sealed with them
+ * (the exchange's runs, each under its own key): what `vault.seal` and
+ * `vault.forget` give a running map.
+ */
+export interface MoveVault {
+  map(): Promise<string>;
+  seal(values: (Place & { value: Json })[]): Promise<Sealed[]>;
+  open(values: (Place & { value: Sealed | Digest })[]): Promise<({ value: Json } | { digest: Digest } | { broken: true })[]>;
+  forget(ids: string[]): Promise<string[]>;
+}
+
+/** Moves the exchange's journal file (in clear, or sealed records with `key`) into its schema, opening and sealing runs with `vault`; how many events. */
+export type FileMover = (path: string, key: string | undefined, sql: Sql, vault?: MoveVault) => Promise<number>;
 
 /** The exchange's mover: the hook's, else its plugin's `fromFile` in plugins/exchange/move.ts; none, the journal stays a file. */
 async function exchangeMover(hooks: MoveHooks): Promise<FileMover | undefined> {
@@ -463,8 +476,20 @@ export async function migrate(opts: { data: string; keys: string; root: Root; bu
     // The exchange's journal: into the database where its plugin moves it (plugins/exchange/move.ts fromFile), else kept a file, sealed if it was in clear.
     const exchangeIn = existsSync(join(data, EXCHANGE)) ? await exchangeMover(hooks) : undefined;
     if (exchangeIn) {
-      const n = await exchangeIn(join(data, EXCHANGE), inClearMap ? undefined : storeKey(c.dataKey, c.map, EXCHANGE).toString("hex"), await db.store("exchange"));
-      say(`moved ${EXCHANGE} into the database's exchange schema (${n} events).`);
+      // Its runs sealed at rest open with the map's vault keys, as the running map opens them: the moved copy's vault.
+      const runKeys = new Keys(c.map, c.dataKey, join(stage, VAULT));
+      try {
+        const vault: MoveVault = {
+          map: async () => c.map,
+          seal: async (v) => runKeys.seal(v),
+          open: async (v) => runKeys.open(v),
+          forget: async (ids) => runKeys.forget(ids),
+        };
+        const n = await exchangeIn(join(data, EXCHANGE), inClearMap ? undefined : storeKey(c.dataKey, c.map, EXCHANGE).toString("hex"), await db.store("exchange"), vault);
+        say(`moved ${EXCHANGE} into the database's exchange schema (${n} events).`);
+      } finally {
+        runKeys.close();
+      }
     } else if (inClearMap && existsSync(join(data, EXCHANGE))) sealExchange(join(data, EXCHANGE), join(stage, EXCHANGE), storeKey(c.dataKey, c.map, EXCHANGE).toString("hex"));
 
     const after = await (hooks.verify ?? verifyMoved)(db, c, stage, root, keys);
