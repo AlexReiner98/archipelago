@@ -396,3 +396,52 @@ test("over MCP with hooks: false, Claude Code gets a session and the note, remem
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("through the relay, the memory tools, their hints and the note reach a client as the map gives them", async () => {
+  const { relay } = await import("../relay/relay.ts");
+  const { serverFile } = await import("../plugins/claude-code/registry.ts");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const rt = new Runtime();
+  const dir = await mkdtemp(join(tmpdir(), "memory-relay-"));
+  const home = join(dir, "home");
+  let port = 0;
+  const modules: Record<string, Plugin> = { graph, action, types, work, question, record, actor, links, items, schema, history, exchange, agent, cc: claudeCode, mcp };
+  const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length, -3)] }) });
+  // The adapter as a map serves it by default: with hooks, as app/tree.ts loads it.
+  await loader.apply(
+    Object.keys(modules).map((id) => ({
+      id,
+      plugin: `${id}.ts`,
+      ...(id === "history" ? { config: { store: { dir: join(dir, "store") } } } : id === "cc" ? { config: { port: 0, onListen: (p: number) => (port = p) } } : {}),
+    })),
+  );
+  await rt.settle();
+  // The registry names the map's page port; the adapter is one above it. The default map is this one.
+  mkdirSync(join(home, "servers"), { recursive: true });
+  writeFileSync(serverFile("mem", home), JSON.stringify({ map: "mem", pid: process.pid, port: port - 1, checkout: "/home/me/code", data: join(home, "maps", "mem"), started: new Date().toISOString() }));
+  writeFileSync(join(home, "current"), "mem\n");
+  try {
+    for (const client of ["codex", "claude-code"]) {
+      const r = relay({ send: () => {}, folder: join(dir, "outside-git"), home, pid: 900_000 + client.length });
+      try {
+        const init = (await r.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: client } } })) as any;
+        assert.equal(init.result.instructions, MEMORY_INSTRUCTIONS, `${client} is told the note`);
+        await r.handle({ jsonrpc: "2.0", method: "notifications/initialized" });
+        const list = (await r.handle({ jsonrpc: "2.0", id: 2, method: "tools/list" })) as any;
+        const hints = Object.fromEntries(list.result.tools.map((t: any) => [t.name, t.annotations]));
+        assert.equal(hints.recall?.readOnlyHint, true, `${client}: the hints pass through`);
+        const kept = (await r.handle({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "remember", arguments: { title: `Remembered through the relay by ${client}`, text: "It works." } } })) as any;
+        assert.ok(!kept.result.isError, `${client}: ${kept.result.content[0].text}`);
+        await new Promise((res) => setTimeout(res, 20));
+        const found = (await r.handle({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "recall", arguments: { find: `relay ${client}` } } })) as any;
+        assert.match(found.result.content[0].text, new RegExp(`Remembered through the relay by ${client}`));
+      } finally {
+        r.close();
+      }
+    }
+  } finally {
+    await loader.apply([]);
+    await rt.settle();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

@@ -13,7 +13,8 @@
  *   is a run of its own (`mcp-<id>`, the client as agent); `DELETE /mcp`
  *   ends it, and so does a quiet `idleMinutes`. It is told (HOOKLESS) the
  *   memory surface's standing note: what the map is, and when to recall,
- *   remember and forget. With `hooks: false`, Claude Code is such a client too.
+ *   remember and forget. Claude Code gets a session too, so it is told the
+ *   same through the relay; a call its hooks saw is still its hooked run's.
  *
  * Each run (a Claude Code session) gets its own context, intercepted with the
  * agent as actor and the session id as run, so every call is the run's.
@@ -85,9 +86,9 @@ export interface ClaudeCodeConfig extends LocalAccess {
    */
   personHeader?: string;
   /**
-   * Whether Claude Code reaches this server with its hooks. Default true: a client that names itself
-   * `claude-code` is found through them. False (a server reached only through MCP, as through the relay
-   * with no hooks): Claude Code gets a session of its own, and the standing note, like any other client.
+   * Whether Claude Code's hooks are heard here. Every MCP client, Claude Code too, gets a session of its own
+   * and the standing note at `initialize`; a Claude Code call its PreToolUse hook saw still goes to the
+   * hooked run. False: none is, and every call is its session's.
    */
   hooks?: boolean;
 }
@@ -154,6 +155,8 @@ interface Session {
   person?: string;
   /** When it was last heard from (ms): quiet past `idleMinutes`, it is ended. */
   last: number;
+  /** Claude Code's: a call its hooks saw is its hooked run's, not this session's. */
+  claude?: boolean;
 }
 
 interface RunState extends RunPort {
@@ -490,14 +493,14 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
     const sessionOf = (msg: JsonRpc, person?: string): string | undefined => {
       if (msg.method !== "initialize") return undefined;
       const client = msg.params?.clientInfo?.name;
-      if (client === "claude-code" && config.hooks !== false) return undefined;
+      // Claude Code gets a session too: through the relay, or with hooks gone, nothing else gives it a run or the note.
       const id = randomUUID();
       const agent = clientActor(client);
       const run = `mcp-${id}`;
       const runCtx = ctx.intercept({ [META.actor]: agent, [META.run]: run });
       const state: RunState = { actor: agent, agent: runCtx.get<AgentRun>("agent.run"), invoke: runCtx.get<ActionInvoke>("action.invoke"), begun: false, seen: new Set(), queue: Promise.resolve() };
       owns(run, person);
-      sessions.set(id, { run, actor: agent, client: agent.id, state, last: Date.now(), ...(person ? { person } : {}) });
+      sessions.set(id, { run, actor: agent, client: agent.id, state, last: Date.now(), ...(person ? { person } : {}), ...(client === "claude-code" ? { claude: true } : {}) });
       return id;
     };
     const endSession = async (id: string) => {
@@ -620,7 +623,12 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
           if (opened) res.setHeader("mcp-session-id", opened);
           // A session's own answers, `initialize` included: it is told what is recorded.
           const mine = session ?? (opened ? sessions.get(opened) : undefined);
-          const answer = (m: JsonRpc) => (mine ? sessionMcp(m, mine) : mcp(m, person));
+          // A Claude Code call its PreToolUse hook saw belongs to the hooked run, as before; any other is the session's.
+          const hooked = (m: JsonRpc) => {
+            const id = m.method === "tools/call" ? m.params?._meta?.["claudecode/toolUseId"] : undefined;
+            return config.hooks !== false && typeof id === "string" && hearing.has(id);
+          };
+          const answer = (m: JsonRpc) => (mine && !(mine.claude && hooked(m)) ? sessionMcp(m, mine) : mcp(m, person));
           if (Array.isArray(parsed)) {
             const out = (await Promise.all(parsed.map(answer))).filter(Boolean);
             return out.length ? send(res, 200, out) : send(res, 202);

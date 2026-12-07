@@ -437,9 +437,9 @@ test("hooks and MCP over HTTP reach the agent plugin and land on the exchange, b
   try {
     assert.ok(port > 0, "the adapter listens");
     assert.equal(loader.fiber("mcp")?.state, "active", "the mcp plugin serves its tools on the adapter");
-    const post = async (path: string, body: unknown) => {
-      const r = await fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      return { status: r.status, json: r.status === 202 ? undefined : await r.json() };
+    const post = async (path: string, body: unknown, session?: string) => {
+      const r = await fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: { "content-type": "application/json", ...(session ? { "mcp-session-id": session } : {}) }, body: JSON.stringify(body) });
+      return { status: r.status, session: r.headers.get("mcp-session-id") ?? undefined, json: r.status === 202 ? undefined : await r.json() };
     };
     const hook = (event: string, more: object = {}) =>
       post("/hook", { hook_event_name: event, session_id: "sess-1", cwd: dir, transcript_path: transcript, ...more }).then((r) => r.json);
@@ -452,10 +452,13 @@ test("hooks and MCP over HTTP reach the agent plugin and land on the exchange, b
     const denied = await hook("PreToolUse", { tool_name: "Read", tool_input: { file_path: join(dir, ".env") }, tool_use_id: "t2" });
     assert.equal(denied.hookSpecificOutput.permissionDecision, "deny");
 
+    // Claude Code opens its MCP session as every client now does; a call its hook saw is still the hooked run's.
+    const cc = (await post("/mcp", { jsonrpc: "2.0", id: 8, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" } } })).session!;
+    assert.ok(cc);
     await hook("PreToolUse", { tool_name: "mcp__archipelago__hear", tool_input: { place: "file:spec/x.ts" }, tool_use_id: "t3" });
-    const listed = await post("/mcp", { jsonrpc: "2.0", id: 9, method: "tools/list" });
+    const listed = await post("/mcp", { jsonrpc: "2.0", id: 9, method: "tools/list" }, cc);
     assert.deepEqual(listed.json.result.tools.map((t: any) => t.name), ["hear", "act", "get", "query", "tell", "run", "recall", "remember", "forget"]);
-    const mcp = await post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hear", arguments: { place: "file:spec/x.ts" }, _meta: { "claudecode/toolUseId": "t3" } } });
+    const mcp = await post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hear", arguments: { place: "file:spec/x.ts" }, _meta: { "claudecode/toolUseId": "t3" } } }, cc);
     assert.deepEqual(mcp.json.result.content, [{ type: "text", text: "The spec is versioned." }]);
     assert.equal((await post("/mcp", { jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
 
@@ -464,6 +467,7 @@ test("hooks and MCP over HTTP reach the agent plugin and land on the exchange, b
     assert.equal((await post("/hook", { nope: 1 })).status, 400);
 
     const read = loader.fiber("probe")!.ctx.get<ExchangeRead>("exchange.read");
+    assert.deepEqual((await read.events(`mcp-${cc}`)).items, [], "the session began no run of its own: the call was the hooked run's");
     const events = (await read.events("sess-1")).items;
     assert.deepEqual(
       events.map((e) => [e.kind, e.direction, e.place ?? "-", e.node ?? e.act?.kind ?? "-"]),
@@ -863,10 +867,11 @@ test("an MCP client without hooks gets a session, and the session is its own rec
       const r = await fetch(`http://127.0.0.1:${port}/mcp`, { method: "POST", headers: { "content-type": "application/json", ...(session ? { "mcp-session-id": session } : {}) }, body: JSON.stringify(body) });
       return { status: r.status, session: r.headers.get("mcp-session-id"), json: r.status === 202 ? undefined : await r.json() };
     };
-    // Claude Code opens no session: its calls are found through its hooks.
+    // Claude Code opens a session too, and is told the note: through the relay, or with no hooks, nothing else would.
+    // A call its hooks saw still goes to the hooked run (test/memory.test.ts, and the hooked tests above).
     const cc = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" } } });
-    assert.equal(cc.session, null);
-    assert.equal(cc.json.result.instructions, undefined, "Claude Code has its hooks: nothing to tell it");
+    assert.ok(cc.session);
+    assert.equal(cc.json.result.instructions, HOOKLESS);
 
     const init = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "Claude AI" } } });
     const session = init.session!;

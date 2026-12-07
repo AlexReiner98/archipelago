@@ -8,7 +8,8 @@
  * the tool use id its PreToolUse hook saw (`_meta["claudecode/toolUseId"]`),
  * else the last run that was about to call one of this server's tools.
  *
- * A client without hooks (anything but Claude Code: claude.ai, a desktop
+ * Every client gets an MCP session (Claude Code too, whose calls its hooks
+ * saw still go to its hooked run). A client without hooks (claude.ai, a desktop
  * chat) gets an MCP session on `initialize`, and each session is a run of
  * its own: the adapter hands its calls to `ports.call`, which reaches the
  * tool's places and records the call, as the hooks would.

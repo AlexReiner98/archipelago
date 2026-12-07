@@ -190,8 +190,8 @@ tool call doesn't name its session, so the run is found from the tool use
 id the PreToolUse hook saw for it, else the last run about to call one of
 this server's tools. Without the mcp plugin the server answers with no tools.
 
-A client without hooks (claude.ai, a desktop chat: any client but Claude
-Code) gets an `Mcp-Session-Id` at `initialize`, and its session is a run of
+A client without hooks (claude.ai, a desktop chat, Codex, Claude Code
+through the relay) gets an `Mcp-Session-Id` at `initialize`, and its session is a run of
 its own, `mcp-<id>`, with the client as agent and harness. The adapter does
 what the hooks would: it begins the run, reaches `session_start`, reaches
 each call's `tool:` place before it and `tool_result:` after it, records the
@@ -206,11 +206,12 @@ instructions: `HOOKLESS`, the memory surface's note
 team's shared memory; recall before a task, remember what others will need,
 forget what is wrong, never a secret. Nothing about runs or places.
 
-`hooks: false` in the config says Claude Code reaches this server without
-its hooks (as through the [relay](https://github.com/AlexReiner98/archipelago/issues/129)
-once hooks are gone): a client named `claude-code` then gets a session and
-the note like any other. By default it is found through its hooks and
-told nothing at `initialize`.
+Claude Code gets a session and the note too, since through the
+[relay](../../relay/README.md), or once hooks are gone, nothing else gives it
+a run. A call on that session that its PreToolUse hook saw (its tool use
+id) still goes to the hooked run, as before, and the session begins no run
+of its own for it. `hooks: false` in the config turns that off: every call
+is its session's. Tested through the relay in `test/memory.test.ts`.
 
 ### A shared map: whose run it is
 
