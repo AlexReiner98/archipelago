@@ -21,6 +21,11 @@
  *   the map then starts, the proxy tells the client its tools changed
  *   (`notifications/tools/list_changed`), and it lists them.
  *
+ * The relay (relay/relay.ts) gives a function in place of a name: the map
+ * its route names at each call. When the map reached is another than the one
+ * the client listed tools from, or none, the client is told its tools
+ * changed.
+ *
  * Plain Node, no imports from the repository but registry.ts beside it.
  */
 import { CURRENT, currentOf, homeOf, reachOf, type Reach } from "./registry.ts";
@@ -28,7 +33,10 @@ import { CURRENT, currentOf, homeOf, reachOf, type Reach } from "./registry.ts";
 type Msg = { jsonrpc: "2.0"; id?: string | number | null; method?: string; params?: any; result?: unknown; error?: unknown };
 
 export interface ProxyOptions {
-  map: string;
+  /** The map's name, or a function that names it at each call (the relay's route): nothing while no map is reached. */
+  map: string | (() => string | undefined);
+  /** What to say while no map is reached, in place of the proxy's own words. */
+  missing?: () => string;
   /** Sends a message to the client (a line on stdout). */
   send(msg: object): void;
   /** The registry's home (default ARCHIPELAGO_HOME or ~/.archipelago). */
@@ -40,7 +48,7 @@ export interface ProxyOptions {
 export const PROXY = { name: "archipelago", version: "0.1.0" };
 
 /** A proxy for one client: `handle` each message it sends; `close` when it goes. */
-export function proxy({ map, send, home = homeOf(), poll = 2000 }: ProxyOptions) {
+export function proxy({ map, send, home = homeOf(), poll = 2000, missing: say }: ProxyOptions) {
   let init: Msg | undefined;
   let session: string | undefined;
   let at: string | undefined;
@@ -51,10 +59,24 @@ export function proxy({ map, send, home = homeOf(), poll = 2000 }: ProxyOptions)
 
   /** Where the map is now, and its token: read again at each call. */
   let reach: Reach | undefined;
-  const where = () => (reach = reachOf(map, home));
+  /** The map the client last listed tools from: when another is reached, its tools changed. */
+  let listed: string | undefined;
+  const nameNow = () => (typeof map === "string" ? map : map());
+  const where = () => {
+    const name = nameNow();
+    reach = name ? reachOf(name, home) : undefined;
+    if (listed !== undefined && reach?.map !== listed) {
+      listed = undefined;
+      send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+    }
+    return reach;
+  };
   /** What to say while there is no map to reach: down, or (for `current`) none named. */
   const missing = () => {
-    if (map !== CURRENT) return `The map ${map} isn't running`;
+    if (say) return say();
+    const name = nameNow();
+    if (!name) return "No map is reached from here";
+    if (name !== CURRENT) return `The map ${name} isn't running`;
     const named = currentOf(home);
     return named ? `The map ${named} (the current one) isn't running` : "No map is current: npm run map -- use <name> sets one";
   };
@@ -159,7 +181,10 @@ export function proxy({ map, send, home = homeOf(), poll = 2000 }: ProxyOptions)
         return undefined;
       }
       const out = (await res.json()) as Msg;
-      if (msg.method === "tools/list") toldNone = false;
+      if (msg.method === "tools/list") {
+        toldNone = false;
+        listed = reach?.map;
+      }
       return out;
     } catch {
       return down(msg);
