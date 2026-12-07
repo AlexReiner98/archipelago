@@ -194,7 +194,13 @@ this server's tools. Without the mcp plugin the server answers with no tools.
 
 A client without hooks (claude.ai, a desktop chat, Codex, Claude Code
 through the relay) gets an `Mcp-Session-Id` at `initialize`, and its session is a run of
-its own, `mcp-<id>`, with the client as agent and harness. The adapter does
+its own, `mcp-<id>`, with the client as harness. Its agent is the client's
+name only for a request straight from this machine with no person named
+(the person at it, whose agents a map may lend rights by name); with a
+person a host in front names, `<client>:<person>`; through a host with no
+person, `<client>:unnamed`. Those act for no one until lent rights, so a
+client can't take a map's `claude-code` by calling itself that
+(`sessionActor`). The adapter does
 what the hooks would: it begins the run, reaches `session_start`, reaches
 each call's `tool:` place before it and `tool_result:` after it, records the
 call as an act, and hands back what was said with the result. `DELETE /mcp`

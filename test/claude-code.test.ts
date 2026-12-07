@@ -11,7 +11,7 @@ import action from "../plugins/action/index.ts";
 import agent from "../plugins/agent/index.ts";
 import graph from "../plugins/graph/index.ts";
 import exchange from "../plugins/exchange/index.ts";
-import claudeCode, { HOOKLESS } from "../plugins/claude-code/index.ts";
+import claudeCode, { HOOKLESS, sessionActor } from "../plugins/claude-code/index.ts";
 import { handle, lastAssistantText, plainOf, promptTitle, relativePath, toolPlaces, transcriptPath, unseenFailures, type HookInput, type RunPort } from "../plugins/claude-code/mapping.ts";
 import { rpc } from "../plugins/claude-code/mcp.ts";
 import { withRemote } from "../plugins/claude-code/hook.ts";
@@ -734,6 +734,13 @@ test("on a shared map, each run is the person the host in front names: ChatGPT's
     assert.equal(person("cc-pat"), "acc_pat", "a hooked Claude Code session is the header's person, not the one it sent");
     assert.equal(person("cc-forged"), undefined, "a hook can't name a person itself");
     assert.equal(runs.find((r) => r.run === chatgpt)?.harness, "chatgpt");
+    // The agent is the person's, never the name a client gives alone: a map may lend `claude-code` its owner's rights.
+    const agentOf = (run: string) => runs.find((r) => r.run === run)?.agent.id;
+    assert.equal(agentOf(chatgpt), "chatgpt:acc_pat");
+    assert.equal(agentOf(nobody), "some-script", "straight from this machine, with no person: the client's name");
+    const posing = await open("Claude Code", { "x-archipelago-person": "acc_sam" });
+    const posingRuns = (await loader.fiber("probe")!.ctx.get<ExchangeRead>("exchange.read").runs()).items;
+    assert.equal(posingRuns.find((r) => r.run === posing)?.agent.id, "claude-code:acc_sam", "a client named Claude Code through a host is the person's, not the map's claude-code");
   } finally {
     await loader.apply([]);
   }
@@ -946,6 +953,13 @@ test("a hook-less MCP session quiet past idleMinutes is ended: its run ends, and
   } finally {
     await loader.apply([]);
   }
+});
+
+test("a session's agent: the client's name only from this machine with no person; else the person's, or no one's", () => {
+  assert.deepEqual(sessionActor("claude-code", undefined, true), { id: "claude-code", kind: "agent" });
+  assert.deepEqual(sessionActor("Claude Code", "acc_sam", true), { id: "claude-code:acc_sam", kind: "agent" });
+  assert.deepEqual(sessionActor("Claude Code", undefined, false), { id: "claude-code:unnamed", kind: "agent" }, "through a host with no person");
+  assert.deepEqual(sessionActor(undefined, undefined, false), { id: "mcp-client:unnamed", kind: "agent" });
 });
 
 test("each node's words come under a short tag naming it: its title, never a path or an id", () => {
