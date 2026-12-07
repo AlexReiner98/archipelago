@@ -23,6 +23,7 @@ picked in Activity). A click on a session's pentagon on the Landscape sets
 |---|---|
 | A turn | each `prompt` act, up to the next; what came before the first prompt is `start` |
 | A tool call | each `tool` act: the tool's short name (`query`, `act items.set`, `Bash`), whether it was `ok`, and up to 20 ids its input and output name |
+| A memory call | `recall`, `remember` and `forget` ([memory](../../spec/memory.md)) in plain words: `recalled 3 items about deploys`, `remembered: Deploys on Tuesday`, `corrected: …` (with `replaces`), `forgot: Old port`, and `couldn't recall …` when it failed (`memoryTitle`) |
 | An inner call | a call a tool made to another tool ([claude-code](../claude-code/README.md), "A tool that calls other tools"): a tool call like any other, before the call it was made in. Nothing on the record ties the two, so it isn't drawn under it |
 | A decision | a person allowed or denied a tool call: drawn as an act (`denied Bash`), an approval, never a decision about the work |
 | A said node | each `say`, `refuse` and `gated` event in the turn, once per node and kind, with a count |
@@ -32,7 +33,9 @@ picked in Activity). A click on a session's pentagon on the Landscape sets
 - **A projection, not a record.** Every trail is made again from the exchange
   when a run is opened. Deleting the plugin loses nothing.
 - **No text.** Only tool names, node names and ids are kept, never what was
-  said or done.
+  said or done. A memory call is the one exception: its line holds the words
+  the agent gave it (`find`, a title, at most 60 characters) and the count
+  of items recalled, since those are the map's own words.
 - **Bounded.** Events are read a page at a time (`LIMIT_MAX`), at most
   `TRAIL_PAGES` (40) pages, and the latest `TRAIL_LIMIT` (400) are kept.
   What came before them is one count, `earlier`. The run's title comes from

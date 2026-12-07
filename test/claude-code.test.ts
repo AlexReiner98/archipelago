@@ -454,7 +454,7 @@ test("hooks and MCP over HTTP reach the agent plugin and land on the exchange, b
 
     await hook("PreToolUse", { tool_name: "mcp__archipelago__hear", tool_input: { place: "file:spec/x.ts" }, tool_use_id: "t3" });
     const listed = await post("/mcp", { jsonrpc: "2.0", id: 9, method: "tools/list" });
-    assert.deepEqual(listed.json.result.tools.map((t: any) => t.name), ["hear", "act", "get", "query", "tell", "run"]);
+    assert.deepEqual(listed.json.result.tools.map((t: any) => t.name), ["hear", "act", "get", "query", "tell", "run", "recall", "remember", "forget"]);
     const mcp = await post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hear", arguments: { place: "file:spec/x.ts" }, _meta: { "claudecode/toolUseId": "t3" } } });
     assert.deepEqual(mcp.json.result.content, [{ type: "text", text: "The spec is versioned." }]);
     assert.equal((await post("/mcp", { jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
@@ -871,7 +871,7 @@ test("an MCP client without hooks gets a session, and the session is its own rec
     const init = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "Claude AI" } } });
     const session = init.session!;
     assert.ok(session, "a client without hooks gets a session");
-    assert.equal(init.json.result.instructions, HOOKLESS, "it is told only its tool calls are recorded, and how to get hooks");
+    assert.equal(init.json.result.instructions, HOOKLESS, "it is told the memory surface's standing note");
     assert.equal((await post({ jsonrpc: "2.0", method: "notifications/initialized" }, session)).status, 202);
     const call = await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "hear", arguments: { place: "file:x.ts" } } }, session);
     const text: string = call.json.result.content[0].text;

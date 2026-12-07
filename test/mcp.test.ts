@@ -173,10 +173,10 @@ async function setup(first: Plugin[] = []) {
   };
 }
 
-test("six tools, each described by a node at its place that the words plugin says and words.set refines", async () => {
+test("six tools (and the three memory tools beside them), each of the six described by a node at its place that the words plugin says and words.set refines", async () => {
   const s = await setup();
   try {
-    assert.deepEqual([...s.served.keys()], ["hear", "act", "get", "query", "tell", "run"]);
+    assert.deepEqual([...s.served.keys()], ["hear", "act", "get", "query", "tell", "run", "recall", "remember", "forget"]);
     const described = s.tree().nodes().filter((n) => n.kind === "tool_text");
     assert.deepEqual(described.map((n) => n.at[0]).sort(), Object.keys(DESCRIPTIONS).map((t) => `tool:mcp__archipelago__${t}`).sort());
     assert.equal(await s.served.get("get")!.description(), DESCRIPTIONS.get);
@@ -197,7 +197,7 @@ test("six tools, each described by a node at its place that the words plugin say
     await s.loader.apply(tree.filter((e) => e.id !== "mcp"));
     assert.equal(s.served.size, 0, "its tools go when it unloads");
     await s.loader.apply(tree);
-    assert.equal(s.served.size, 6);
+    assert.equal(s.served.size, 9);
     assert.equal(s.tree().nodes().filter((n) => n.kind === "tool_text").length, 6, "no second set of nodes");
     assert.equal(await s.served.get("get")!.description(), "Items by id.");
     assert.deepEqual(s.errors, []);

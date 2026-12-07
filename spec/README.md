@@ -5,7 +5,7 @@ be changed silently. Each contract is a TypeScript module (the types) and a
 short doc.
 
 <!-- contracts: written by scripts/contracts.ts from the spec -->
-This is **edition 21**. A capability that came after edition 1 shows the edition it came in.
+This is **edition 22**. A capability that came after edition 1 shows the edition it came in.
 
 | Contract | Capabilities | What it is |
 |---|---|---|
@@ -25,6 +25,7 @@ This is **edition 21**. A capability that came after edition 1 shows the edition
 | [changeset](changeset.md) | (a format) | A change, written in full. |
 | [effect](effect.md) | (a format) | What a plugin does outside the map, declared so it can be shown before it happens. |
 | [frame](frame.md) | (a format) | The page around the canvas. |
+| [memory](memory.md) | (a format) | The three tools any AI client reaches a map through. |
 | [plugins](plugins.md) | (a format) | The plugins a map was given from the map itself, in the Plugins view or by an agent. |
 | [style](style.md) | (a format) | The look every view shares. |
 
@@ -40,6 +41,13 @@ Edition 3 adds the place `compact` and the person's acts, `decision` and
 `notice` ([agent](agent.md)). Edition 4 says a node's same words once per
 context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 ([agent](agent.md)), and the read side of profiles ([profile](profile.md)).
+Edition 22, proposed and not accepted yet (#129), adds the memory
+surface ([memory](memory.md)): three tools, `recall`, `remember` and
+`forget`, and one short standing note at `initialize`, the same in every
+client that speaks MCP. `remember` and `forget` write through the declared
+actions `mcp.remember` and `mcp.forget`, so undo takes each back; `recall`
+is bounded by `LIMIT_MAX` with a cursor. The rest of #129 (the `agent` and
+`exchange` contracts made smaller, hooks gone) comes in later steps.
 Edition 21, proposed and not accepted yet (#122), adds plugins given to a
 map from the map itself ([plugins](plugins.md)): each an item of the
 flavour `plugin`, written only by the actions `plugins.add`,

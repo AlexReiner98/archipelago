@@ -11,8 +11,9 @@
  *   tools plugins add through `mcp.host`, which this plugin provides. A client
  *   without hooks gets an `Mcp-Session-Id` on `initialize`, and its session
  *   is a run of its own (`mcp-<id>`, the client as agent); `DELETE /mcp`
- *   ends it, and so does a quiet `idleMinutes`. It is told (HOOKLESS) that
- *   only its tool calls are recorded, and how a Claude Code session gets hooks.
+ *   ends it, and so does a quiet `idleMinutes`. It is told (HOOKLESS) the
+ *   memory surface's standing note: what the map is, and when to recall,
+ *   remember and forget. With `hooks: false`, Claude Code is such a client too.
  *
  * Each run (a Claude Code session) gets its own context, intercepted with the
  * agent as actor and the session id as run, so every call is the run's.
@@ -27,6 +28,7 @@ import type { Dispose } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
 import type { InnerResult, McpHost, ToolDef, ToolResult, ToolRun } from "../mcp/host.ts";
 import { HOST } from "../mcp/host.ts";
+import { MEMORY_INSTRUCTIONS } from "../mcp/memory.ts";
 import type { AgentRun, AgentTree, Place } from "../../spec/agent.ts";
 import { CONTEXT_MAX, type Speakers } from "./context.ts";
 import type { Actor, Json, Time } from "../../spec/common.ts";
@@ -82,6 +84,12 @@ export interface ClaudeCodeConfig extends LocalAccess {
    * "Session not found"), and a call of Claude Code's own MCP server is never given a run it can't name.
    */
   personHeader?: string;
+  /**
+   * Whether Claude Code reaches this server with its hooks. Default true: a client that names itself
+   * `claude-code` is found through them. False (a server reached only through MCP, as through the relay
+   * with no hooks): Claude Code gets a session of its own, and the standing note, like any other client.
+   */
+  hooks?: boolean;
 }
 
 /** A person's id as a host in front names them (as the bridge's): letters, digits and . _ @ -, at most 128 long. */
@@ -96,14 +104,10 @@ export function personOf(req: IncomingMessage, header: string | undefined): stri
 
 /**
  * What a client without hooks is told: on `initialize` (MCP's `instructions`)
- * and with its first tool's answer, since a script reads no instructions.
+ * and with its first tool's answer, since a script reads no instructions. The
+ * memory surface's standing note (plugins/mcp/memory.ts, spec/memory.md).
  */
-export const HOOKLESS =
-  "Only your calls to these tools are recorded on this map, not your prompts or your other tools. " +
-  "If you are a Claude Code session, get Archipelago's hooks: connect your folder with the act tool (action connect.here, folder: your working folder) " +
-  "and ask the person to start a new session there; or, in a terminal in a checkout of the repository, ask them to restart with " +
-  "claude --settings plugins/claude-code/settings.json --mcp-config plugins/claude-code/mcp.json. Keep asking until a session with the hooks starts. A chat client that has no hooks can go on as it is. " +
-  "Keep one MCP session open for the whole run: each new one is a run of its own, ended after a quiet while.";
+export const HOOKLESS = MEMORY_INSTRUCTIONS;
 
 /**
  * The connect plugin's answer to which agent a run in a folder acts as (plugins/connect): the agent of the folder's
@@ -486,7 +490,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
     const sessionOf = (msg: JsonRpc, person?: string): string | undefined => {
       if (msg.method !== "initialize") return undefined;
       const client = msg.params?.clientInfo?.name;
-      if (client === "claude-code") return undefined;
+      if (client === "claude-code" && config.hooks !== false) return undefined;
       const id = randomUUID();
       const agent = clientActor(client);
       const run = `mcp-${id}`;

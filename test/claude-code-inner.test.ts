@@ -278,7 +278,7 @@ test("a direct call is as it was: text and words together for a session, the too
   const h = await serve(t);
   const session = await h.open();
   const first = (await h.call({ session }, "echo", { a: 1 })).content[0].text as string;
-  assert.match(first, /^\{"a":1\}\n\nOnly your calls to these tools are recorded[\s\S]*\n\n\[before\] Echo is loud\.\n\n\[after\] It was loud\.$/);
+  assert.match(first, /^\{"a":1\}\n\nThis server is a shared memory[\s\S]*\n\n\[before\] Echo is loud\.\n\n\[after\] It was loud\.$/);
   assert.deepEqual(await h.call({ session }, "echo", { a: 2 }), { content: [{ type: "text", text: '{"a":2}' }] });
   assert.deepEqual(await h.call({ session }, "secret"), { content: [{ type: "text", text: "[no] Not this one." }], isError: true });
   assert.deepEqual(await h.call({ session }, "throws"), { content: [{ type: "text", text: "throws failed: boom" }], isError: true });
@@ -293,7 +293,7 @@ test("a direct call is as it was: text and words together for a session, the too
   ]);
   // Refused as a session's first call: the refusal comes first, then what a new run is told.
   const other = await h.open();
-  assert.match((await h.call({ session: other }, "secret")).content[0].text, /^\[no\] Not this one\.\n\nOnly your calls/);
+  assert.match((await h.call({ session: other }, "secret")).content[0].text, /^\[no\] Not this one\.\n\nThis server is a shared memory/);
 
   await h.pre("toolu_1", "echo", { a: 1 });
   assert.deepEqual(await h.call({ id: "toolu_1" }, "echo", { a: 1 }), { content: [{ type: "text", text: '{"a":1}' }] });

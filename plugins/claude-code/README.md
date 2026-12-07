@@ -199,6 +199,19 @@ call as an act, and hands back what was said with the result. `DELETE /mcp`
 ends the run; a session the server doesn't know (it restarted) is a 404, and
 the client starts a new one.
 
+It is told one short standing note at `initialize` (MCP's `instructions`),
+and again with its first tool's answer, since a script reads no
+instructions: `HOOKLESS`, the memory surface's note
+([memory.ts](../mcp/memory.ts), [spec](../../spec/memory.md)): the map is a
+team's shared memory; recall before a task, remember what others will need,
+forget what is wrong, never a secret. Nothing about runs or places.
+
+`hooks: false` in the config says Claude Code reaches this server without
+its hooks (as through the [relay](https://github.com/AlexReiner98/archipelago/issues/129)
+once hooks are gone): a client named `claude-code` then gets a session and
+the note like any other. By default it is found through its hooks and
+told nothing at `initialize`.
+
 ### A shared map: whose run it is
 
 Behind a host that signs people in, several people can share one map.

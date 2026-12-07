@@ -16,9 +16,65 @@ Injects `mcp.host`, `graph.read`, `graph.watch`, `types.read`,
 | `query` | `find`, `walk?`, `limit?` | The find line of the map ([query.ts](../find/query.ts)): words in titles, `is:open`, `is:closed`, `type:` (a type or a base), `status:`, `in:<id>`, `near:<id>`, `id:<id>`, `as_of:<date>` (records true then). `walk` (`over`, `dir`, `steps` ≤ 5) follows links from what is found. Items as id, type, title and status, the links among them, and how many more (`limit` 30, at most 200); found nothing, `missing` (the words no title holds) or `empty_by` (the term that left nothing) |
 | `tell` | `said`, `about?`, `replaces?` | What the agent concluded: the action `mcp.tell`, a record (kind `said`) with `about` links (≤ 50), in one change set; `replaces` marks an earlier record superseded and links the new one to it with `supersedes`, not `about` (`mcp.replaces` when it isn't a record) |
 | `run` | `title?`, `task?`, `parent?`, `profiles?`, `drop?`, `end?` | What the run is, on the exchange: `agent.run`'s `begin` again, which keeps when it began; `end` ends it. `profiles` and `drop` are facts (`profiles`, `profiles_drop`): profiles the run says it is in, or not. A harness without hooks begins its run this way |
+| `recall` | `find?`, `ids?`, `limit?`, `cursor?` | The memory surface ([spec](../../spec/memory.md)): items by words in their title or text, best first, or by id; each with its text and nearest links (≤ 5). `limit` 20, at most `LIMIT_MAX`; `next` for the next page. Forgotten items only when asked by status |
+| `remember` | `title`, `text`, `about?`, `replaces?`, `type?` | One item (a record unless `type` says) through `mcp.remember`, in one change set: `about` links, and `replaces` retires an item the new one supersedes. Refuses a secret |
+| `forget` | `id`, `reason` | The item given its base's gone status through `mcp.forget`: no longer recalled, and undo brings it back |
 
 Writes go only through actions, in the run's context: the journal's header
 names the agent and the run.
+
+## The memory surface
+
+`recall`, `remember` and `forget` ([memory.ts](memory.ts)) are edition 22's
+proposed surface ([spec/memory.md](../../spec/memory.md), #129): the same
+three tools in every client, written for an agent that has never heard of
+the map. They sit beside the six above until those go. Their descriptions
+are fixed constants (`MEMORY_DESCRIPTIONS`), not nodes: they are part of the
+contract, the same on every map. A client without hooks is given
+`MEMORY_INSTRUCTIONS` at `initialize`, at most 600 characters
+([claude-code](../claude-code/README.md)).
+
+`recall` finds in the query's copy (below) and reads what it found again as
+the run, as `query` does; the harness's own nodes (tool descriptions,
+refusals' words) are never recalled. `remember` and `forget` write through
+the actions `mcp.remember` and `mcp.forget`, whose change sets say
+`Remembered: <title>` and `Forgot: <title>: <reason>`, so Activity shows
+them in words and the trail draws each call as a line
+([trail](../trail/README.md)). Tested in `test/memory.test.ts`.
+
+## The recall test
+
+Pulled memory is only as good as the agent's habit of calling `recall` (the
+risk #129 names). [scripts/recall-test.ts](../../scripts/recall-test.ts)
+measures it: it serves a small fixture map (a made-up team's decisions and
+conventions) with only these three tools and the standing note, runs a
+handful of tasks that need what it holds through `claude -p` in a scratch
+folder, and reports per task whether the agent recalled unprompted, used
+what it found, and remembered what it should.
+
+```
+node scripts/recall-test.ts                  every task, one run each
+node scripts/recall-test.ts --only deploy    one task
+node scripts/recall-test.ts --model sonnet   another model
+```
+
+The first run (7 Dec 2026, Claude Code 2.1, its default model, about
+$0.38 in all): 6 of 6 tasks recalled before writing anything, 5 of 6 wrote
+what the map holds, and the one task that brought news remembered it,
+replacing the old item; none remembered without news. The miss (python) was
+read by a check that also failed `uv pip install`; the check is fixed, and
+the report now keeps what each task wrote.
+
+It needs `claude` on the PATH and spends usage (one `claude -p` per task).
+The report is printed and written to `.data/recall-test/<time>.json`.
+
+ChatGPT can't be driven from here. To repeat it there: serve the fixture
+map where ChatGPT can reach it (the script with `--serve` keeps
+it up and prints its MCP address; a hosted map needs it behind a public
+HTTPS address, as a connector), add that address as a connector in a new
+chat with developer mode on, paste each task's prompt as printed by
+`--serve` into a fresh chat, and mark the same three questions by reading
+the tool calls ChatGPT shows. Each call is also in the map's trail.
 
 ## What a tool says of itself, and calling another
 

@@ -5,7 +5,8 @@
  * the items it touched. A projection of the exchange: it reads the run's events
  * (`exchange.read`, a page at a time, then `exchange.watch`), keeps the answer
  * in the page key `trail.graph`, and writes nothing to the map. No text of
- * what was said or done is kept: only tool names, node names and ids.
+ * what was said or done is kept: only tool names, node names and ids, and
+ * a memory call's line in plain words (`memoryTitle`).
  */
 import { runName, type RunInfo } from "../../spec/agent.ts";
 import type { Json } from "../../spec/common.ts";
@@ -77,11 +78,54 @@ export function idsIn(value: unknown, most = IDS_MOST): string[] {
   return [...out];
 }
 
-/** A tool's name as drawn: the map's own MCP tools by their short name, `act` with its action. */
-export function toolTitle(place: string | undefined, input: unknown): string {
+/** A memory call's line, at most this long: the words the agent gave, cut. */
+export const MEMORY_LINE = 60;
+const cut = (s: string) => (s.length > MEMORY_LINE ? `${s.slice(0, MEMORY_LINE - 1)}…` : s);
+const field = (v: unknown, k: string): unknown => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>)[k] : undefined);
+/** A tool's output as JSON, when it is (a recorded output can be text, or cut). */
+const json = (v: unknown): unknown => {
+  if (typeof v !== "string") return v;
+  try {
+    return JSON.parse(v);
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * A memory tool's call in plain words (spec/memory.md): "recalled 3 items about deploys", "remembered: Deploys on
+ * Tuesday", "forgot: Old port". Its own words only: what the agent asked for, the title it gave, the count it got.
+ */
+export function memoryTitle(tool: string, input: unknown, output: unknown, ok = true): string | undefined {
+  if (tool !== "recall" && tool !== "remember" && tool !== "forget") return undefined;
+  if (tool === "recall") {
+    const raw = typeof output === "string" ? output : JSON.stringify(output ?? "");
+    const n = Number(/^\{"count":(\d+)/.exec(raw ?? "")?.[1] ?? NaN);
+    const find = String(field(input, "find") ?? "").replace(/\b(?:is|status|type|in|near|id|as_of):\S+/g, "").trim();
+    const ids = field(input, "ids");
+    const what = Number.isNaN(n) ? "recalled" : `recalled ${n} item${n === 1 ? "" : "s"}`;
+    if (!ok) return find ? `couldn't recall ${cut(find)}` : "couldn't recall";
+    if (find) return `${what} about ${cut(find)}`;
+    if (Array.isArray(ids)) return `${what} by id`;
+    return `${what}, the newest`;
+  }
+  if (tool === "remember") {
+    const title = String(field(input, "title") ?? "").trim();
+    if (!ok) return `didn't remember${title ? `: ${cut(title)}` : ""}`;
+    return `${field(input, "replaces") ? "corrected" : "remembered"}: ${cut(title)}`;
+  }
+  const title = field(json(output), "title");
+  const name = typeof title === "string" && title ? title : String(field(input, "id") ?? "");
+  return ok ? `forgot: ${cut(name)}` : `didn't forget ${cut(name)}`;
+}
+
+/** A tool's name as drawn: the map's own MCP tools by their short name, `act` with its action, a memory call in words. */
+export function toolTitle(place: string | undefined, input: unknown, output?: unknown, ok = true): string {
   const tool = (place ?? "").replace(/^tool:/, "") || "tool";
   // The map's own MCP tools by their name; another server's as `<server> <tool>`.
   const short = tool.replace(/^mcp__archipelago__/, "").replace(/^mcp__(.+?)__(.+)$/, "$1 $2");
+  const memory = memoryTitle(short.replace(/^archipelago /, ""), input, output, ok);
+  if (memory) return memory;
   if (short === "act" && input && typeof input === "object" && typeof (input as { action?: unknown }).action === "string") return `act ${(input as { action: string }).action}`;
   return short;
 }
@@ -105,7 +149,7 @@ export function trailOf(run: RunInfo, events: ExchangeEvent[], earlier = 0): Tra
     if (e.kind === "act" && e.act) {
       const k = e.act.kind;
       if (k === "reply") continue;
-      const title = k === "tool" ? toolTitle(e.place, e.act.input) : k === "decision" ? `${e.act.ok === false ? "denied" : "allowed"} ${toolTitle(e.place, undefined)}` : "asked";
+      const title = k === "tool" ? toolTitle(e.place, e.act.input, e.act.output, e.act.ok !== false) : k === "decision" ? `${e.act.ok === false ? "denied" : "allowed"} ${toolTitle(e.place, undefined)}` : "asked";
       t.acts.push({ seq: e.seq, title, kind: k, ok: e.act.ok !== false, ids: k === "tool" ? idsIn([e.act.input, e.act.output]) : [] });
     } else if ((e.kind === "say" || e.kind === "refuse" || e.kind === "gated") && e.node) {
       const s = t.says.find((x) => x.node === e.node && x.kind === e.kind);

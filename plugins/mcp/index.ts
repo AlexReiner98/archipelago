@@ -11,6 +11,8 @@
  * - `tell`: what the agent concluded, as a record about the items it concerns
  *   (the action `mcp.tell`).
  * - `run`: what the run is (title, task, parent), or that it is over.
+ * - `recall`, `remember`, `forget`: the memory surface (memory.ts,
+ *   spec/memory.md), beside the tools above until they go (#129).
  *
  * Each tool's description is a node: a `tool_text` node item at the tool's
  * place (`tool:mcp__archipelago__get`), made through `words.add` when there
@@ -41,6 +43,7 @@ import type { Context, Plugin } from "../../runtime/core.ts";
 import { run as find, type Index, type Row, type Wire } from "../find/query.ts";
 import type { McpHost, ToolDef, ToolResult, ToolRun } from "./host.ts";
 import { HOST } from "./host.ts";
+import { memoryActions, memoryTools } from "./memory.ts";
 
 /** What each tool says when its node has no words (or there is no words plugin). */
 export const DESCRIPTIONS: Record<string, string> = {
@@ -603,6 +606,15 @@ const mcp: Plugin<McpConfig> = {
       },
     ];
     for (const t of tools) host.add({ ...t, description: () => describe(t.name).then((d) => (t.name === "act" ? `${d} Declared now: ${actions.list().map((a) => a.name).join(", ")}.` : d)) });
+
+    // ---- The memory surface (spec/memory.md): its descriptions are fixed, the same in every client.
+    const register = ctx.get<ActionRegister>("action.register");
+    const typeInfo = (n: string): TypeInfo | undefined => byType.get(n);
+    for (const a of memoryActions({ graph, type: typeInfo })) register.register(a);
+    // The harness's own nodes (a tool's description, a refusal's words) are not memory.
+    const internal = (r: Row) =>
+      r.fields.kind === KIND || (typeof r.fields.when === "string" && r.fields.when.startsWith("Refused ("));
+    for (const t of memoryTools({ index: current, graph, readAs, type: typeInfo, internal, authority: (run) => asAgent(run), noRun: NO_RUN })) host.add(t);
   },
 };
 
