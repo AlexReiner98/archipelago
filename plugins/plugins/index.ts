@@ -27,9 +27,23 @@ export const PLUGIN_DEF: FlavourDef = {
   trial: false,
   fields: {
     name: { kind: "text", doc: "The plugin's name: its types and actions are <name>.…" },
-    from: { kind: "text", doc: "The folder or the repository's address it comes from." },
+    source: { kind: "text", doc: "The folder or the repository's address it comes from (not `from`, which makes an item a link)." },
     by: { kind: "text", doc: "Who gave it: an actor id." },
     generation: { kind: "number", doc: "One more at every add and reload." },
+  },
+};
+
+/** The flavour of how a plugin given is going: an item of its own, so undoing an add never meets what was said of it since. */
+export const STATE_FLAVOUR = "plugin-state";
+
+export const STATE_DEF: FlavourDef = {
+  name: STATE_FLAVOUR,
+  base: "record",
+  doc: "How a plugin given to the map is going, as whatever runs the map says: one per plugin item, for its generation.",
+  trial: false,
+  fields: {
+    plugin: { kind: "text", doc: "The plugin item's id." },
+    generation: { kind: "number", doc: "The plugin's generation it says this of." },
     state: { kind: "text", doc: "How it is going: installing, running, failed or stopped." },
     detail: { kind: "text", doc: "Why, in words." },
     go: { kind: "text", doc: "Where a person goes to let it go on." },
@@ -83,10 +97,10 @@ export function sourceOf(raw: string, kinds: readonly Kind[], origins: readonly 
   return { kind: "folder", from, name };
 }
 
-/** An item read as a plugin given. */
-export function givenOf(item: Item): Given {
-  const f = item.fields;
-  const from = String(f.from ?? "");
+/** An item read as a plugin given, with what was said of its generation (its `plugin-state` item). */
+export function givenOf(item: Item, said?: Item): Given {
+  const f: Record<string, Json | undefined> = { ...item.fields, ...(said && said.fields.generation === item.fields.generation ? { state: said.fields.state, detail: said.fields.detail, go: said.fields.go } : { state: undefined, detail: undefined, go: undefined }) };
+  const from = String(f.source ?? "");
   return {
     id: item.id,
     name: String(f.name ?? ""),
@@ -116,7 +130,9 @@ const plugins: Plugin<PluginsConfig> = {
   category: "system",
   inject: ["types.define", "action.register", "graph.read"],
   apply(ctx: Context, config: PluginsConfig = {}) {
-    ctx.get<TypesDefine>("types.define").flavour(PLUGIN_DEF);
+    const define = ctx.get<TypesDefine>("types.define");
+    define.flavour(PLUGIN_DEF);
+    define.flavour(STATE_DEF);
     const graph = ctx.get<GraphRead>("graph.read");
     const register = ctx.get<ActionRegister>("action.register");
     const kinds = (config.kinds ?? []).filter((k): k is Kind => k === "folder" || k === "repository");
@@ -124,11 +140,11 @@ const plugins: Plugin<PluginsConfig> = {
     const origins = config.origins?.length ? config.origins.map((o) => new URL(o).origin) : ["https://github.com"];
 
     /** Every item, a page at a time: the map holds at most a few, so the first page is nearly always all. */
-    const all = async (): Promise<Item[]> => {
+    const all = async (type = FLAVOUR): Promise<Item[]> => {
       const out: Item[] = [];
       let after: string | undefined;
       do {
-        const page = await graph.of(FLAVOUR, { limit: LIMIT_MAX, ...(after ? { after } : {}) });
+        const page = await graph.of(type, { limit: LIMIT_MAX, ...(after ? { after } : {}) });
         out.push(...page.items);
         after = page.next;
       } while (after);
@@ -152,17 +168,17 @@ const plugins: Plugin<PluginsConfig> = {
         const items = await all();
         const had = items.find((i) => i.fields.name === s.name);
         const on = items.filter((i) => i.fields.status !== "superseded");
-        if (had && had.fields.status !== "superseded") return refuse("taken", had.fields.from === s.from ? `${s.name} is given already.` : `${had.fields.from} runs as ${s.name} here already: take it off first.`);
+        if (had && had.fields.status !== "superseded") return refuse("taken", had.fields.source === s.from ? `${s.name} is given already.` : `${had.fields.source} runs as ${s.name} here already: take it off first.`);
         if (on.length >= max) return refuse("max", `This map runs at most ${max} plugins given to it. Take one off first.`);
         const by = call.caller.actor?.id;
         if (had) {
           const f = had.fields;
           const generation = (typeof f.generation === "number" ? f.generation : 0) + 1;
-          call.write([...move(had.id, "status", f.status, "current"), ...move(had.id, "from", f.from, s.from), ...move(had.id, "by", f.by, by), ...move(had.id, "generation", f.generation, generation)]);
-          return givenOf({ ...had, fields: { ...f, status: "current", from: s.from, generation, ...(by ? { by } : {}) } }) as unknown as Json;
+          call.write([...move(had.id, "status", f.status, "current"), ...move(had.id, "source", f.source, s.from), ...move(had.id, "by", f.by, by), ...move(had.id, "generation", f.generation, generation)]);
+          return givenOf({ ...had, fields: { ...f, status: "current", source: s.from, generation, ...(by ? { by } : {}) } }) as unknown as Json;
         }
         const id = newId();
-        const fields: Record<string, Json> = { type: FLAVOUR, status: "current", title: s.name, name: s.name, from: s.from, generation: 1, ...(by ? { by } : {}) };
+        const fields: Record<string, Json> = { type: FLAVOUR, status: "current", title: s.name, name: s.name, source: s.from, generation: 1, ...(by ? { by } : {}) };
         call.write(Object.entries(fields).map(([k, v]) => ["+", id, k, v] as Fact));
         const { type: _t, ...rest } = fields;
         return givenOf({ id, type: FLAVOUR, fields: rest }) as unknown as Json;
@@ -216,9 +232,16 @@ const plugins: Plugin<PluginsConfig> = {
         if (input.generation !== item.fields.generation) return refuse("stale", `${input.name} is at generation ${item.fields.generation}, not ${input.generation}.`);
         const detail = input.detail ? input.detail.slice(0, 2000) : undefined;
         const go = input.go && /^(https?:\/\/|\/)/.test(input.go) ? input.go : undefined;
-        call.write([...move(item.id, "state", item.fields.state, input.state), ...move(item.id, "detail", item.fields.detail, detail), ...move(item.id, "go", item.fields.go, go)]);
-        const { detail: _d, go: _g, ...fields } = item.fields;
-        return givenOf({ ...item, fields: { ...fields, state: input.state, ...(detail ? { detail } : {}), ...(go ? { go } : {}) } }) as unknown as Json;
+        // Said on an item of its own, never on the plugin's: an add can be undone after its plugin started.
+        const had = (await all(STATE_FLAVOUR)).find((i) => i.fields.plugin === item.id);
+        const now: Record<string, Json | undefined> = { generation: input.generation, state: input.state, detail, go };
+        if (had) call.write(Object.entries(now).flatMap(([k, v]) => move(had.id, k, had.fields[k], v)));
+        else {
+          const id = newId();
+          call.write([["+", id, "type", STATE_FLAVOUR], ["+", id, "status", "current"], ["+", id, "title", `How ${input.name} is going`], ["+", id, "plugin", item.id], ...Object.entries(now).flatMap(([k, v]) => (v === undefined ? [] : [["+", id, k, v] as Fact]))]);
+        }
+        const said: Item = { id: had?.id ?? "", type: STATE_FLAVOUR, fields: Object.fromEntries(Object.entries(now).filter(([, v]) => v !== undefined)) as Record<string, Json> };
+        return givenOf(item, said) as unknown as Json;
       },
     });
 
@@ -229,7 +252,8 @@ const plugins: Plugin<PluginsConfig> = {
       input: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: LIMIT_MAX }, after: { type: "string" } }, additionalProperties: false },
       async run(input: { limit?: number; after?: string }) {
         const page = await graph.of(FLAVOUR, { limit: Math.min(input.limit ?? LIMIT_MAX, LIMIT_MAX), ...(input.after ? { after: input.after } : {}) });
-        const out: GivenPage = { kinds, items: page.items.map(givenOf), ...(page.next ? { next: page.next } : {}) };
+        const said = new Map((await all(STATE_FLAVOUR)).map((i) => [String(i.fields.plugin), i]));
+        const out: GivenPage = { kinds, items: page.items.map((i) => givenOf(i, said.get(i.id))), ...(page.next ? { next: page.next } : {}) };
         return out as unknown as Json;
       },
     });

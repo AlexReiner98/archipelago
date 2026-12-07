@@ -35,14 +35,17 @@ another under a name that runs is refused until that one is taken off.
 
 What runs the map says how each is going (`installing`, `running`,
 `failed`, `stopped`) for the generation it runs; a word for an older one
-is refused, so a slow report never covers a reload. Only `state`,
-`detail` and `go` are written by it, fields the other actions never touch,
-so an add can be undone after the plugin started.
+is refused, so a slow report never covers a reload. It is written on an
+item of its own (`plugin-state`, its `plugin` the plugin item's id), never
+the plugin's, so an add can be undone after the plugin started.
+
+The source is the field `source`, not `from`: a `from` makes an item a
+link, and the schema holds such a change back.
 
 This repository has nothing that follows the items: a map of one's own
 still adds a folder with `npm run map -- plugins add <dir>`. The hosted
 server's plugin box follows them, for repositories.
 
-Tested in `test/plugins.test.ts`: the sources, each action and refusal,
+Tested in `test/plugins.test.ts`, with the schema plugin as on a map: the sources, each action and refusal,
 state for the current generation only, and undo of an add after it
 started, of a remove and of a reload.

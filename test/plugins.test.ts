@@ -9,6 +9,9 @@ import action from "../plugins/action/index.ts";
 import graph from "../plugins/graph/index.ts";
 import history from "../plugins/history/index.ts";
 import record from "../plugins/record/index.ts";
+import schema from "../plugins/schema/index.ts";
+import work from "../plugins/work/index.ts";
+import links from "../plugins/links/index.ts";
 import types from "../plugins/types/index.ts";
 import plugins, { sourceOf, type PluginsConfig } from "../plugins/plugins/index.ts";
 import { askFor, stateOf } from "../plugins/plugins/view.ts";
@@ -17,9 +20,10 @@ async function boot(config?: PluginsConfig) {
   const rt = new Runtime();
   const errors: unknown[] = [];
   rt.onError = (_f, e) => errors.push(e);
-  const modules: Record<string, Plugin<any>> = { graph, action, types, record, history, plugins };
+  const modules: Record<string, Plugin<any>> = { graph, action, types, work, record, links, schema, history, plugins };
   const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5, -3)] }) });
-  const tree: Entry[] = ["graph", "action", "types", "record", "history", "plugins"].map((id) => ({ id, plugin: `${id}.ts`, ...(id === "plugins" && config ? { config } : {}) }));
+  // With the schema plugin, as on a map: an item that doesn't fit its types is held, not applied.
+  const tree: Entry[] = ["graph", "action", "types", "work", "record", "links", "schema", "history", "plugins"].map((id) => ({ id, plugin: `${id}.ts`, ...(id === "plugins" && config ? { config } : {}) }));
   await loader.apply(tree);
   await rt.settle();
   const invoke = rt.root.get<ActionInvoke>("action.invoke");
