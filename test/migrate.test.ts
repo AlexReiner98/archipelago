@@ -26,6 +26,8 @@ import { MIGRATING, openChain, rootKey, type Chain } from "../plugins/vault/keys
 import { check, DATABASE, KEPT, linesOf, migrate, type Checked, type MoveHooks } from "../plugins/vault/migrate.ts";
 import { folderState } from "../plugins/vault/pgfs.ts";
 import { recordCodec } from "../plugins/vault/records.ts";
+import { ExchangeStore, runSealer } from "../plugins/exchange/index.ts";
+import type { VaultForget, VaultSeal } from "../spec/vault.ts";
 
 const SECRET = "Settlement owed to Pat Client";
 const NOTE = "The account number is in the drawer";
@@ -276,6 +278,48 @@ test("migrate: where the exchange's plugin moves its journal into the database, 
     const { db } = await moved(data, keys, root);
     const ex = await db.store("exchange");
     assert.equal((await ex.query<{ line: string }>(`SELECT line FROM ${ex.t("events")}`))[0]!.line.includes(EXCH), true);
+    await db.close();
+  } finally {
+    clean(home);
+  }
+});
+
+test("migrate: an encrypted map whose exchange holds runs sealed with their own keys moves them, opened with the map's vault, and they read as before", async () => {
+  const { home, data, keys, root } = place();
+  try {
+    const chain = openChain({ data, keys, root, create: true });
+    const keyOf = (s: string) => storeKey(chain.dataKey, chain.map, s).toString("hex");
+    sqliteMap(data, keyOf);
+    // The running map sealed each run's content under its own key in the vault (plugins/exchange at-rest), and each line with the journal's store key.
+    const vault = new Keys(chain.map, chain.dataKey, join(data, "vault.sqlite"));
+    const at = (id: string, value: Json) => vault.seal([{ id, field: "exchange.event", value }])[0]!;
+    const begin = at("run:r1", { detail: { run: "r1", title: "Settle with Pat", started: "2026-12-01T10:00:00.000Z" } });
+    const note = at("run:r1", { text: EXCH });
+    vault.close();
+    const file = join(data, "exchange.jsonl");
+    const codec = recordCodec(keyOf("exchange.jsonl"), "exchange.jsonl", file);
+    const lines = [
+      { kind: "begin", run: "r1", time: "2026-12-01T10:00:00.000Z", $s: begin },
+      { kind: "note", run: "r1", time: "2026-12-01T10:01:00.000Z", $s: note },
+      { kind: "end", run: "r1", time: "2026-12-01T10:02:00.000Z" },
+    ];
+    writeFileSync(file, lines.map((l) => codec.encode(JSON.stringify(l)) + "\n").join(""));
+
+    const { exchange: _, ...real } = hooks;
+    const done = await migrate({ data, keys, root, hooks: real });
+    assert.equal(done.exchangeMoved, true);
+
+    const { db } = await moved(data, keys, root);
+    const k = new Keys(chain.map, chain.dataKey, join(data, "vault.sqlite"));
+    const v = { map: async () => chain.map, seal: async (x: never) => k.seal(x), open: async (x: never) => k.open(x), forget: async (ids: string[]) => k.forget(ids) };
+    const store = await ExchangeStore.open(await db.store("exchange"), runSealer(v as unknown as VaultSeal, v as unknown as VaultForget));
+    assert.equal((await store.info("r1"))?.title, "Settle with Pat");
+    const events = (await store.events("r1")).items;
+    assert.deepEqual(events.map((e) => e.kind), ["begin", "note", "end"]);
+    assert.equal(events[1]!.text, EXCH);
+    // Nothing of the run is in clear in the database.
+    assert.equal(files(join(data, DATABASE)).filter((f) => f.bytes.includes(EXCH) || f.bytes.includes("Settle with Pat")).length, 0);
+    k.close();
     await db.close();
   } finally {
     clean(home);
