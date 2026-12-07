@@ -447,7 +447,8 @@ stopped (plugins/vault/migrate.ts):
    name and nothing moves. `vault.sqlite` stays a store apart, as it is;
    a map in clear gets one. The exchange's journal moves into the database
    where its plugin gives `fromFile` (plugins/exchange/move.ts), its file
-   kept with the SQLite files; else it stays a file, sealed a record a line
+   kept with the SQLite files, its runs sealed per run opened and sealed
+   with the map's vault keys, which the migration gives the mover; else it stays a file, sealed a record a line
    if it was in clear.
 3. `history.verify`, run by the map's plugins on the moved database, gives
    what step 1 gave, else the move is refused and its copy dropped (with a
