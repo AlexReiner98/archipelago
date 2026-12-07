@@ -64,7 +64,8 @@ never hold the key. On a server, the database's encryption is the host's,
 with the firm's key (spec, Stores).
 
 [db.ts](db.ts) opens an encrypted map's database for the vault's commands
-(`openMap`), and makes and restores **backups**: a consistent copy (a
+(`openMap`, with the lean settings every map's Postgres runs with,
+runtime/store.ts `LEAN`), and makes and restores **backups**: a consistent copy (a
 checkpoint, then the database copied while no query runs), encrypted a
 chunk at a time with the backup key, its first line saying which map and
 when, nothing else in clear; a restore goes into an empty folder and opens
