@@ -19,7 +19,7 @@
  *        gives every AI tool found here (Claude Code, Codex, Cursor, Gemini CLI) one user-level MCP entry, the
  *        relay (relay/README.md), and unless --local links this computer to an account on the host (default
  *        app.archipelago.tools) by a code approved in the browser. --no-tools links the account only.
- *        Writes into no repository.
+ *        Writes into no repository. Takes out, once, the hooks connect wrote before #129 (relay/unhook.ts).
  *   connections [--port n] [--no-open]  the Connections page (relay/page.ts), on this computer only: maps,
  *                                       repositories, the sessions connected now and the AI tools; a change
  *                                       there is the same as the command that makes it
@@ -62,7 +62,8 @@
  *   go    [--no-connect] [--no-open]
  *        jump in: map live set up and running (live:setup, live:start, each
  *        only when needed), its page open, and, when no AI tool here has the
- *        relay yet, the one line that gives it to them (`connect --local`).
+ *        relay yet, the one line that gives it to them (`connect --local`), and
+ *        unless --no-connect the hooks connect wrote before #129 taken out (relay/unhook.ts).
  *        Nothing is written into the folder you are in. Safe to run any time: run again, it only opens the page.
  *        `archipelago` with nothing after it (bin/archipelago.mjs) is `go`.
  *
@@ -81,6 +82,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { homedir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { httpEnd, syncMaps, type Report } from "../plugins/sync/run.ts";
@@ -92,6 +94,7 @@ import { OFF, readConnections, repoOf as repoAt, routeOf, routeWords, setRepo } 
 import { sessions } from "../relay/sessions.ts";
 import { forgetAccount, HOST, originOf, refreshMaps, saveAccount, startLink, waitLink } from "../relay/accounts.ts";
 import { install, ledger, uninstall, type Outcome } from "../relay/tools.ts";
+import { unhook, unhookWords } from "../relay/unhook.ts";
 import { servePage } from "../relay/page.ts";
 import { lastSent, pass, sentLog, setAnalysis, settings } from "../relay/analysis.ts";
 import { accountMapOf, accounts, currentFile } from "../plugins/claude-code/registry.ts";
@@ -459,6 +462,8 @@ On this computer only; the address carries its own key. Ctrl+C stops it.`);
     const done = values.tools ? install(relayCmd) : [];
     const said = (o: Outcome) => `  ${o.label}: ${{ added: "connected", kept: "connected already", skipped: `left as it is: ${o.why}`, absent: "not found", failed: `not connected: ${o.why}`, removed: "removed" }[o.state]}${o.where && o.state !== "absent" ? ` (${o.where})` : ""}`;
     for (const o of done) console.log(said(o));
+    // Once, for folders connected before #129: the old hooks would run a hook.ts that is gone (relay/unhook.ts).
+    if (values.tools) for (const line of unhookWords(unhook({ home, user: homedir() }))) console.log(line);
     if (!currentOf(home) && maps[0]) {
       mkdirSync(home, { recursive: true });
       writeFileSync(currentFile(home), `${maps[0]}
@@ -623,6 +628,7 @@ On this computer only; the address carries its own key. Ctrl+C stops it.`);
     }
     const url = page(s.port);
     // Sessions reach the map through the relay, at user level (relay/README.md): none in any folder's files.
+    if (values.connect) for (const line of unhookWords(unhook({ home, user: homedir() }))) console.log(line);
     if (values.connect && !Object.keys(ledger(home).tools).length) console.log("No AI tool here reaches your maps yet: run archipelago connect --local once (npm run map -- connect --local).");
     if (values.open) openPage(url);
     console.log(`map live: ${url}`);

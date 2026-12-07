@@ -81,7 +81,10 @@ person's, `<client>:<person>`, which acts for no one until lent rights
 (spec [share](../../spec/share.md), "Agents"). Connected folders, whose
 runs acted for whoever connected them, went with the hooks (#129). Their
 `connection` items and the `acts_for` lendings made with them stay on the
-map, and `share.revoke` still takes a lending away.
+map, and `share.revoke` still takes a lending away. The hooks they wrote into
+each folder's `.claude/settings.local.json` are taken out once by
+`archipelago connect` and `archipelago go` ([relay](../../relay/README.md),
+"Old hooks"), read from the connect ledger (connect.json) each map kept.
 
 ## The first run
 

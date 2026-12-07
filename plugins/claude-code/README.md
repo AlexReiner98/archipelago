@@ -296,5 +296,9 @@ repository, and `archipelago disconnect` takes it out again
 kind, time, sizes, tool names and token counts, a hook's context by a hash
 of its start, and never text, a path or an address; `pageFrom` reads a page
 of whole lines from a byte offset. The hook script that sent those pages to
-a map elsewhere went with the hooks; slim.ts stays for the relay to take up
-(#129), and the transcript plugin ([archipelago-loop](https://github.com/AlexReiner98/archipelago-loop/blob/main/transcript/README.md)) still reads local files through it.
+a map elsewhere went with the hooks, and nothing in this repository uses
+slim.ts now: the relay's analysis reads transcripts on its own
+([analysis.ts](../../relay/analysis.ts)). It stays because the transcript
+plugin ([archipelago-loop](https://github.com/AlexReiner98/archipelago-loop/blob/main/transcript/README.md))
+imports it (`archipelago/plugins/claude-code/slim.ts`) to read local files.
+It can move into archipelago-loop later, and go from here then.

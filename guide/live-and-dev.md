@@ -38,7 +38,9 @@ Live runs from its own worktree, so
 (`ARCHIPELAGO_CHECKOUT`): its empty map shows the line that gives your AI
 tools the relay, to run there, not in the worktree
 (`npm run map -- connect --local`). The relay reaches live by name, at
-whatever port it takes.
+whatever port it takes. The first `archipelago go` or `connect` on code
+past #129 takes out the hooks an older live wrote into connected folders,
+backing each file up first ([relay](../relay/README.md), "Old hooks").
 
 ### Plugin folders
 

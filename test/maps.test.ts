@@ -212,10 +212,19 @@ test("go with map live running sets nothing up again: it says where live is, and
   assert.ok(live.served, live.out);
   const proj = join(home, "proj");
   mkdirSync(proj, { recursive: true });
+  // Its own user folder: go reads ~/.claude/settings.json for old hooks (relay/unhook.ts).
+  const user = join(home, "user");
+  mkdirSync(user, { recursive: true });
+  // A folder connected before #129, its hook still there.
+  const old = join(home, "old-proj");
+  mkdirSync(join(old, ".claude"), { recursive: true });
+  const hooked = join(old, ".claude", "settings.local.json");
+  writeFileSync(hooked, JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command: 'node "/home/me/archipelago/plugins/claude-code/hook.ts" --map live' }] }] } }));
+  writeFileSync(join(home, "maps", "live", "connect.json"), JSON.stringify({ files: { [hooked]: { entries: [] } } }));
   const go = (...args: string[]) =>
     new Promise<{ code: number | null; out: string }>((ok) => {
       let out = "";
-      const child = spawn(process.execPath, [join(root, "bin", "archipelago.mjs"), "go", "--no-open", ...args], { cwd: proj, env: { ...process.env, ARCHIPELAGO_HOME: home, INIT_CWD: "" }, windowsHide: true });
+      const child = spawn(process.execPath, [join(root, "bin", "archipelago.mjs"), "go", "--no-open", ...args], { cwd: proj, env: { ...process.env, ARCHIPELAGO_HOME: home, HOME: user, USERPROFILE: user, INIT_CWD: "" }, windowsHide: true });
       child.stdout.on("data", (c) => (out += c));
       child.stderr.on("data", (c) => (out += c));
       // A go that hangs ends at a minute, and fails the test with what it said.
@@ -237,10 +246,14 @@ test("go with map live running sets nothing up again: it says where live is, and
   assert.doesNotMatch(r.out, /live worktree|testing|npm ci/, "nothing set up again");
   assert.equal(existsSync(join(proj, ".mcp.json")), false, "nothing written into the folder");
   assert.equal(existsSync(join(proj, ".claude")), false);
+  // The old hook is taken out, once.
+  assert.match(r.out, /took 1 old Archipelago hook \(SessionStart\) out of .*settings\.local\.json/);
+  assert.deepEqual(JSON.parse(readFileSync(hooked, "utf8")), {});
   // --no-connect: not a word of it.
   const quiet = await go("--no-connect");
   assert.equal(quiet.code, 0, quiet.out);
   assert.doesNotMatch(quiet.out, /connect --local/);
+  assert.doesNotMatch((await go()).out, /old Archipelago hook/, "a second pass takes nothing");
   assert.ok(quiet.out.includes(page));
 });
 
