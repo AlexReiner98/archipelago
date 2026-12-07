@@ -113,11 +113,12 @@ test("it says what it takes, and new wants a folder", async () => {
 });
 
 test("CI tries the package on every system a member may have, and only a tag on main publishes it, in the npm environment", () => {
-  const smoke = readFileSync(join(repo, ".github", "workflows", "sdk-package.yml"), "utf8");
+  // A checkout on Windows may end its lines with CRLF.
+  const smoke = readFileSync(join(repo, ".github", "workflows", "sdk-package.yml"), "utf8").replaceAll("\r\n", "\n");
   assert.match(smoke, /os: \[ubuntu, macos, windows\]/);
   assert.match(smoke, /node scripts\/sdk-package\.ts .* --pack/);
   assert.match(smoke, /node scripts\/sdk-smoke\.ts /);
-  const publish = readFileSync(join(repo, ".github", "workflows", "sdk-publish.yml"), "utf8");
+  const publish = readFileSync(join(repo, ".github", "workflows", "sdk-publish.yml"), "utf8").replaceAll("\r\n", "\n");
   assert.match(publish, /on:\n  push:\n    tags: \["sdk-v\*"\]\n\n/);
   assert.match(publish, /environment: npm/);
   assert.match(publish, /merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/);
