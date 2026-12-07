@@ -57,18 +57,36 @@ of its own, no network and none of the page's cookies or storage:
 
 ## Building one
 
-1. `npm run map -- plugins new <dir> --shared` makes a small one written
-   this way: a type, an action, a check and a `box` view
-   ([SDK](../sdk/README.md#for-a-shared-map)).
-2. `plugins try <dir> --shared` runs it as a shared map would: its server
+A member needs only Node 22.18 or later: the SDK package (`archipelago-sdk`,
+[sdk/package](../sdk/package/README.md)) brings the core with it.
+
+1. `npx archipelago-sdk new <dir>` makes a small one written this way: a
+   type, an action, a check and a `box` view
+   ([SDK](../sdk/README.md#for-a-shared-map)). Its `package.json` runs the
+   same version of the package from then on.
+2. `npm run try`, in the folder, runs it as a shared map would: its server
    side in a process of its own, given only the keys above, and its views
-   as boxes. A line names any entry that injects something else.
-3. `plugins check` and `plugins test`: `testMap(…, { shared: true })` holds
+   as boxes, on an empty map of its own. A line names any entry that
+   injects something else.
+3. `npm run check` and `npm test`: `testMap(…, { shared: true })` holds
    it as a shared map does. Tests are input in, what it records or answers
    out, like any plugin's.
-4. Push it to a repository the member can connect. The host fetches it,
-   installs it and runs it; the member connects it, reloads it after a
-   push, and takes it off.
+4. `npm run try -- --firm https://<the host>` reads the firm's map first,
+   as you may: through its `/mcp`, with the token from your account page in
+   `ARCHIPELAGO_TOKEN`. It says what the firm's box will name the plugin,
+   and whether the map has actions of that name already. It writes nothing
+   there: your plugin can't run on the firm's map from your computer.
+5. Push the folder to a GitHub repository. The box names a plugin after
+   its repository (lowercased, anything but letters, digits and `-` made
+   `-`), and its types and actions must start with that name, so name the
+   repository as the folder.
+6. On the firm's `/box` page, connect the repository. The host fetches it,
+   installs it and runs it in the firm's box. Reload it there after each
+   push, and take it off there.
+
+With a clone of this repository instead, `npm run map -- plugins new <dir>
+--shared` and `plugins try <dir> --shared` do the same, and the folder's
+scripts run `archipelago plugins` (`npm link` in the clone).
 
 ## What isn't here yet
 

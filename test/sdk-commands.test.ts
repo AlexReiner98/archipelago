@@ -25,7 +25,8 @@ test("a new shared plugin passes its own check and tests too, and is the kind a 
   const ferns = join(tmp, "fern-box");
   const made = await run("plugins", "new", ferns, "--shared");
   assert.equal(made.code, 0, made.out);
-  assert.match(made.out, /next: plugins try --shared/);
+  assert.match(made.out, /next, in .*: npm run try, then npm run check and npm test/);
+  assert.equal(JSON.parse(readFileSync(join(ferns, "package.json"), "utf8")).scripts.try, "archipelago plugins try . --shared");
   const manifest = JSON.parse(readFileSync(join(ferns, "archipelago.json"), "utf8"));
   assert.deepEqual([manifest.page, manifest.box?.[0]?.src], [undefined, "box/plants.html"]);
   const checked = await run("plugins", "check", ferns);

@@ -59,13 +59,18 @@ export function writeLocal(dir: string, core: string): void {
   writeFileSync(file, `${JSON.stringify(local, null, 2)}\n`);
 }
 
+/** The command the template's package.json scripts run (`npm run try`), from a clone with `npm link`. */
+export const RUN = "archipelago plugins";
+
 /**
  * Makes a plugin from the template, named after its folder: with `shared`,
  * the one written to run at a distance, as a team's map runs a member's
- * plugin (sdk/template-shared). Refused (throws) when the folder has
- * anything in it: nothing is ever overwritten.
+ * plugin (sdk/template-shared). `run` is the command its package.json
+ * scripts run instead of `RUN`: the SDK package pins its own version there
+ * (sdk/package). Refused (throws) when the folder has anything in it:
+ * nothing is ever overwritten.
  */
-export function newFolder(dir: string, core: string, { shared = false }: { shared?: boolean } = {}): { name: string; dir: string; files: string[] } {
+export function newFolder(dir: string, core: string, { shared = false, run }: { shared?: boolean; run?: string } = {}): { name: string; dir: string; files: string[] } {
   const at = resolve(dir);
   const name = basename(at);
   if (!PLUGIN_NAME.test(name) || name.length > 40) throw new Error(`"${name}" can't be a plugin's name: lowercase letters, digits and single "-" between them, from a letter, 40 at most`);
@@ -80,7 +85,8 @@ export function newFolder(dir: string, core: string, { shared = false }: { share
   for (const file of files) {
     const to = join(at, file);
     mkdirSync(dirname(to), { recursive: true });
-    const text = readFileSync(join(template, file), "utf8").replaceAll("my-plugin", name).replaceAll("my_plugin", name.replaceAll("-", "_"));
+    let text = readFileSync(join(template, file), "utf8").replaceAll("my-plugin", name).replaceAll("my_plugin", name.replaceAll("-", "_"));
+    if (run && file === "package.json") text = text.replaceAll(RUN, run);
     writeFileSync(to, text, { flag: "wx" });
   }
   writeLocal(at, core);

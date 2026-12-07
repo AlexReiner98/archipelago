@@ -43,7 +43,8 @@ const FILE_SET = new Set(FILES);
 const DIRS = new Set(FILES.flatMap((f) => f.split("/").slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join("/"))));
 const BASENAMES = new Set(FILES.map((f) => basename(f)));
 const TOP = new Set(FILES.filter((f) => f.includes("/")).map((f) => f.split("/")[0]));
-const SCRIPTS = new Set(Object.keys(JSON.parse(read("package.json")).scripts));
+// This checkout's scripts, and a plugin folder's, as `plugins new --shared` makes it (`npm run try` there).
+const SCRIPTS = new Set(["package.json", "sdk/template-shared/package.json"].flatMap((f) => Object.keys(JSON.parse(read(f)).scripts)));
 const PLUGINS = new Set(FILES.filter((f) => /^plugins\/[^/]+\/README\.md$/.test(f)).map((f) => f.split("/")[1]));
 
 /** The docs read, and the spec's code files whose comments are read. */
