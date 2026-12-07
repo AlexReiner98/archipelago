@@ -455,11 +455,12 @@ test("hooks and MCP over HTTP reach the agent plugin and land on the exchange, b
     // Claude Code opens its MCP session as every client now does; a call its hook saw is still the hooked run's.
     const cc = (await post("/mcp", { jsonrpc: "2.0", id: 8, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" } } })).session!;
     assert.ok(cc);
-    await hook("PreToolUse", { tool_name: "mcp__archipelago__hear", tool_input: { place: "file:spec/x.ts" }, tool_use_id: "t3" });
+    await hook("PreToolUse", { tool_name: "mcp__archipelago__recall", tool_input: { find: "spec" }, tool_use_id: "t3" });
     const listed = await post("/mcp", { jsonrpc: "2.0", id: 9, method: "tools/list" }, cc);
-    assert.deepEqual(listed.json.result.tools.map((t: any) => t.name), ["hear", "act", "get", "query", "tell", "run", "recall", "remember", "forget"]);
-    const mcp = await post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hear", arguments: { place: "file:spec/x.ts" }, _meta: { "claudecode/toolUseId": "t3" } } }, cc);
-    assert.deepEqual(mcp.json.result.content, [{ type: "text", text: "The spec is versioned." }]);
+    assert.deepEqual(listed.json.result.tools.map((t: any) => t.name), ["recall", "remember", "forget"]);
+    const mcp = await post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "recall", arguments: { find: "spec" }, _meta: { "claudecode/toolUseId": "t3" } } }, cc);
+    assert.equal(mcp.json.result.isError, undefined, JSON.stringify(mcp.json));
+    assert.equal(typeof JSON.parse(mcp.json.result.content[0].text).count, "number");
     assert.equal((await post("/mcp", { jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
 
     await hook("Stop", { stop_hook_active: false });
@@ -480,7 +481,6 @@ test("hooks and MCP over HTTP reach the agent plugin and land on the exchange, b
         ["act", "from_agent", "tool:Edit", "tool"],
         ["refuse", "to_agent", "file:.env", "nodes/env"],
         ["act", "from_agent", "tool:Read", "tool"],
-        ["say", "to_agent", "file:spec/x.ts", "nodes/spec"],
         ["act", "from_agent", "reply_end", "reply"],
         ["end", "from_agent", "-", "-"],
       ],
@@ -715,7 +715,7 @@ test("on a shared map, each run is the person the host in front names: ChatGPT's
     };
     const open = async (client: string, headers: Record<string, string>) => {
       const s = (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: client } } }, headers)).session!;
-      await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "hear", arguments: { place: "file:x.ts" } } }, { ...headers, "mcp-session-id": s });
+      await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "recall", arguments: { find: "x" } } }, { ...headers, "mcp-session-id": s });
       return `mcp-${s}`;
     };
     const chatgpt = await open("ChatGPT", { "x-archipelago-person": "acc_pat" });
@@ -843,7 +843,7 @@ test("an MCP client without hooks gets a session, and the session is its own rec
     apply(ctx) {
       const n = ctx.get<AgentNode>("agent.node");
       n.node({ name: "hello", kind: "instruction", title: "hello", at: ["session_start"], speak: () => ({ say: "Hello from the map." }) });
-      n.node({ name: "heard", kind: "reflex", title: "heard", at: ["tool_result:mcp__archipelago__hear"], speak: () => ({ say: "Heard it." }) });
+      n.node({ name: "heard", kind: "reflex", title: "heard", at: ["tool_result:mcp__archipelago__recall"], speak: () => ({ say: "Heard it." }) });
     },
   };
   const probe: Plugin = { id: "probe", inject: ["exchange.read"], apply() {} };
@@ -878,15 +878,16 @@ test("an MCP client without hooks gets a session, and the session is its own rec
     assert.ok(session, "a client without hooks gets a session");
     assert.equal(init.json.result.instructions, HOOKLESS, "it is told the memory surface's standing note");
     assert.equal((await post({ jsonrpc: "2.0", method: "notifications/initialized" }, session)).status, 202);
-    const call = await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "hear", arguments: { place: "file:x.ts" } } }, session);
+    const call = await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "recall", arguments: { find: "x" } } }, session);
     const text: string = call.json.result.content[0].text;
     assert.match(text, /Hello from the map\./, "what is said at session_start comes with the first result");
     assert.match(text, /Heard it\./, "what is said at the tool's result comes with it");
     assert.ok(text.includes(HOOKLESS), "and with the first answer, for a client that reads no instructions");
-    const again = await post({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "hear", arguments: { place: "file:y.ts" } } }, session);
+    const again = await post({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "recall", arguments: { find: "y" } } }, session);
     assert.ok(!again.json.result.content[0].text.includes(HOOKLESS), "once");
-    const tell = await post({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "tell", arguments: { text: "Done." } } }, session);
-    assert.match(tell.json.result.content[0].text, /tell takes said.*not text/, "a wrong field is named, with the right one");
+    const kept = await post({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "remember", arguments: { text: "Done." } } }, session);
+    assert.equal(kept.json.result.isError, true);
+    assert.match(kept.json.result.content[0].text, /remember takes title .* and text/, "the fields it takes are named");
 
     assert.equal((await post({ jsonrpc: "2.0", id: 3, method: "tools/list" }, "not-a-session")).status, 404, "an unknown session starts again");
     const del = await fetch(`http://127.0.0.1:${port}/mcp`, { method: "DELETE", headers: { "mcp-session-id": session } });
@@ -902,10 +903,10 @@ test("an MCP client without hooks gets a session, and the session is its own rec
       [
         ["begin", "-", "-"],
         ["say", "session_start", "nodes/hello"],
-        ["act", "tool:mcp__archipelago__hear", "tool"],
-        ["say", "tool_result:mcp__archipelago__hear", "nodes/heard"],
-        ["act", "tool:mcp__archipelago__hear", "tool"],
-        ["act", "tool:mcp__archipelago__tell", "tool"],
+        ["act", "tool:mcp__archipelago__recall", "tool"],
+        ["say", "tool_result:mcp__archipelago__recall", "nodes/heard"],
+        ["act", "tool:mcp__archipelago__recall", "tool"],
+        ["act", "tool:mcp__archipelago__remember", "tool"],
         ["end", "-", "-"],
       ],
     );
@@ -936,7 +937,7 @@ test("a hook-less MCP session quiet past idleMinutes is ended: its run ends, and
       return { status: r.status, session: r.headers.get("mcp-session-id") };
     };
     const session = (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "a script" } } })).session!;
-    assert.equal((await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "hear", arguments: { place: "file:x.ts" } } }, session)).status, 200);
+    assert.equal((await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "recall", arguments: { find: "x" } } }, session)).status, 200);
     await new Promise((r) => setTimeout(r, 400));
     assert.equal((await post({ jsonrpc: "2.0", id: 3, method: "tools/list" }, session)).status, 404, "a quiet session is gone: the client starts again");
     const read = loader.fiber("probe")!.ctx.get<ExchangeRead>("exchange.read");
@@ -1000,15 +1001,15 @@ test("under the budget every node is said whole; past it, standing words are lis
   assert.ok(cut.text.indexOf("[No item] C") < cut.text.indexOf("[Since you last heard]"));
   assert.deepEqual(cut.listed, ["words/std1", "words/std2"], "the rest are listed");
   assert.match(cut.text, /\[More from the map\] .*2 of its 4 nodes/);
-  assert.ok(cut.text.includes('- [Standing two] in full: get {"ids":["i_mwstand0002"]}'), "a node from an item: get on it");
-  assert.ok(cut.text.includes('- [Standing one] in full: get {"ids":["i_mwstand0001"]}'));
+  assert.ok(cut.text.includes('- [Standing two] in full: recall {"ids":["i_mwstand0002"]}'), "a node from an item: recall on it");
+  assert.ok(cut.text.includes('- [Standing one] in full: recall {"ids":["i_mwstand0001"]}'));
 
   const tiny = fitted(said, who, ["session_start"], 300)!;
   assert.ok(tiny.text.length <= 300, `${tiny.text.length}`);
   assert.deepEqual(tiny.listed, ["words/nosrc", "words/std1", "words/std2", "since/heard"], "nothing fits whole: every node a line");
-  assert.match(tiny.text, /- and \d+ more: hear/, "lines that don't fit are counted, not dropped unsaid");
+  assert.match(tiny.text, /- and \d+ more, said again at /, "lines that don't fit are counted, not dropped unsaid");
   const roomy = fitted(said, who, ["session_start"], 700)!;
-  assert.ok(roomy.text.includes('- [No item] in full: hear {"place":"session_start"}'), roomy.text);
+  assert.ok(roomy.text.includes('- [No item] in full: said again at session_start'), roomy.text);
 
   const refused = refusalTold({ said, refused: { node: "words/std1", text: "Not that." } }, who, ["prompt"], 500);
   assert.ok(refused.startsWith("[Standing one] Not that."), "a refusal is said first and whole");
@@ -1033,7 +1034,7 @@ test("a hook answer over the budget keeps the map's words in it: the refusal and
   assert.ok(text.length <= CONTEXT_MAX, `${text.length} over ${CONTEXT_MAX}`);
   assert.ok(text.includes("[Here] Your task is x."), "this place's own words, whole");
   assert.ok(text.includes("[Rule aa] aa aa"), "a standing node that fits, whole");
-  assert.ok(text.includes('- [Rule bb] in full: get {"ids":["i_mwbb000000"]}'), "the one that doesn't, a line");
+  assert.ok(text.includes('- [Rule bb] in full: recall {"ids":["i_mwbb000000"]}'), "the one that doesn't, a line");
 
   const small = (await go({ hook_event_name: "SessionStart", source: "startup" }, 2000)) as any;
   assert.ok((small.hookSpecificOutput.additionalContext as string).length <= 2000, "the budget is a config value");
@@ -1042,7 +1043,7 @@ test("a hook answer over the budget keeps the map's words in it: the refusal and
   const reason = denied.hookSpecificOutput.permissionDecisionReason as string;
   assert.ok(reason.startsWith("[Here] Not .env."), "the refusal first, whole");
   assert.ok(reason.length <= 2000);
-  assert.ok(reason.includes('- [Rule cc] in full: get {"ids":["i_mwcc000000"]}'));
+  assert.ok(reason.includes('- [Rule cc] in full: recall {"ids":["i_mwcc000000"]}'));
 });
 
 test("two runs with the same nodes get the same leading text at session_start, whatever order the plugins loaded in", async () => {

@@ -8,7 +8,9 @@
  * from their computer: it runs there only from the firm's box.
  *
  * What it says:
- * - which map answered, and how many actions it declares;
+ * - which map answered, and how many actions it declares, when it says
+ *   them: a map serves only `recall`, `remember` and `forget` since #129,
+ *   and no longer lists its actions there, so then it says that it can't;
  * - the name the box will give the plugin, from its repository's name
  *   (`nameFromRepo`), when that isn't the folder's: its types and actions
  *   must start with the box's name;
@@ -48,18 +50,23 @@ export function repoOf(dir: string): string | undefined {
   return r.status === 0 ? repoName(r.stdout) : undefined;
 }
 
-/** The actions a map declares, from its `act` tool's description ("Declared now: a, b."). */
-export function declaredOf(tools: { name: string; description?: string }[]): string[] {
-  const act = tools.find((t) => t.name === "act")?.description ?? "";
-  const m = /Declared now: ([^\n]*?)\.?$/m.exec(act);
+/**
+ * The actions a map declares, from its `act` tool's description ("Declared
+ * now: a, b."), or undefined when it has no `act` tool: a map since #129
+ * doesn't say them through `/mcp`.
+ */
+export function declaredOf(tools: { name: string; description?: string }[]): string[] | undefined {
+  const act = tools.find((t) => t.name === "act");
+  if (!act) return undefined;
+  const m = /Declared now: ([^\n]*?)\.?$/m.exec(act.description ?? "");
   return m ? m[1]!.split(",").map((s) => s.trim()).filter(Boolean) : [];
 }
 
 export interface Firm {
   /** The map's own name and version, as its MCP server says them. */
   server?: { name?: string; version?: string };
-  /** Every action it declares now. */
-  declared: string[];
+  /** Every action it declares now; undefined when its `/mcp` doesn't say them. */
+  declared?: string[];
 }
 
 /** One MCP message's answer: a JSON body, or the first `data:` of an event stream. */
@@ -109,14 +116,19 @@ export async function readFirm(address: string, token: string, fetchFn: typeof f
   const list = await answerOf(await post({ jsonrpc: "2.0", id: 2, method: "tools/list" }));
   if (list?.error) throw new Error(`the firm's map at ${address} didn't list its tools: ${list.error.message ?? JSON.stringify(list.error)}`);
   const tools = (list?.result?.tools ?? []) as { name: string; description?: string }[];
-  return { server: init?.result?.serverInfo, declared: declaredOf(tools) };
+  const declared = declaredOf(tools);
+  return { server: init?.result?.serverInfo, ...(declared ? { declared } : {}) };
 }
 
 /** What to say of a firm's map, before the plugin named `name` is tried; `repo` is its repository's name, if it has one. */
 export function firmLines(address: string, firm: Firm, name: string, repo?: string): string[] {
   const lines: string[] = [];
   const who = firm.server?.name ? ` (${firm.server.name}${firm.server.version ? ` ${firm.server.version}` : ""})` : "";
-  lines.push(`firm: reached the map at ${address}${who} as you: it declares ${firm.declared.length} actions. Nothing is written there.`);
+  lines.push(
+    firm.declared
+      ? `firm: reached the map at ${address}${who} as you: it declares ${firm.declared.length} actions. Nothing is written there.`
+      : `firm: reached the map at ${address}${who} as you. It doesn't list its actions to a member, so whether one is named ${name}.… already can't be checked from here. Nothing is written there.`,
+  );
   if (!repo) lines.push(`firm: no repository yet. Name it ${name} when you make it: the box names a plugin after its repository, and its types and actions must start with ${name}.`);
   else {
     const boxed = nameFromRepo(repo);
@@ -126,7 +138,7 @@ export function firmLines(address: string, firm: Firm, name: string, repo?: stri
         `firm: the box will name it ${boxed}, from the repository ${repo}, but this folder is ${name}: its types and actions start with ${name}., so the box would refuse them. Rename the repository ${name}, or the plugin ${boxed}.`,
       );
   }
-  const taken = firm.declared.filter((a) => a.startsWith(`${name}.`));
+  const taken = (firm.declared ?? []).filter((a) => a.startsWith(`${name}.`));
   if (taken.length)
     lines.push(
       `firm: the map declares ${taken.join(", ")} already: a plugin named ${name} runs there now. If it is this one, from your firm's box, a push and Reload on /box replace it; if not, pick another name.`,

@@ -346,14 +346,14 @@ function runOf(who: string, session: string, cwd: string) {
   let n = 0;
   return {
     start: () => hook({ hook_event_name: "SessionStart", source: "startup" }),
-    /** The map's get tool, as the run calls it: the ids it is given. */
+    /** The map's recall tool by id, as the run calls it: the ids it is given. */
     async get(ids: string[]): Promise<string[]> {
       const use = `tu_${session}_${++n}`;
-      await hook({ hook_event_name: "PreToolUse", tool_name: "mcp__archipelago__get", tool_input: { ids }, tool_use_id: use });
+      await hook({ hook_event_name: "PreToolUse", tool_name: "mcp__archipelago__recall", tool_input: { ids }, tool_use_id: use });
       const r = await fetch(`http://127.0.0.1:${adapter}/mcp`, {
         method: "POST",
         headers: { ...as, accept: "application/json, text/event-stream" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: n, method: "tools/call", params: { name: "get", arguments: { ids, links: false }, _meta: { "claudecode/toolUseId": use } } }),
+        body: JSON.stringify({ jsonrpc: "2.0", id: n, method: "tools/call", params: { name: "recall", arguments: { ids }, _meta: { "claudecode/toolUseId": use } } }),
       });
       const out = (await r.json()) as { result?: { content?: { text: string }[] } };
       const text = out.result?.content?.[0]?.text ?? "{}";

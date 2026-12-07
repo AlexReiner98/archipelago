@@ -103,7 +103,6 @@ export const TASKS: Task[] = [
   },
 ];
 
-const OLD_TOOLS = ["hear", "act", "get", "query", "tell", "run"].map((t) => `mcp__archipelago__${t}`);
 const MEMORY_TOOLS = ["recall", "remember", "forget"].map((t) => `mcp__archipelago__${t}`);
 const CODE_TOOL = "mcp__archipelago__code";
 
@@ -195,7 +194,7 @@ function runClaude(prompt: string, cwd: string, mcpUrl: string, mode: Mode, mode
     "--allowedTools",
     [...FILE_TOOLS, ...(mode === "code" ? [CODE_TOOL] : MEMORY_TOOLS)].join(","),
     "--disallowedTools",
-    [...OLD_TOOLS, ...(mode === "code" ? MEMORY_TOOLS : [CODE_TOOL])].join(","),
+    (mode === "code" ? MEMORY_TOOLS : [CODE_TOOL]).join(","),
     "--permission-mode",
     "acceptEdits",
     "--no-session-persistence",

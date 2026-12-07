@@ -1,7 +1,8 @@
 # origin
 
 Where an item came from: the change that first made it, who made it, and,
-when an agent told it (`tell`), the run and the call. It says where a claim
+when an agent remembered it (`remember`, or `tell` on an older map), the
+run and the call. It says where a claim
 was made, **not what it's based on or whether it's true**.
 
 It keeps nothing and writes nothing: each answer is read again from the
@@ -41,7 +42,8 @@ The server side injects `action.register`, `exchange.read` and
    replay's run holds copies of them, and a copy isn't another telling.
 2. **The call's result must name both the item and the change.** A
    change's id is only a map's own, so neither is enough alone. It must be
-   a `tell` that worked, or `mcp.tell` through `act`. The result is read as
+   a `remember` that worked, or, from before #129, a `tell` or `mcp.tell`
+   through `act`. The result is read as
    an adapter keeps it, text or blocks of text, up to the first blank line.
 
 ## Limits

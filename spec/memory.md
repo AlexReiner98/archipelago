@@ -13,8 +13,8 @@ nothing else is pushed to it: what it needs, it pulls.
 A format, not a capability: nothing is injected, as with
 [plugins](plugins.md). Whatever serves a map's MCP tools serves these three
 under these names, takes these inputs, and answers with this JSON in the
-result's text. Today the [mcp](../plugins/mcp/README.md) plugin serves them
-beside its older tools, which go in a later step of #129.
+result's text. The [mcp](../plugins/mcp/README.md) plugin serves them, and
+no other tool of its own: the six it served before went with #129.
 
 ## The standing note
 
@@ -120,7 +120,7 @@ its reason.
 ## Why three tools
 
 Hooks exist in one client; MCP in all of them. The earlier tools (`hear`,
-`act`, `get`, `query`, `tell`, `run`) taught the harness to the agent:
+`act`, `get`, `query`, `tell`, `run`, gone since) taught the harness to the agent:
 places, actions, runs. These say only what memory needs: find what is
 known, keep what is learnt, retire what is wrong. Whether agents call
 `recall` unprompted is the risk #129 names; `scripts/recall-test.ts`

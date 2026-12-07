@@ -74,7 +74,8 @@ A member needs only Node 22.18 or later: the SDK package (`archipelago-sdk`,
 4. `npm run try -- --firm https://<the host>` reads the firm's map first,
    as you may: through its `/mcp`, with the token from your account page in
    `ARCHIPELAGO_TOKEN`. It says what the firm's box will name the plugin,
-   and whether the map has actions of that name already. It writes nothing
+   and whether the map has actions of that name already, when the map
+   still says them (one that serves only the memory tools doesn't). It writes nothing
    there: your plugin can't run on the firm's map from your computer.
 5. Push the folder to a GitHub repository. The box names a plugin after
    its repository (lowercased, anything but letters, digits and `-` made

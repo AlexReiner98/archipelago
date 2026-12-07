@@ -46,13 +46,14 @@ refusal's reason. Under it, every node's words are whole. Past it
 - a refusal is said first, whole;
 - then the other nodes said at this place, then the standing words, are
   said whole in the answer's order, each while it still fits;
-- every node left over is one line: its tag and how to get its words in
-  full, `get` on the map item it was made from, else `hear` on the place.
+- every node left over is one line: its tag and how to read its words in
+  full, `recall` on the map item it was made from, else that they are said
+  again at the place.
 
 ```
-[More from the map] The words here pass this hook's 9000 characters, so 2 of its 7 nodes are one line each. Get any of them in full with the tool its line names.
-- [Branch up to date before merge] in full: get {"ids":["e_5mrg7up2"]}
-- [Plugins stay revertible] in full: hear {"place":"session_start"}
+[More from the map] The words here pass this hook's 9000 characters, so 2 of its 7 nodes are one line each. Each line says how to read it in full.
+- [Branch up to date before merge] in full: recall {"ids":["e_5mrg7up2"]}
+- [Plugins stay revertible] in full: said again at session_start
 ```
 
 Those said whole keep the order above (standing words first at
@@ -182,8 +183,9 @@ hook, or from the transcript's last assistant text.
 ## The MCP server
 
 The adapter provides `mcp.host` ([host.ts](../mcp/host.ts)) and serves
-whatever tools plugins add to it: the [mcp](../mcp/README.md) plugin's `hear`,
-`act`, `get`, `query`, `tell` and `run`. It knows none of them. It lists
+whatever tools plugins add to it: the [mcp](../mcp/README.md) plugin's
+`recall`, `remember` and `forget`, and [code](../code/README.md)'s `code`
+where it runs. It knows none of them. It lists
 them, says where each is called (`tool:mcp__archipelago__<tool>`, with the
 `name` config the server is added under), and hands each call its run: a
 tool call doesn't name its session, so the run is found from the tool use
@@ -286,9 +288,9 @@ for a direct call. The same code does it for a client without hooks.
 | `ToolDef.outputSchema` | the shape of the JSON in a result's `text`; not in `tools/list` yet |
 
 ```
-outer call ─▶ run.call("get", args)
-                ├▶ reach tool:mcp__archipelago__get ── refused ─▶ act ok: false, the tool isn't run
-                └▶ get runs ─▶ act ─▶ reach tool_result:mcp__archipelago__get
+outer call ─▶ run.call("recall", args)
+                ├▶ reach tool:mcp__archipelago__recall ── refused ─▶ act ok: false, the tool isn't run
+                └▶ recall runs ─▶ act ─▶ reach tool_result:mcp__archipelago__recall
 ```
 
 - **Refused by a node:** `text` is empty, `isError` is true, and `said` is the
@@ -480,8 +482,8 @@ each with:
 { "type": "command", "command": "node \"<live worktree>/plugins/claude-code/hook.ts\"", "timeout": 5 }
 ```
 
-And the MCP server, at user level, so any session can `hear` and `act`
-(how an agent writes the trial node the grow plugin asks for):
+And the MCP server, at user level, so any session can `recall`,
+`remember` and `forget`:
 
 ```
 claude mcp add --scope user --transport http archipelago http://127.0.0.1:5181/mcp

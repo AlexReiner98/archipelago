@@ -231,9 +231,9 @@ const claim: Plugin<ClaimConfig> = {
       other.branch && norm(other.where ?? "") !== norm(r.cwd ?? "")
         ? ` They work in another checkout, on branch ${other.branch}: their change reaches yours only by merge. Once they let go, run \`git merge ${other.branch}\` before you edit, so your work builds on theirs.`
         : "";
-    /** Words for a hold whose run this server has not heard from: it goes on its own, or anyone ends it now. */
+    /** Words for a hold whose run this server has not heard from: it goes on its own, or claim.release ends it now. */
     const unheardWords = (h: Hold) =>
-      h.unheard ? ` The map has not heard from that run since it restarted: its holds go on their own within ${Math.round(unheardMs / 1000)} s, or end them now with act claim.release {"run": "${h.run}"}.` : "";
+      h.unheard ? ` The map has not heard from that run since it restarted: its holds go on their own within ${Math.round(unheardMs / 1000)} s, or claim.release {"run": "${h.run}"} ends them now.` : "";
     const seen = (r: RunInfo) => store.seen(r);
     /** A replay (plugins/replay) plays a past run again: it is not an agent working now, so it holds nothing and is turned away from nothing. */
     const replay = (r: RunInfo) => r.facts?.replay_of !== undefined;

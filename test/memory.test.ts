@@ -118,11 +118,10 @@ async function setup() {
   };
 }
 
-test("three memory tools are served beside the older ones, with short descriptions for a newcomer", async () => {
+test("the three memory tools are all that is served, with short descriptions for a newcomer", async () => {
   const s = await setup();
   try {
-    for (const t of Object.values(TOOLS)) assert.ok(s.served.has(t), t);
-    assert.ok(s.served.has("act") && s.served.has("query"), "the older tools stay until #129's removal step");
+    assert.deepEqual([...s.served.keys()].sort(), [...Object.values(TOOLS)].sort(), "the older tools are gone (#129)");
     for (const t of Object.values(TOOLS)) {
       const d = await s.served.get(t)!.description();
       assert.equal(d, MEMORY_DESCRIPTIONS[t]);

@@ -55,14 +55,15 @@ export function resultIn(output: Json | undefined): { id: Id; change: string } |
 }
 
 /**
- * Whether an event is the tell call that made the item in this change: it
+ * Whether an event is the call that made the item in this change: a
+ * `remember`, or on an older map a `tell` (or `act` with `mcp.tell`). It
  * worked, and its result names both. A change's id is only a map's own, so
  * neither id is enough alone.
  */
 export function isTell(e: ExchangeEvent, item: Id, change: string): boolean {
   if (e.kind !== "act" || e.act?.kind !== "tool" || e.act.ok === false) return false;
-  // A harness names the tool its own way: `tool:mcp__archipelago__tell`.
-  const tool = /^tool:(?:.*__)?(tell|act)$/.exec(e.place ?? "")?.[1];
+  // A harness names the tool its own way: `tool:mcp__archipelago__remember`.
+  const tool = /^tool:(?:.*__)?(remember|tell|act)$/.exec(e.place ?? "")?.[1];
   if (!tool || (tool === "act" && !(isObject(e.act.input) && e.act.input.action === "mcp.tell"))) return false;
   const named = resultIn(e.act.output);
   return named?.id === item && named.change === change;

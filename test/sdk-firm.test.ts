@@ -51,7 +51,9 @@ test("the name a box gives a repository's plugins, and a repository's name from 
   assert.equal(repoName("git@github.com:someone/fern-box.git"), "fern-box");
   assert.equal(repoName("https://github.com/someone/ferns"), "ferns");
   assert.deepEqual(declaredOf([{ name: "act", description: "Act. Declared now: a.b, c.d." }]), ["a.b", "c.d"]);
-  assert.deepEqual(declaredOf([{ name: "get" }]), []);
+  assert.deepEqual(declaredOf([{ name: "act" }]), []);
+  // A map since #129 serves recall, remember and forget, and doesn't say its actions.
+  assert.equal(declaredOf([{ name: "recall" }, { name: "remember" }, { name: "forget" }]), undefined);
 });
 
 test("a firm's map is read with the member's token, and nothing but initialize and tools/list is sent", async () => {
@@ -74,6 +76,10 @@ test("what it says: the box's name for the plugin, from its repository, and acti
   const [, renamed, taken] = firmLines(address, firm, "ferns", "Fern_Tracker");
   assert.match(renamed!, /name it fern-tracker, from the repository Fern_Tracker, but this folder is ferns/);
   assert.match(taken!, /declares ferns\.water already/);
+
+  const unsaid = firmLines(address, { server: { name: "archipelago" } }, "ferns", "ferns");
+  assert.match(unsaid[0]!, /doesn't list its actions to a member, so whether one is named ferns\.… already can't be checked from here\. Nothing is written there\./);
+  assert.equal(unsaid.length, 2);
 
   const none = firmLines(address, firm, "roses");
   assert.match(none[1]!, /no repository yet\. Name it roses/);

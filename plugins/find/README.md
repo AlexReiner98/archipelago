@@ -65,6 +65,6 @@ give); or else `empty_by`, the term that left nothing (`id:nope`,
 no one title holds them all, it names neither. There are no synonyms:
 matching stays strict, so "nothing" is an honest "not on the map under that
 word", and the reader picks another word. The line shows it beside its count
-(`no title holds “zebra”`), and mcp's `query` answer carries both fields.
+(`no title holds “zebra”`).
 
 The suggestions list and the count follow the query once it holds still for `LIST_WAIT_MS` (220), so typing does not flicker them; the list fades in over 140 ms as it opens and out over `LIST_OUT_MS` (140) as it closes.

@@ -46,7 +46,8 @@ surface ([memory](memory.md)): three tools, `recall`, `remember` and
 `forget`, and one short standing note at `initialize`, the same in every
 client that speaks MCP. `remember` and `forget` write through the declared
 actions `mcp.remember` and `mcp.forget`, so undo takes each back; `recall`
-is bounded by `LIMIT_MAX` with a cursor. The rest of #129 (the `agent` and
+is bounded by `LIMIT_MAX` with a cursor. The mcp plugin's six earlier
+tools (`hear`, `act`, `get`, `query`, `tell`, `run`) are gone. The rest of #129 (the `agent` and
 `exchange` contracts made smaller, hooks gone) comes in later steps.
 Edition 21, proposed and not accepted yet (#122), adds plugins given to a
 map from the map itself ([plugins](plugins.md)): each an item of the

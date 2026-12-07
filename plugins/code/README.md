@@ -92,8 +92,8 @@ same words again in this context.
 - **Only the tools in `allow`,** checked for each call: by default
   `recall`, `remember` and `forget`, so a script changes the map only
   through `mcp.remember` and `mcp.forget`, each call one change set that
-  undo takes back. `act`, `tell`, `run` and `code` are never allowed,
-  whatever the config says.
+  undo takes back. `code` itself is never allowed, nor `act`, `tell` and
+  `run` (tools of maps before #129), whatever the config says.
 - **Each call is the run's own:** it goes through `run.call`, whose provider
   reaches its places and records it. A message from a script can only hold
   an id, a tool's name and its arguments, so the script is never given the

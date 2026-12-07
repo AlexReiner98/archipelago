@@ -83,10 +83,10 @@ export interface Fitted {
 
 const GAP = "\n\n";
 
-/** How the agent hears the words of a node listed at this place: `get` on its map item, else `hear` on the place. */
+/** How the agent reads the words of a node listed at this place: `recall` on its map item, else they are said again there. */
 const fullBy = (node: string, speakers: Speakers | undefined, places: Place[] | undefined) => {
   const source = speakers?.(node)?.source;
-  return source ? `get {"ids":["${source}"]}` : `hear {"place":"${places?.[0] ?? "session_start"}"}`;
+  return source ? `recall {"ids":["${source}"]}` : `said again at ${places?.[0] ?? "session_start"}`;
 };
 
 /** One line for a node said as a line: its tag, and how to get its words in full. */
@@ -96,7 +96,7 @@ export function listedLine(node: string, speakers?: Speakers, places?: Place[]):
 
 /** The line before the listed nodes: why they are listed, and how to get them. */
 export function listedHead(n: number, of: number, budget: number): string {
-  return `[More from the map] The words here pass this hook's ${budget} characters, so ${n} of its ${of} nodes are one line each. Get any of them in full with the tool its line names.`;
+  return `[More from the map] The words here pass this hook's ${budget} characters, so ${n} of its ${of} nodes are one line each. Each line says how to read it in full.`;
 }
 
 /**
@@ -132,7 +132,7 @@ export function fitted(said: Answer["said"], speakers?: Speakers, places?: Place
   const list = all.flatMap((_, i) => (keep.has(i) ? [] : [lines[i]!]));
   let text = block(list);
   for (let cut = 1; text.length > budget && cut < list.length; cut++) {
-    text = block([...list.slice(0, list.length - cut), `- and ${cut} more: hear {"place":"${places?.[0] ?? "session_start"}"}`]);
+    text = block([...list.slice(0, list.length - cut), `- and ${cut} more, said again at ${places?.[0] ?? "session_start"}`]);
   }
   return { text, listed };
 }

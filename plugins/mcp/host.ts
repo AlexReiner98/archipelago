@@ -50,7 +50,7 @@ export interface ToolResult {
 export type InnerResult = ToolResult & { said?: string };
 
 export interface ToolDef {
-  /** Short, unique on the host: `get`. */
+  /** Short, unique on the host: `recall`. */
   name: string;
   /** Said to the agent in the tool list; read each time the list is asked for. */
   description(): string | Promise<string>;
@@ -81,7 +81,7 @@ export interface ToolHints {
 export interface McpHost {
   /** Which harness serves it: `claude-code`. */
   harness: string;
-  /** The place where the agent is about to call a tool of this host: `tool:mcp__archipelago__get`. */
+  /** The place where the agent is about to call a tool of this host: `tool:mcp__archipelago__recall`. */
   place(tool: string): Place;
   /** Serves a tool, as the calling plugin's; a taken name is refused. */
   add(def: ToolDef): Dispose;
