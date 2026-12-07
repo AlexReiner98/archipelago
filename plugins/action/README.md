@@ -1,8 +1,9 @@
 # action
 
 The one way anyone changes anything. Provides `action.register`,
-`action.list`, `action.invoke`, `action.attest` (edition 11) and
-`action.refusals` (edition 13) ([spec](../../spec/action.md)); injects `graph.commit`, and should be the
+`action.list`, `action.invoke`, `action.attest` (edition 11),
+`action.refusals` (edition 13) and `action.guard` (edition 20)
+([spec](../../spec/action.md)); injects `graph.commit`, and should be the
 only plugin given it, `graph.read`, to find an attestation's test, and
 `graph.sight` (edition 18), to tell whose refusals a reader is given.
 
@@ -27,6 +28,10 @@ only plugin given it, `graph.read`, to find an attestation's test, and
   `enum`, else a `<name>` placeholder; a key the schema shuts out is
   dropped. `fixLine` and `fixIn` write it after a refusal's words and read
   it back, for the mcp plugin and the harness.
+- Before the outermost action of a call runs, after its input is checked,
+  every guard added with `action.guard` is asked; one that throws refuses
+  the call, recorded like any refusal. The share plugin guards with what
+  roles grant.
 - `action.attest` runs an action on a test's word: the actor is
   `test:<id>` and the authority's basis `test <id> at <version>`. It is
   refused (`action.attest`) when the test isn't on the graph or the

@@ -46,6 +46,8 @@ export function pageTree(): Entry[] {
     { id: "items", plugin: "plugins/items/view.ts" },
     // On the item page: who can see it, and share it with someone, at a level (plugins/share).
     { id: "share", plugin: "plugins/share/view.ts" },
+    // Roles and rules: what people may see and do, and the changes the map refuses (plugins/role).
+    { id: "role", plugin: "plugins/role/view.ts" },
     // On the item page: forget what it says, for good, after a confirm that says what goes and what stays (plugins/history).
     { id: "forget", plugin: "plugins/history/forget-view.ts" },
     // On the item page: who made it, and the run and call it was told in (plugins/origin).

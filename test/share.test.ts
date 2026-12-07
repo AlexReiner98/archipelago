@@ -10,7 +10,7 @@ import type { ActionInvoke, ActionRefusals, Outcome } from "../spec/action.ts";
 import type { Committed, Fact } from "../spec/changeset.ts";
 import type { Actor, Json } from "../spec/common.ts";
 import type { GraphRead, GraphWatch, Item } from "../spec/graph.ts";
-import type { ShareCan } from "../spec/share.ts";
+import type { ShareCan, ShareCondition } from "../spec/share.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
 import action from "../plugins/action/index.ts";
@@ -20,8 +20,12 @@ import history from "../plugins/history/index.ts";
 import items from "../plugins/items/index.ts";
 import links from "../plugins/links/index.ts";
 import record from "../plugins/record/index.ts";
+import role, { ADMIN } from "../plugins/role/index.ts";
+import rule from "../plugins/rule/index.ts";
 import share from "../plugins/share/index.ts";
-import { sayWho } from "../plugins/share/view.ts";
+import { holds, sayWhen } from "../plugins/share/when.ts";
+import { sayRole, sayWho } from "../plugins/share/view.ts";
+import { sayMembers, whenOf } from "../plugins/role/view.ts";
 import { sightOf } from "../plugins/share/sight-view.ts";
 import type { PluginDoc } from "../plugins/docs/read.ts";
 import types from "../plugins/types/index.ts";
@@ -42,8 +46,33 @@ const person = (id: string): Actor => ({ id, kind: id.startsWith("agent:") ? "ag
 async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, string>) {
   const probe: Plugin = {
     id: "probe",
-    inject: ["action.invoke", "action.register", "action.refusals", "graph.read", "graph.watch"],
+    inject: ["action.invoke", "action.register", "action.refusals", "graph.read", "graph.watch", "types.define"],
     apply(ctx) {
+      // Northwind's invoices: a kind of work with an amount and a client.
+      ctx.get<{ flavour(d: unknown): void }>("types.define").flavour({ name: "invoice", base: "work", doc: "A bill.", fields: { amount: { kind: "number" }, client: { kind: "text" } } });
+      // Books, as a plugin of its own would have them: approving an invoice and paying it, and a condition in code.
+      const register = ctx.get<{ register(d: unknown): void }>("action.register");
+      const graphRead = ctx.get<GraphRead>("graph.read");
+      register.register({
+        name: "probe.approve",
+        title: "Approve an invoice",
+        input: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        async run(input: { id: string }, call: { caller: { actor?: { id: string } }; write(f: Fact[]): void }) {
+          const [it] = await graphRead.get([input.id]);
+          if (!it) throw new Error(`${input.id} isn't there`);
+          call.write(link(`ap_${input.id}_${(call.caller.actor?.id ?? "x").replace(/\W/g, "")}`, "approved_by", input.id, call.caller.actor?.id ?? "plugin:probe"));
+          return null;
+        },
+      });
+      register.register({
+        name: "probe.pay",
+        title: "Pay an invoice",
+        input: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        async run(input: { id: string }, call: { write(f: Fact[]): void }) {
+          call.write([["+", input.id, "paid", true]]);
+          return null;
+        },
+      });
       ctx.get<{ register(d: unknown): void }>("action.register").register({
         name: "probe.facts",
         title: "Write facts",
@@ -55,12 +84,29 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
       });
     },
   };
-  const asks: Plugin = { id: "asks", inject: ["share.can"], apply() {} };
-  const modules: Record<string, Plugin> = { graph, action, types, work, record, actor, links, items, share, history, probe, asks };
-  const tree: Entry[] = ["graph", "action", "types", "work", "record", "actor", "links", "items", "share", "history", "probe", "asks"].map((id) => ({
+  // Asks share what people may do, and registers a condition in code, as a plugin like Books would.
+  const asks: Plugin = {
+    id: "asks",
+    inject: ["share.can", "share.condition"],
+    apply(ctx) {
+      ctx.get<ShareCondition>("share.condition").register({
+        name: "asks.within_limit",
+        title: "within their approval limit",
+        test: ({ item, my }) => typeof item?.fields.amount === "number" && my.some((m) => typeof m.limit === "number" && (item.fields.amount as number) <= m.limit),
+      });
+      ctx.get<ShareCondition>("share.condition").register({
+        name: "asks.over_limit",
+        title: "over their approval limit",
+        test: ({ item, my }) => typeof item?.fields.amount === "number" && !my.some((m) => typeof m.limit === "number" && (item.fields.amount as number) <= m.limit),
+      });
+    },
+  };
+  const modules: Record<string, Plugin> = { graph, action, types, work, record, actor, links, items, share, role, rule, history, probe, asks };
+  const tree: Entry[] = ["graph", "action", "types", "work", "record", "actor", "links", "items", "share", "role", "rule", "history", "probe", "asks"].map((id) => ({
     id,
     plugin: `${id}.ts`,
     ...(id === "share" && owners ? { config: { owners, ...(agents ? { agents } : {}) } } : {}),
+    ...(id === "role" && owners ? { config: { admin: true } } : {}),
   }));
   const rt = new Runtime();
   const errors: unknown[] = [];
@@ -92,7 +138,7 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
   const ids = (list: (Item | null)[]) => list.map((i) => i?.id ?? null);
   const can = (who: string, ids: string[]) => loader.fiber("asks")!.ctx.intercept({ actor: person(who) }).get<ShareCan>("share.can").can(ids);
   /** The same tree without share, and what asks it. */
-  const unshare = () => loader.apply(tree.filter((e) => e.id !== "share" && e.id !== "asks"));
+  const unshare = () => loader.apply(tree.filter((e) => e.id !== "share" && e.id !== "role" && e.id !== "rule" && e.id !== "asks"));
   return { as, invoke, ok, refused, read, hears, ids, can, unshare, errors, stop: () => loader.apply([]) };
 }
 
@@ -466,4 +512,392 @@ test("the page says whose items a plugin sees, by where it runs, and who sees an
     sayWho({ ...who, you: "see", shared: [{ link: "l1", to: "g_sh", name: "Shareholders", can: "see", through: "r_room", through_name: "Shareholders' room" }] }),
     "Shared with one person or group you can know of. You can see this.",
   );
+});
+
+// ---- Roles (issue #118): items on the map that grant their members what they may see, under conditions.
+
+/** Northwind's invoices, and who looks after which clients. */
+async function invoices(m: Awaited<ReturnType<typeof setup>>) {
+  await m.ok(OLIVE, "probe.facts", {
+    facts: [
+      ...node("i_small", "invoice", "Invoice 8, Acme", { amount: 4200, client: "c_acme", maker: ARI }),
+      ...node("i_big", "invoice", "Invoice 9, Bolt", { amount: 12_000, client: "c_bolt", maker: TESS }),
+      ...node("i_none", "invoice", "Invoice 10, no amount yet", { client: "c_bolt" }),
+      ["+", LEE, "clients", ["c_acme"]],
+    ],
+  });
+}
+const INVOICES = ["i_small", "i_big", "i_none"];
+
+test("roles: Approvers see invoices under 10,000; $me and $my.<field>; roles nest; undone, gone", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    await invoices(m);
+    const approvers = (await m.ok(OLIVE, "role.make", { title: "Approvers", grants: [{ can: "see", on: { kind: "invoice" }, when: { amount: { "<": 10_000 } } }] })).role as string;
+    const makers = (await m.ok(OLIVE, "role.make", { title: "Makers", grants: [{ can: "edit", on: { kind: "invoice" }, when: { maker: "$me" } }] })).role as string;
+    const managers = (await m.ok(OLIVE, "role.make", { title: "Account managers", grants: [{ can: "see", on: { kind: "invoice" }, when: { client: { in: "$my.clients" } } }] })).role as string;
+    assert.deepEqual(m.ids(await m.read(ARI).get(INVOICES)), [null, null, null], "in no role yet");
+    const joined = await m.invoke(OLIVE, "role.join", { actor: ARI, role: approvers });
+    assert.ok(joined.ok);
+    // Ari reads w_inv7's like: under 10,000 he sees, over it, nothing; with no amount, nothing.
+    assert.deepEqual(m.ids(await m.read(ARI).get(INVOICES)), ["i_small", null, null]);
+    assert.deepEqual(await m.can(ARI, INVOICES), ["see", null, null]);
+    assert.deepEqual((await m.read(ARI).of("invoice")).items.map((i) => i.id), ["i_small"]);
+    // $me: Tess made the big one, and may edit it; nothing else.
+    await m.ok(OLIVE, "role.join", { actor: TESS, role: makers });
+    assert.deepEqual(m.ids(await m.read(TESS).get(INVOICES)), [null, "i_big", null]);
+    assert.equal(await m.refused(TESS, "items.set", { id: "i_big", fields: { amount: 11_000 } }), "ok");
+    // $my.clients: Lee looks after Acme.
+    await m.ok(OLIVE, "role.join", { actor: LEE, role: managers });
+    assert.deepEqual(m.ids(await m.read(LEE).get(INVOICES)), ["i_small", null, null]);
+    // Roles nest: a role in Approvers has what Approvers grants.
+    const senior = (await m.ok(OLIVE, "role.make", { title: "Senior approvers" })).role as string;
+    await m.ok(OLIVE, "role.join", { actor: senior, role: approvers });
+    await m.ok(OLIVE, "role.join", { actor: UMA, role: senior });
+    assert.deepEqual(m.ids(await m.read(UMA).get(INVOICES)), ["i_small", null, null]);
+    // A member sees the role, and what it grants; others don't.
+    assert.equal((await m.read(ARI).get([approvers]))[0]?.id, approvers);
+    assert.equal((await m.read(SAM).get([approvers]))[0], null);
+    // Undone, gone.
+    await m.ok(OLIVE, "history.undo", { change: (joined as { change: string }).change });
+    assert.deepEqual(m.ids(await m.read(ARI).get(INVOICES)), [null, null, null]);
+    // A grant taken away: Lee no longer sees Acme's.
+    await m.ok(OLIVE, "role.ungrant", { role: managers, grant: 0 });
+    assert.deepEqual(m.ids(await m.read(LEE).get(INVOICES)), [null, null, null]);
+    assert.deepEqual(m.errors, []);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("roles are the owners' to make and change: anyone else is refused, however they write", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    await invoices(m);
+    const approvers = (await m.ok(OLIVE, "role.make", { title: "Approvers", grants: [{ can: "see", on: { kind: "invoice" } }] })).role as string;
+    await m.ok(OLIVE, "role.join", { actor: ARI, role: approvers });
+    assert.equal(await m.refused(ARI, "role.make", { title: "Mine" }), "share.denied");
+    assert.equal(await m.refused(ARI, "role.grant", { role: approvers, can: "edit", on: { kind: "invoice" } }), "share.denied");
+    // Adding someone needs share on the role, which only owners and admins have.
+    const lee = await m.invoke(OLIVE, "share.grant", { item: LEE, to: ARI, can: "see" });
+    assert.ok(lee.ok, JSON.stringify(lee));
+    assert.equal(await m.refused(ARI, "role.join", { actor: LEE, role: approvers }), "share.denied");
+    // Raw facts too: a role made by hand, or a member's grants changed.
+    assert.equal(await m.refused(SAM, "probe.facts", { facts: node("r_mine", "role", "Mine", { grants: [{ can: "share", on: { kind: "record" } }] }) }), "share.denied");
+    assert.equal(await m.refused(ARI, "probe.facts", { facts: [["-", approvers, "grants", [{ can: "see", on: { kind: "invoice" } }]], ["+", approvers, "grants", []]] }), "share.denied");
+    // Grants are checked: a level needs on; seeing never tests code, the input or links.
+    assert.equal(await m.refused(OLIVE, "role.grant", { role: approvers, can: "see" }), "role.grant");
+    assert.equal(await m.refused(OLIVE, "role.grant", { role: approvers, can: "see", on: { kind: "invoice" }, when: { $check: "books.limit" } }), "role.grant");
+    assert.equal(await m.refused(OLIVE, "role.grant", { role: approvers, can: "see", on: { kind: "invoice" }, when: { "links.approved_by": { ">": 1 } } }), "role.grant");
+    assert.equal(await m.refused(OLIVE, "role.grant", { role: approvers, can: "see", on: { kind: "invoice" }, when: { amount: { "~": 1 } } }), "role.grant");
+    assert.equal(await m.refused(OLIVE, "role.grant", { role: approvers, can: "see", on: { item: "w_nothing" } }), "role.grant");
+    assert.equal(await m.refused(OLIVE, "role.grant", { role: approvers, can: "approve" }), "role.grant");
+    assert.equal(await m.refused(OLIVE, "role.grant", { role: approvers, can: "books.approve", when: { "input.amount": { "<": 10 } } }), "ok");
+    assert.deepEqual(m.errors, []);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("a condition means the same in the database as in code: each kind of test, read both ways", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    await invoices(m);
+    const cases: Record<string, Json>[] = [
+      { amount: 4200 },
+      { amount: { "=": 4200.0 } },
+      { amount: { "!=": 4200 } },
+      { amount: { "<": 10_000 } },
+      { amount: { "<=": 12_000 } },
+      { amount: { ">": 4200 } },
+      { amount: { ">=": 4200, "<": 5000 } },
+      { client: { in: ["c_bolt", "c_none"] } },
+      { client: { in: "$my.clients" } },
+      { client: "$my.clients" },
+      { maker: "$me" },
+      { maker: { "!=": "$me" } },
+      { title: { ">": "Invoice 9" } },
+      { amount: { "<": "10000" } },
+      { status: "draft" },
+      {},
+    ];
+    const items = await m.read(OLIVE).get(INVOICES);
+    const lee = (await m.read(OLIVE).get([LEE]))[0]!.fields;
+    for (const when of cases) {
+      const r = (await m.ok(OLIVE, "role.make", { title: `Case ${JSON.stringify(when)}`, grants: [{ can: "see", on: { kind: "invoice" }, when }] })).role as string;
+      const joined = await m.invoke(OLIVE, "role.join", { actor: LEE, role: r });
+      const sql = m.ids(await m.read(LEE).get(INVOICES));
+      const me = [LEE, r];
+      const code = await Promise.all(items.map(async (it) => ((await holds(when, { fields: it!.fields, me, my: [lee] })) ? it!.id : null)));
+      assert.deepEqual(sql, code, `${JSON.stringify(when)}: ${sayWhen(when)}`);
+      await m.ok(OLIVE, "history.undo", { change: (joined as { change: string }).change });
+    }
+    assert.equal(sayWhen({ amount: { "<": 10_000 }, status: "draft", maker: "$me" }), "amount under 10,000, status is draft and maker is you");
+    assert.equal(sayWhen({ "links.approved_by": { "<": 2 } }), "fewer than 2 approved_by links");
+  } finally {
+    await m.stop();
+  }
+});
+
+// ---- Grants on actions (issue #118, step 2).
+
+test("grants on actions: Approvers approve under 10,000, refused over it in their words; held from everyone else; owners run any", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    await invoices(m);
+    // Before any grant names it, anyone who sees the invoice may run it.
+    assert.equal(await m.refused(ARI, "probe.pay", { id: "w_inv7" }), "ok");
+    const approvers = (await m.ok(OLIVE, "role.make", {
+      title: "Approvers",
+      grants: [
+        { can: "see", on: { kind: "invoice" }, when: { amount: { "<": 10_000 } } },
+        { can: "probe.approve", on: { kind: "invoice" }, when: { amount: { "<": 10_000 } } },
+      ],
+    })).role as string;
+    await m.ok(OLIVE, "role.join", { actor: ARI, role: approvers });
+    assert.equal(await m.refused(ARI, "probe.approve", { id: "i_small" }), "ok");
+    assert.equal((await m.read(ARI).links("i_small", { type: "approved_by", dir: "out" })).items.length, 1);
+    const big = await m.invoke(ARI, "probe.approve", { id: "i_big" });
+    assert.ok(!big.ok && big.refused.code === "share.denied", JSON.stringify(big));
+    assert.equal(big.refused.message, "“Approve an invoice” is for Approvers, on any invoice, when amount under 10,000.");
+    // Held: Sam is in no role that grants it, and is told so without a role's name.
+    const sam = await m.invoke(SAM, "probe.approve", { id: "r_h_sam" });
+    assert.ok(!sam.ok && /you are in none of them/.test(sam.refused.message) && !/Approvers/.test(sam.refused.message), JSON.stringify(sam));
+    // An item he can't see and one that isn't there are refused alike.
+    const [a, b] = [await m.invoke(SAM, "probe.approve", { id: "r_h_tess" }), await m.invoke(SAM, "probe.approve", { id: "r_none" })];
+    assert.deepEqual(a.ok ? null : a.refused.message, b.ok ? null : b.refused.message);
+    // The owner runs any.
+    assert.equal(await m.refused(OLIVE, "probe.approve", { id: "i_big" }), "ok");
+    // A prefix grants a plugin's actions: probe.* to Shareholders lets Sam pay, and approve, wherever he may.
+    const payers = (await m.ok(OLIVE, "role.make", { title: "Payers", grants: [{ can: "probe.*", on: { item: "r_h_sam" } }] })).role as string;
+    await m.ok(OLIVE, "role.join", { actor: "g_sh", role: payers });
+    assert.equal(await m.refused(SAM, "probe.approve", { id: "r_h_sam" }), "ok");
+    assert.equal(await m.refused(SAM, "probe.pay", { id: "r_val" }), "share.denied", "on reaches his holding only");
+    // An agent lent only see doesn't act with its person's grants.
+    const AGENT = "agent:ari-helper";
+    await m.ok(OLIVE, "probe.facts", { facts: node(AGENT, "actor", "Ari's agent", { kind: "agent", status: "active" }) });
+    await m.ok(ARI, "share.act_for", { agent: AGENT, can: "see" });
+    assert.equal(await m.refused(AGENT, "probe.approve", { id: "i_small" }), "share.denied");
+    await m.ok(ARI, "share.act_for", { agent: AGENT, can: "edit" });
+    assert.equal(await m.refused(AGENT, "probe.approve", { id: "i_small" }), "ok");
+    assert.deepEqual(m.errors, []);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("grants on actions: input., links. and a condition a plugin wrote in code; role.* lets an admin change roles", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    await invoices(m);
+    await m.ok(OLIVE, "probe.facts", { facts: [["+", UMA, "limit", 5000], ["+", TESS, "limit", 3000]] });
+    const limited = (await m.ok(OLIVE, "role.make", {
+      title: "Limited approvers",
+      grants: [
+        { can: "see", on: { kind: "invoice" } },
+        { can: "probe.approve", on: { kind: "invoice" }, when: { $check: "asks.within_limit" } },
+        { can: "probe.pay", on: { kind: "invoice" }, when: { "links.approved_by": { ">=": 1 } } },
+      ],
+    })).role as string;
+    await m.ok(OLIVE, "role.join", { actor: UMA, role: limited });
+    await m.ok(OLIVE, "role.join", { actor: TESS, role: limited });
+    assert.equal(await m.refused(UMA, "probe.approve", { id: "i_small" }), "ok", "4,200 is within Uma's 5,000");
+    const tess = await m.invoke(TESS, "probe.approve", { id: "i_small" });
+    assert.ok(!tess.ok && tess.refused.message === "“Approve an invoice” is for Limited approvers, on any invoice, when within their approval limit.", JSON.stringify(tess));
+    // Paying needs an approval first: counted on the map.
+    assert.equal(await m.refused(TESS, "probe.pay", { id: "i_big" }), "share.denied");
+    assert.equal(await m.refused(TESS, "probe.pay", { id: "i_small" }), "ok");
+    // A grant of role.* lets its members change roles, which no one else may.
+    const keepers = (await m.ok(OLIVE, "role.make", { title: "Role keepers", grants: [{ can: "role.*" }] })).role as string;
+    await m.ok(OLIVE, "role.join", { actor: ARI, role: keepers });
+    const made = await m.invoke(ARI, "role.make", { title: "Clerks" });
+    assert.ok(made.ok, JSON.stringify(made));
+    const granted = await m.invoke(ARI, "role.grant", { role: (made as unknown as { output: { role: string } }).output.role, can: "see", on: { kind: "invoice" } });
+    assert.ok(granted.ok, JSON.stringify(granted));
+    assert.equal(await m.refused(SAM, "role.make", { title: "Mine" }), "share.denied");
+    // And undo what they did.
+    assert.equal(await m.refused(ARI, "history.undo", { change: (granted as { change: string }).change }), "ok");
+    assert.equal(await m.refused(ARI, "history.undo", { change: (made as { change: string }).change }), "ok");
+    assert.deepEqual(m.errors, []);
+  } finally {
+    await m.stop();
+  }
+});
+
+// ---- Rules (issue #118, step 3): items that refuse a change, with their own words.
+
+test("rules: an invoice over 10,000 needs two approvals; the owner is bound too; stopped, undone, and never stopping a change to rules", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    await invoices(m);
+    const says = "An invoice over 10,000 needs two approvals.";
+    const made = await m.invoke(OLIVE, "rule.make", { says, applies: "probe.pay", on: { kind: "invoice" }, when: { amount: { ">=": 10_000 }, "links.approved_by": { "<": 2 } } });
+    assert.ok(made.ok, JSON.stringify(made));
+    const id = (made.output as { rule: string }).rule;
+    // The owner is refused, in the rule's words, and the refusal is recorded as the rule's.
+    const paid = await m.invoke(OLIVE, "probe.pay", { id: "i_big" });
+    assert.ok(!paid.ok && paid.refused.code === "rule.refused" && paid.refused.message === says && paid.refused.by.plugin === "rule", JSON.stringify(paid));
+    const refusals = (await m.as(OLIVE).get<ActionRefusals>("action.refusals").list({ by: "rule" })).items;
+    assert.equal(refusals[0]?.refused.message, says);
+    // Under 10,000 it doesn't hold; another action it doesn't apply to.
+    assert.equal(await m.refused(OLIVE, "probe.pay", { id: "i_small" }), "ok");
+    assert.equal(await m.refused(OLIVE, "items.set", { id: "i_big", fields: { note: "chased" } }), "ok");
+    // One approval: still refused; two: paid.
+    await m.ok(OLIVE, "probe.approve", { id: "i_big" });
+    assert.equal(await m.refused(OLIVE, "probe.pay", { id: "i_big" }), "rule.refused");
+    await m.ok(OLIVE, "probe.facts", { facts: link("ap_i_big_2", "approved_by", "i_big", TESS) });
+    assert.equal(await m.refused(OLIVE, "probe.pay", { id: "i_big" }), "ok");
+    // Links counted as the change leaves them: a change that adds the second approval and pays at once passes.
+    await m.ok(OLIVE, "probe.facts", { facts: node("i_huge", "invoice", "Invoice 11", { amount: 50_000 }) });
+    await m.ok(OLIVE, "probe.approve", { id: "i_huge" });
+    const both = await m.invoke(OLIVE, "probe.facts", { facts: [...link("ap_huge_2", "approved_by", "i_huge", TESS), ["+", "i_huge", "paid", true]] });
+    assert.ok(both.ok, JSON.stringify(both));
+    // Rules are owners' and admins' to make: Ari is refused.
+    assert.equal(await m.refused(ARI, "rule.make", { says: "No.", applies: "*", when: {} }), "share.denied");
+    assert.equal(await m.refused(OLIVE, "rule.make", { says: "No.", applies: "pay", when: {} }), "rule.wrong");
+    assert.equal(await m.refused(OLIVE, "rule.make", { says: "", applies: "*", when: {} }), "rule.wrong");
+    // A rule that refuses everything still lets rules be stopped.
+    const all = (await m.ok(OLIVE, "rule.make", { says: "The books are closed for the year.", applies: "*", when: {} })).rule as string;
+    assert.equal(await m.refused(OLIVE, "items.set", { id: "r_val", fields: { value: 1 } }), "rule.refused");
+    assert.equal(await m.refused(OLIVE, "rule.stop", { rule: all }), "ok");
+    assert.equal(await m.refused(OLIVE, "items.set", { id: "r_val", fields: { value: 1 } }), "ok");
+    // Stopped, it refuses nothing; the stop undone, it refuses again.
+    const stop = await m.invoke(OLIVE, "rule.stop", { rule: id });
+    await m.ok(OLIVE, "probe.facts", { facts: node("i_new", "invoice", "Invoice 12", { amount: 20_000 }) });
+    assert.equal(await m.refused(OLIVE, "probe.pay", { id: "i_new" }), "ok");
+    await m.ok(OLIVE, "history.undo", { change: (stop as { change: string }).change });
+    await m.ok(OLIVE, "probe.facts", { facts: node("i_new2", "invoice", "Invoice 13", { amount: 20_000 }) });
+    assert.equal(await m.refused(OLIVE, "probe.pay", { id: "i_new2" }), "rule.refused");
+    // Changed: from 10,000 to 30,000.
+    assert.equal(await m.refused(OLIVE, "rule.set", { rule: id, when: { amount: { ">=": 30_000 }, "links.approved_by": { "<": 2 } } }), "ok");
+    assert.equal(await m.refused(OLIVE, "probe.pay", { id: "i_new2" }), "ok");
+    assert.deepEqual(m.errors, []);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("rules: $me and a condition in code, tested on the item a link leads from", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    await invoices(m);
+    await m.ok(OLIVE, "probe.facts", { facts: [["+", TESS, "limit", 3000]] });
+    // No one approves what they made.
+    await m.ok(OLIVE, "rule.make", { says: "No one approves an invoice they made.", applies: "probe.approve", on: { kind: "invoice" }, when: { maker: "$me" } });
+    // Approvals past the approver's limit, by a condition the asks plugin wrote.
+    await m.ok(OLIVE, "rule.make", { says: "That is over your approval limit.", applies: "probe.approve", on: { kind: "invoice" }, when: { $check: "asks.over_limit" } });
+    const approvers = (await m.ok(OLIVE, "role.make", { title: "Approvers", grants: [{ can: "see", on: { kind: "invoice" } }, { can: "probe.approve", on: { kind: "invoice" } }] })).role as string;
+    await m.ok(OLIVE, "role.join", { actor: ARI, role: approvers });
+    await m.ok(OLIVE, "role.join", { actor: TESS, role: approvers });
+    const ari = await m.invoke(ARI, "probe.approve", { id: "i_small" });
+    assert.ok(!ari.ok && ari.refused.message === "No one approves an invoice they made.", JSON.stringify(ari));
+    const tess = await m.invoke(TESS, "probe.approve", { id: "i_small" });
+    assert.ok(!tess.ok && tess.refused.message === "That is over your approval limit.", JSON.stringify(tess));
+    // Within it, she approves.
+    await m.ok(OLIVE, "probe.facts", { facts: [["-", TESS, "limit", 3000], ["+", TESS, "limit", 5000]] });
+    assert.equal(await m.refused(TESS, "probe.approve", { id: "i_small" }), "ok");
+  } finally {
+    await m.stop();
+  }
+});
+
+// ---- The admin role (issue #118, step 4).
+
+test("the admin role: made with a shared map; admins share what they see, make roles and rules, see people; its grants stay; owners stay the way in", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    const [admin] = await m.read(OLIVE).get([ADMIN]);
+    assert.equal(admin?.fields.title, "Admins");
+    assert.equal(admin?.fields.admin, true);
+    // Before: Ari may edit the room, not share it, nor make roles.
+    assert.equal(await m.refused(ARI, "share.grant", { item: "r_val", to: TESS, can: "see" }), "share.denied");
+    assert.equal(await m.refused(ARI, "role.make", { title: "Clerks" }), "share.denied");
+    await m.ok(OLIVE, "role.join", { actor: ARI, role: ADMIN });
+    // An admin shares whatever he sees, makes roles and rules, and sees the people to put in them.
+    assert.equal(await m.refused(ARI, "share.grant", { item: "r_val", to: TESS, can: "see" }), "ok");
+    const clerks = (await m.ok(ARI, "role.make", { title: "Clerks", grants: [{ can: "see", on: { item: "w_books" } }] })).role as string;
+    assert.equal((await m.read(ARI).get([SAM]))[0]?.id, SAM);
+    assert.equal(await m.refused(ARI, "role.join", { actor: SAM, role: clerks }), "ok");
+    assert.equal(await m.refused(ARI, "rule.make", { says: "Not on Sundays.", applies: "probe.pay", when: { day: "Sunday" } }), "ok");
+    // But he doesn't see everything: the owner's plan is still hers.
+    assert.equal((await m.read(ARI).get(["w_plan"]))[0], null);
+    // The admin role's own grants stay; a role written by hand is refused even to an admin.
+    assert.equal(await m.refused(ARI, "role.ungrant", { role: ADMIN, grant: 0 }), "role.admin");
+    assert.equal(await m.refused(ARI, "probe.facts", { facts: [["+", clerks, "note", "by hand"]] }), "share.denied");
+    assert.equal(await m.refused(ARI, "role.make", { title: "Fake admins", id: ADMIN }), "role.admin");
+    // Owners stay the way in: Ari can't take Olive out of anything, and she runs all of it.
+    assert.equal(await m.refused(OLIVE, "role.leave", { actor: ARI, role: ADMIN }), "ok");
+    assert.equal(await m.refused(ARI, "role.make", { title: "Again" }), "share.denied");
+    assert.deepEqual(m.errors, []);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("a map with no owners has no admin role: it is open, as before", async () => {
+  const m = await setup(null);
+  try {
+    assert.equal((await m.read(OLIVE).get([ADMIN]))[0], null);
+  } finally {
+    await m.stop();
+  }
+});
+
+// ---- What the page shows (issue #118, step 5).
+
+test("who can see this names the role and its condition; share.roles and rule.list say roles and rules in words", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    await invoices(m);
+    const approvers = (await m.ok(OLIVE, "role.make", { title: "Approvers", grants: [{ can: "see", on: { kind: "invoice" }, when: { amount: { "<": 10_000 } } }, { can: "probe.approve", on: { kind: "invoice" } }] })).role as string;
+    await m.ok(OLIVE, "role.join", { actor: ARI, role: approvers });
+    type Who = Parameters<typeof sayWho>[0];
+    const ari = (await m.ok(ARI, "share.who", { item: "i_small" })) as unknown as Who;
+    assert.deepEqual(ari.roles!.map((r) => sayRole(r)), ["Approvers: can see any invoice when amount under 10,000. You're in it."]);
+    assert.equal(sayWho(ari), "Shared with one role you can know of. You can see this.");
+    // Over 10,000 the grant doesn't hold, so it isn't named; Olive, who may share it, sees every role that reaches it.
+    assert.deepEqual(((await m.ok(OLIVE, "share.who", { item: "i_big" })) as unknown as Who).roles, []);
+    assert.equal(((await m.ok(OLIVE, "share.who", { item: "i_small" })) as unknown as Who).roles!.length, 1);
+    // Sam isn't in it, and may not share the room: he isn't told of roles he isn't in.
+    assert.deepEqual(((await m.ok(SAM, "share.who", { item: "r_val" })) as unknown as Who).roles, []);
+    // The Roles view: Ari sees his role and that he may not change it; Olive may.
+    const r = (await m.ok(ARI, "share.roles", {})) as unknown as { may: boolean; roles: { name: string; grants: { words: string }[]; members: { you: boolean }[] }[] };
+    assert.equal(r.may, false);
+    assert.deepEqual(r.roles.map((x) => [x.name, x.grants.map((g) => g.words), x.members.map((y) => y.you)]), [
+      ["Approvers", ["can see any invoice when amount under 10,000", "may run probe.approve on any invoice"], [true]],
+    ]);
+    assert.equal(((await m.ok(OLIVE, "share.roles", {})) as { may: boolean }).may, true);
+    // Rules in words, the ones on first; Ari, not an admin, may not list them.
+    await m.ok(OLIVE, "rule.make", { says: "An invoice over 10,000 needs two approvals.", applies: "probe.pay", on: { kind: "invoice" }, when: { amount: { ">=": 10_000 }, "links.approved_by": { "<": 2 } } });
+    const rules = (await m.ok(OLIVE, "rule.list", {})) as { rules: { words: string; stopped: boolean }[] };
+    assert.deepEqual(rules.rules.map((x) => x.words), ["probe.pay on any invoice, when amount at least 10,000 and fewer than 2 approved_by links"]);
+    assert.equal(await m.refused(ARI, "rule.list", {}), "share.denied");
+    // Taken back, the share is gone at once.
+    const given = await m.ok(OLIVE, "share.grant", { item: "w_plan", to: TESS, can: "see" });
+    await m.ok(OLIVE, "share.revoke", { link: given.link });
+    assert.equal((await m.read(TESS).get(["w_plan"]))[0], null);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("the Roles view's words: members, and a condition from its form", () => {
+  assert.equal(sayMembers([]), "No one yet");
+  assert.equal(sayMembers(["Ari"]), "Ari");
+  assert.equal(sayMembers(["Ari", "Lee"]), "Ari and Lee");
+  assert.equal(sayMembers(["Ari", "Lee", "Uma", "Sam"]), "Ari, Lee and 2 more");
+  assert.deepEqual(whenOf("amount", "<", "10000"), { amount: { "<": 10_000 } });
+  assert.deepEqual(whenOf("status", "=", "draft"), { status: "draft" });
+  assert.deepEqual(whenOf("client", "in", "c_acme, c_bolt"), { client: { in: ["c_acme", "c_bolt"] } });
+  assert.deepEqual(whenOf("client", "in", "$my.clients"), { client: { in: "$my.clients" } });
+  assert.equal(whenOf("", "<", "1"), undefined);
 });
