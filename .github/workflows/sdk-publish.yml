@@ -1,0 +1,55 @@
+name: SDK publish
+
+# Publishes the SDK package to npm when the owner pushes a tag
+# `sdk-v<version>` (e.g. sdk-v0.1.0) on a commit of main: built from that
+# commit (scripts/sdk-package.ts), tried as a member tries it
+# (scripts/sdk-smoke.ts), then published with provenance. Nothing else
+# starts it.
+#
+# It runs in the GitHub environment `npm`: give it required reviewers
+# there, and each publish waits for a yes. npm takes it either by trusted
+# publishing (this repository and workflow named on the package's npm
+# settings, no token kept anywhere), or by an `NPM_TOKEN` secret of that
+# environment, a granular token for this package alone.
+
+on:
+  push:
+    tags: ["sdk-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing, and provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      - name: Only a commit of main is published
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "the tag $GITHUB_REF_NAME isn't on main"; exit 1; }
+      - name: Build, at the tag's version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/sdk-package.ts "$RUNNER_TEMP/sdk" --version "${TAG#sdk-v}" --pack
+      - run: node scripts/sdk-smoke.ts "$RUNNER_TEMP/sdk"
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g "npm@^11.5.1"
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish "$RUNNER_TEMP"/sdk/*.tgz --access public --provenance
