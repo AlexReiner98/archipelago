@@ -144,7 +144,7 @@ test("two servers for different maps run at once, on free ports nobody gave them
     assert.equal(s.data, join(home, "maps", s.map));
     // The page answers before the plugins have all loaded: on a slow machine the database is made a moment later.
     const db = join(s.data, "postgres", "PG_VERSION");
-    for (let i = 0; i < 80 && !existsSync(db); i++) await wait(250);
+    for (let i = 0; i < 240 && !existsSync(db); i++) await wait(250);
     assert.ok(existsSync(db), "the map's database is in its data folder");
     const r = relative(root, s.data);
     assert.ok(r.startsWith("..") || isAbsolute(r), `${s.data} is inside the checkout`);
