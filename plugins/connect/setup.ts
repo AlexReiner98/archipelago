@@ -60,6 +60,8 @@ export interface Setup {
   folder?: string;
   /** Where the checkout's own files reach this server: one session from a terminal that writes nothing (`FOLDER`). */
   session?: string;
+  /** Behind a host: folders are on each member's own machine, connected by naming them (`connect.here { folder }`). */
+  remote?: boolean;
 }
 
 

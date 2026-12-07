@@ -24,7 +24,7 @@ change:
 | Action | Does |
 |---|---|
 | `signin.invite { email, name? }` | Makes the person (or makes them active again), the account and its link: one change set. With passkeys, answers `link`, `signin/invite#<code>` under the bridge: a secret, for them alone, good once, for a week |
-| `signin.remove { person }` | Takes away the account and its link and makes the person inactive: one change set. Every session of theirs ends at once, and the bridge closes their streams. Not yourself |
+| `signin.remove { person }` | Takes away the account and its link, and every `acts_for` that leads to them, and makes the person inactive: one change set. Every session of theirs ends at once, and the bridge closes their streams; no agent acts for them, so their connected folders' runs act for no one. Undone, it all comes back. Not yourself |
 | `signin.me {}` | Who the call is for: person, name, email, owner, and `sees`: `all`, or `shared` for someone who isn't an owner of a map with owners; or `signed_in: false` |
 | `signin.people {}` | Each account (at most 200) |
 

@@ -115,6 +115,7 @@ const connect: Plugin = {
     const own = !config.token && !config.script && !config.command ? folderSession(mcp) : undefined;
     const here = own && { ...own, folder: checkout };
     if (here) Object.assign(made, here);
+    if (config.remote) made.remote = true;
 
     register.register({
       name: SETUP,

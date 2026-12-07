@@ -219,9 +219,30 @@ An `acts_for` with `on` (a list of items) gives the agent the person's
 rights on those items and what is part of them only. A group's maker may
 share it, and so add people to it. A map's config may name agents that act
 for a person without a link (`agents`): the server names Claude Code on its
-own machine for the person at it. An agent's run in a connected folder acts
-for the person who connected it (decided 7 Dec 2026): on the server's own
-machine that is the person at it, who connects its folders.
+own machine for the person at it.
+
+An agent's run in a connected folder acts for the person who connected it
+(decided 7 Dec 2026), with their rights and no more (edition 20):
+
+- A connection has an agent of its own, `agent:<connection>`. Connecting a
+  folder writes an `acts_for` from it to whoever connects, in the same
+  change set: undone like any, seen by the person. An agent that connects
+  a folder lends it its own rights, which are its person's at most.
+- A run in the folder acts as that agent, asked once a run of the plugin
+  that keeps connections (`connect.runs_as`). A run a host in front names a
+  person for acts so only in a folder whose agent acts for that person
+  alone; anywhere else it acts for no one, never as the agent the config
+  lends the person at the machine. Two people's folders of the same name
+  are each their own.
+- Taken away, it ends at once: disconnecting the folder takes the lending
+  away, as `share.revoke` of it does, and removing the person from the map
+  (`signin.remove`) takes away every `acts_for` that leads to them.
+- A run in a folder connected before connections had agents, or in none,
+  on the server's own machine, acts for the person at it, as before.
+
+Shares given to a folder's agent itself (`shared_with`, `member_of`) add
+to what its runs may, as they would to any agent's: that is sharing, by
+someone who may share.
 
 The exchange needs nothing more: a run is its person's, and
 `exchange.person` gives each person only their own runs (edition 17). An

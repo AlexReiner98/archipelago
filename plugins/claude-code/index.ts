@@ -105,6 +105,12 @@ export const HOOKLESS =
   "claude --settings plugins/claude-code/settings.json --mcp-config plugins/claude-code/mcp.json. Keep asking until a session with the hooks starts. A chat client that has no hooks can go on as it is. " +
   "Keep one MCP session open for the whole run: each new one is a run of its own, ended after a quiet while.";
 
+/**
+ * The connect plugin's answer to which agent a run in a folder acts as (plugins/connect): the agent of the folder's
+ * connection, which acts for whoever connected it. Absent, every run acts as the adapter's own agent.
+ */
+export const RUNS_AS = "connect.runs_as";
+
 /** The transcript plugin's action for a page a hook sent (plugins/transcript). */
 const TAKE = "transcript.take";
 
@@ -147,6 +153,8 @@ interface Session {
 }
 
 interface RunState extends RunPort {
+  /** Who the run acts as: its folder's agent (connect.runs_as), else the adapter's own; no one's for a person a host named. */
+  actor: Actor;
   /** `action.invoke` from the run's context: the agent's `act` calls. */
   invoke: ActionInvoke;
   /** Hooks of one run are handled one at a time, in the order they came. */
@@ -282,11 +290,37 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
       return owner === (person ?? "");
     };
 
+    /** Who each run acts as, settled when it is first heard from (`actorFor`). */
+    const actorOfRun = new Map<string, Actor>();
+    const ask = ctx.get<ActionInvoke>("action.invoke");
+    /**
+     * Who a run acts as, asked once, when it is first heard from: the agent of its folder's connection (connect.runs_as),
+     * which acts for whoever connected the folder. With a person a host in front named, only their own connection's;
+     * none, an agent of no one, never the adapter's own, which config may lend the person at this machine.
+     */
+    const actorFor = async (input: HookInput): Promise<Actor> => {
+      const person = input.archipelago_person;
+      if (typeof input.cwd === "string" && input.cwd && actions.list().some((a) => a.name === RUNS_AS)) {
+        const out = await ask
+          .invoke({
+            action: RUNS_AS,
+            input: { folder: input.cwd, ...(person ? { person: `person:${person}` } : {}) },
+            authority: { of: "agent", basis: "a run's first hook names its folder" },
+            reason: "Which agent this run acts as",
+          })
+          .catch(() => undefined);
+        const agent = out?.ok ? (out.output as { agent?: unknown } | null)?.agent : undefined;
+        if (typeof agent === "string" && agent) return { id: agent, kind: "agent" };
+      }
+      return person ? { id: `${actor.id}:unconnected:${person}`, kind: "agent" } : actor;
+    };
+
     const runOf = (session: string): RunState => {
       let state = runs.get(session);
       if (!state) {
-        const runCtx = ctx.intercept({ [META.actor]: actor, [META.run]: session });
-        state = { agent: runCtx.get<AgentRun>("agent.run"), invoke: runCtx.get<ActionInvoke>("action.invoke"), begun: false, seen: new Set(), queue: Promise.resolve() };
+        const as = actorOfRun.get(session) ?? actor;
+        const runCtx = ctx.intercept({ [META.actor]: as, [META.run]: session });
+        state = { actor: as, agent: runCtx.get<AgentRun>("agent.run"), invoke: runCtx.get<ActionInvoke>("action.invoke"), begun: false, seen: new Set(), queue: Promise.resolve() };
         runs.set(session, state);
       }
       return state;
@@ -300,7 +334,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
         lastHearing = key;
       }
       const next = state.queue.then(() => handle(input, state, {
-        actor,
+        actor: state.actor,
         ...(files ? { lastReply, transcript, transcriptFrom } : { lastReply: unread, transcript: unread, transcriptFrom: unread }),
         recorded,
         loadedSaid,
@@ -457,7 +491,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
       const agent = clientActor(client);
       const run = `mcp-${id}`;
       const runCtx = ctx.intercept({ [META.actor]: agent, [META.run]: run });
-      const state: RunState = { agent: runCtx.get<AgentRun>("agent.run"), invoke: runCtx.get<ActionInvoke>("action.invoke"), begun: false, seen: new Set(), queue: Promise.resolve() };
+      const state: RunState = { actor: agent, agent: runCtx.get<AgentRun>("agent.run"), invoke: runCtx.get<ActionInvoke>("action.invoke"), begun: false, seen: new Set(), queue: Promise.resolve() };
       owns(run, person);
       sessions.set(id, { run, actor: agent, client: agent.id, state, last: Date.now(), ...(person ? { person } : {}) });
       return id;
@@ -503,7 +537,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
           if (seen && toolUseId) hearing.delete(toolUseId);
           if (!session) return undefined;
           const state = runOf(session);
-          return { run: session, actor, agent: state.agent, invoke: state.invoke, ...(seen ? { hooked: true } : {}) };
+          return { run: session, actor: state.actor, agent: state.agent, invoke: state.invoke, ...(seen ? { hooked: true } : {}) };
         },
         tools: () => [...tools.values()],
         // The hooks record this call; the calls it makes are recorded here. A guessed run gets none: they might be another's.
@@ -548,6 +582,8 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
           // A run, or a subagent's in a session, is driven only by the person it began with.
           const key = runIdOf(input);
           if (!owns(input.session_id, person) || !owns(key, person)) return send(res, 403, { error: "this run is another person's" });
+          // Who it acts as, settled once, from its folder and its person.
+          if (!runs.has(key) && !actorOfRun.has(key)) actorOfRun.set(key, await actorFor(input));
           res.setHeader(TRANSCRIPT_HEADER, await pageAnswer(input, page).catch(() => "send 0"));
           // A path on the session's machine means nothing here: it isn't kept as the run's fact.
           if (!files) {

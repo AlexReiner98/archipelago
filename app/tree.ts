@@ -106,7 +106,8 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     { id: "items", plugin: "plugins/items/index.ts" },
     // Who may see and change what (plugins/share): enforced in the database on a shared map, whose owners sign-in names;
     // one person's own map names none, and stays open.
-    // Claude Code's runs in this machine's connected folders act for the person at it (its adapter answers only here).
+    // A connected folder's runs act for whoever connected it (plugins/connect, its agent's acts_for); a run in a folder
+    // no one connected, on this machine, acts for the person at it (its adapter answers only here).
     {
       id: "share",
       plugin: "plugins/share/index.ts",
@@ -143,8 +144,9 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     { id: "origin", plugin: "plugins/origin/index.ts" },
     // What a person copies to connect Claude Code: the adapter as this machine reaches it. A host in front sets its own.
     // A folder's sessions are connected from the page, as an item; its files written only by a server that writes and
-    // has no host in front (a host never writes hooks into folders on its own machine).
-    { id: "connect", plugin: "plugins/connect/index.ts", config: { hook: `http://127.0.0.1:${PAGE + 1}/hook`, mcp: `http://127.0.0.1:${PAGE + 1}/mcp`, writes: write && !hosted, ...(checkout ? { folder: checkout } : {}), ...(map ? { map } : {}) } },
+    // has no host in front (a host never writes hooks into folders on its own machine). Behind a host, a folder is on a
+    // member's machine: connecting it records whom its runs act for, the member copies the setup there.
+    { id: "connect", plugin: "plugins/connect/index.ts", config: { hook: `http://127.0.0.1:${PAGE + 1}/hook`, mcp: `http://127.0.0.1:${PAGE + 1}/mcp`, writes: write && !hosted, ...(hosted ? { remote: true } : {}), ...(checkout ? { folder: checkout } : {}), ...(map ? { map } : {}) } },
     {
       id: "connect-write",
       plugin: "plugins/connect/write.ts",
