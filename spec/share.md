@@ -92,3 +92,11 @@ A page that follows the map reads its copy again when a share, a
 membership or a lending is given or taken away (a `shared_with`,
 `member_of` or `acts_for` set), and reads again an item taken out of a
 whole (a `part_of` taken away), dropping it when the read gives nothing.
+
+What a plugin sees follows from where it runs. On the server it reads the
+database directly: a call someone makes reads as them (`caller.as`), and
+its own work, with no one asking, as itself (`plugin:<id>`), which sees
+every item. In the page it reads through the bridge as the person there.
+A box reads as its own agent, `box:<folder>` (spec/box.md), and on a map
+with owners sees only what is shared or lent to it. The Plugins view says
+this on each plugin's page.

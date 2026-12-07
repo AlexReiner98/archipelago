@@ -20,6 +20,7 @@ import record from "../plugins/record/index.ts";
 import schema from "../plugins/schema/index.ts";
 import signin, { type SignInConfig } from "../plugins/signin/index.ts";
 import { checkAsserted, checkMade } from "../plugins/signin/passkey.ts";
+import { lineOf } from "../plugins/signin/view.ts";
 import types from "../plugins/types/index.ts";
 
 const ISSUER = "https://id.example.org";
@@ -165,7 +166,7 @@ test("an owner signs in through the host, invites someone who signs in with a pa
     const olive = cookieOf(backed);
     assert.match(olive, /archipelago_session=/);
     const me = await call(olive, "signin.me", {});
-    assert.deepEqual(me.value.output, { signed_in: true, person: "person:olive@example.org", name: "olive@example.org", email: "olive@example.org", owner: true });
+    assert.deepEqual(me.value.output, { signed_in: true, person: "person:olive@example.org", name: "olive@example.org", email: "olive@example.org", owner: true, sees: "all" });
 
     // Someone the provider vouches for but no one invited: refused.
     const s2 = await fetch(url("/signin/oidc"), { redirect: "manual" });
@@ -195,7 +196,12 @@ test("an owner signs in through the host, invites someone who signs in with a pa
     const signedIn = await post("/signin/passkey/verify", { hold: o2.hold, ...key.use(o2.challenge) });
     assert.ok(signedIn.json.ok, JSON.stringify(signedIn.json));
     const pat = signedIn.cookie;
-    assert.equal((await call(pat, "signin.me", {})).value.output.person, "person:pat@example.org");
+    const patMe = (await call(pat, "signin.me", {})).value.output;
+    assert.equal(patMe.person, "person:pat@example.org");
+    // Pat isn't an owner of a map with owners: Pat sees only what is shared, and the top bar says so.
+    assert.equal(patMe.sees, "shared");
+    assert.equal(lineOf(patMe)!.text, "Signed in as Pat: you see what's shared with you");
+    assert.equal(lineOf({ ...patMe, sees: "all" })!.text, "Signed in as Pat");
     // Pat isn't an owner: can't invite.
     assert.equal((await call(pat, "signin.invite", { email: "sam@example.org" })).value.refused.code, "signin.not_owner");
     // The host's header still names people, and wins over a session.

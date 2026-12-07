@@ -216,14 +216,14 @@ const signin: Plugin<SignInConfig> = {
     register.register({
       name: "signin.me",
       title: "Who is signed in",
-      doc: "Who this call is for, as sign-in knows them: their person, name and email; signed_in false when no one signed in made it. Writes nothing.",
+      doc: "Who this call is for, as sign-in knows them: their person, name and email, whether they are an owner, and what they see (`all`, or `shared`: only what is shared with them, on a map with owners); signed_in false when no one signed in made it. Writes nothing.",
       input: { type: "object", properties: {} },
       async run(_input, actx) {
         const a = actx.caller.actor;
         const email = a?.kind === "person" && a.id.startsWith("person:") ? emailOf(a.id) : undefined;
         const s = email && EMAIL.test(email) ? await standing(email) : undefined;
         if (!s) return { signed_in: false, ways: [...(oidc ? ["oidc"] : []), ...(config.passkey ? ["passkey"] : [])] };
-        return { signed_in: true, person: s.person.id, name: String(s.person.fields.title ?? email), email: email!, owner: owners.has(email!) };
+        return { signed_in: true, person: s.person.id, name: String(s.person.fields.title ?? email), email: email!, owner: owners.has(email!), sees: owners.size && !owners.has(email!) ? "shared" : "all" };
       },
     });
     register.register({

@@ -21,6 +21,9 @@ import items from "../plugins/items/index.ts";
 import links from "../plugins/links/index.ts";
 import record from "../plugins/record/index.ts";
 import share from "../plugins/share/index.ts";
+import { sayWho } from "../plugins/share/view.ts";
+import { sightOf } from "../plugins/share/sight-view.ts";
+import type { PluginDoc } from "../plugins/docs/read.ts";
 import types from "../plugins/types/index.ts";
 import work from "../plugins/work/index.ts";
 
@@ -441,4 +444,26 @@ test("refusals: a person who doesn't see the whole map is given only their own; 
   } finally {
     await m.stop();
   }
+});
+
+test("the page says whose items a plugin sees, by where it runs, and who sees an item", () => {
+  const doc = (d: Partial<PluginDoc>) => ({ id: "x", side: "server", state: "on", position: [0], inject: [], provides: [], actions: [], places: [], ...d }) as PluginDoc;
+  const server = sightOf(doc({ entries: [{ id: "x", side: "server", off: false }] }));
+  assert.equal(server.length, 1);
+  assert.match(server[0]!, /only what they see/);
+  assert.match(server[0]!, /on its own.*every item/);
+  assert.deepEqual(sightOf(doc({ side: "page" })), ["In the page, it reads the map as you, through the server: it sees only what you see."]);
+  // A card with both sides says both.
+  assert.equal(sightOf(doc({ entries: [{ id: "a", side: "server", off: false }, { id: "b", side: "page", off: false }] })).length, 2);
+  // A box reads as its own agent, never as the person at the page.
+  const box = sightOf(doc({ side: "page", config: { plugin: "ledger", boxes: [], origin: "http://127.0.0.1:5283" } }));
+  assert.match(box[0]!, /box:ledger, never as you/);
+
+  const who = { item: "r_val", owner: false, enforced: true, shared: [] };
+  assert.match(sayWho({ ...who, enforced: false, you: "share" }), /Everyone on this map sees everything/);
+  assert.equal(sayWho({ ...who, owner: true, you: "share" }), "Only the map's owners see this.");
+  assert.equal(
+    sayWho({ ...who, you: "see", shared: [{ link: "l1", to: "g_sh", name: "Shareholders", can: "see", through: "r_room", through_name: "Shareholders' room" }] }),
+    "Shared with one person or group you can know of. You can see this.",
+  );
 });

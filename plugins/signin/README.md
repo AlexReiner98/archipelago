@@ -25,7 +25,7 @@ change:
 |---|---|
 | `signin.invite { email, name? }` | Makes the person (or makes them active again), the account and its link: one change set. With passkeys, answers `link`, `signin/invite#<code>` under the bridge: a secret, for them alone, good once, for a week |
 | `signin.remove { person }` | Takes away the account and its link and makes the person inactive: one change set. Every session of theirs ends at once, and the bridge closes their streams. Not yourself |
-| `signin.me {}` | Who the call is for: person, name, email, owner; or `signed_in: false` |
+| `signin.me {}` | Who the call is for: person, name, email, owner, and `sees`: `all`, or `shared` for someone who isn't an owner of a map with owners; or `signed_in: false` |
 | `signin.people {}` | Each account (at most 200) |
 
 Owners (`owners`, by email) may invite and remove, as may the person at a
@@ -65,8 +65,10 @@ signed in to is sent there by the bridge client (`/caps` says `signin`).
 | `POST /signin/out` | Sign out |
 | `GET /signin/me` | `{ person }` or `{ person: null }` |
 
-In the page's top bar ([view.ts](view.ts)): "Signed in as Pat", ticked; a
-click opens the sign-in page. Nothing on a map no one signs in to.
+In the page's top bar ([view.ts](view.ts)): "Signed in as Pat", ticked,
+and to someone who sees only what is shared with them, "Signed in as Pat:
+you see what's shared with you"; a click opens the sign-in page. Nothing
+on a map no one signs in to.
 
 ## Config
 

@@ -8,7 +8,8 @@ plugin.**
 | File | Runs | What it is |
 |---|---|---|
 | [index.ts](index.ts) | server | Three kinds of link, the flavour `group`, the database's functions and policy, a check on every change set, six actions, `share.can`. Injects `graph.db`, `graph.stage`, `graph.read`, `action.register`, `types.define` |
-| [view.ts](view.ts) | page | **Share…** on the item page. Injects `here.read`, `slot.fill`, `action.invoke` |
+| [view.ts](view.ts) | page | **Share…** on the item page: who can see it and why (directly, or through what it is part of). Injects `here.read`, `slot.fill`, `action.invoke` |
+| [sight-view.ts](sight-view.ts) | page | On each plugin's page in Plugins, **Whose items it sees**: on the server, what the person asking sees, and every item when it works on its own; in the page, what you see; a box, what is shared with its agent `box:<folder>`. Injects `slot.fill` |
 
 ## On the map
 
