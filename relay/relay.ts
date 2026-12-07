@@ -17,7 +17,7 @@
 import { proxy } from "../plugins/claude-code/proxy.ts";
 import { homeOf } from "../plugins/claude-code/registry.ts";
 import { repoOf, routeOf, routeWords, type Repo } from "./routes.ts";
-import { forget, record, type Session } from "./sessions.ts";
+import { forget, markSeen, record, sessionOf, type Session } from "./sessions.ts";
 
 type Msg = { jsonrpc: "2.0"; id?: string | number | null; method?: string; params?: any };
 
@@ -38,13 +38,16 @@ export function relay({ send, folder = process.cwd(), repo, home = homeOf(), pid
   const key = r?.key;
   const session: Session = { pid, folder: r?.root ?? folder, ...(key ? { repo: key } : {}), started: new Date().toISOString() };
   record(session, home);
+  if (key) markSeen(key, home);
+  /** This session's own choice, read again at each call (the Connections page sets it). */
+  const own = () => sessionOf(pid, home)?.map;
   const p = proxy({
     home,
     send,
     ...(poll ? { poll } : {}),
-    map: () => routeOf(key, home).map,
+    map: () => routeOf(key, home, own()).map,
     missing: () => {
-      const route = routeOf(key, home);
+      const route = routeOf(key, home, own());
       const words = routeWords(route, key);
       return route.map ? `The map ${route.map} isn't running (${words})` : `This session reaches no map: ${words}`;
     },
@@ -55,7 +58,8 @@ export function relay({ send, folder = process.cwd(), repo, home = homeOf(), pid
         const client = msg.params?.clientInfo?.name;
         if (typeof client === "string" && client && client !== session.client) {
           session.client = client.slice(0, 64);
-          record(session, home);
+          const map = own();
+          record({ ...session, ...(map ? { map } : {}) }, home);
         }
       }
       return p.handle(msg as never);

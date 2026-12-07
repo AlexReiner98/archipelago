@@ -9,8 +9,8 @@
  * A repository with no remote is known by its folder (the common git folder,
  * so its worktrees count as it). A folder outside git has no entry.
  *
- * The route, in order: the repository's own entry (a map, or `off`), else
- * the default map, which is the switch (`<home>/current`, `npm run map --
+ * The route, in order: the session's own choice (sessions.ts), else the
+ * repository's own entry (a map, or `off`), else the default map, which is the switch (`<home>/current`, `npm run map --
  * use <name>`), else none.
  *
  * Plain Node, no imports from the repository but the registry.
@@ -99,7 +99,7 @@ export function repoOf(folder: string, run: Git = git): Repo | undefined {
   return { key: folderKey(common ? dirname(common) : root), root };
 }
 
-export type Why = "repo" | "off" | "default" | "none";
+export type Why = "session" | "repo" | "off" | "default" | "none";
 
 export interface Route {
   /** The map reached; absent when none is. */
@@ -107,8 +107,14 @@ export interface Route {
   why: Why;
 }
 
-/** Where a repository's sessions go now (`repo` absent: a folder outside git). */
-export function routeOf(repo: string | undefined, home = homeOf()): Route {
+/**
+ * Where a repository's sessions go now (`repo` absent: a folder outside git).
+ * `session`: one session's own choice (a map, or `off`), set on the
+ * Connections page; it comes before the repository's.
+ */
+export function routeOf(repo: string | undefined, home = homeOf(), session?: string): Route {
+  if (session === OFF) return { why: "off" };
+  if (session && MAP_NAME.test(session)) return { map: session, why: "session" };
   const own = repo ? readConnections(home).repos[repo] : undefined;
   if (own === OFF) return { why: "off" };
   if (own) return { map: own, why: "repo" };
@@ -120,6 +126,8 @@ export function routeOf(repo: string | undefined, home = homeOf()): Route {
 export function routeWords(r: Route, repo: string | undefined): string {
   const what = repo ? (repo.startsWith("dir:") ? `the folder ${repo.slice(4)}` : repo) : "this folder";
   switch (r.why) {
+    case "session":
+      return `this session reaches map ${r.map}, chosen for it alone`;
     case "repo":
       return `${what} reaches map ${r.map}`;
     case "default":

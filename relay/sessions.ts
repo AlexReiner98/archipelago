@@ -6,7 +6,7 @@
  *
  * Plain Node, no imports from the repository but the registry.
  */
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { alive, homeOf } from "../plugins/claude-code/registry.ts";
 
@@ -18,6 +18,8 @@ export interface Session {
   folder: string;
   /** Its repository's key (routes.ts); absent outside git. */
   repo?: string;
+  /** This session's own map, or `off`, chosen on the Connections page; it comes before its repository's. */
+  map?: string;
   started: string;
 }
 
@@ -28,6 +30,45 @@ const fileOf = (pid: number, home: string) => join(sessionsDir(home), `${pid}.js
 export function record(s: Session, home = homeOf()): void {
   mkdirSync(sessionsDir(home), { recursive: true });
   writeFileSync(fileOf(s.pid, home), `${JSON.stringify(s)}\n`);
+}
+
+/** One session's file, whether or not its process is there. */
+export function sessionOf(pid: number, home = homeOf()): Session | undefined {
+  try {
+    const s = JSON.parse(readFileSync(fileOf(pid, home), "utf8")) as Session;
+    return s.pid === pid ? s : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Sets a session's own map (or `off`), or takes it back (`undefined`); false when there is no such session. */
+export function setSessionMap(pid: number, map: string | undefined, home = homeOf()): boolean {
+  const s = sessionOf(pid, home);
+  if (!s) return false;
+  if (map === undefined) delete s.map;
+  else s.map = map;
+  record(s, home);
+  return true;
+}
+
+/** The repositories a relay has run in, each with when it last started there: `<home>/seen.json`. */
+export const seenFile = (home = homeOf()) => join(home, "seen.json");
+export function seen(home = homeOf()): Record<string, string> {
+  try {
+    const j = JSON.parse(readFileSync(seenFile(home), "utf8")) as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(j).filter((e): e is [string, string] => typeof e[1] === "string"));
+  } catch {
+    return {};
+  }
+}
+/** Notes a repository as seen now; the 200 seen most recently are kept. */
+export function markSeen(key: string, home = homeOf(), at = new Date().toISOString()): void {
+  const all = { ...seen(home), [key]: at };
+  const kept = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].localeCompare(a[1])).slice(0, 200));
+  mkdirSync(home, { recursive: true });
+  writeFileSync(`${seenFile(home)}.${process.pid}.tmp`, `${JSON.stringify(kept, null, 2)}\n`);
+  renameSync(`${seenFile(home)}.${process.pid}.tmp`, seenFile(home));
 }
 
 /** Takes a session's file out. */

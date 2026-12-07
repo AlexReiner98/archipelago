@@ -16,8 +16,9 @@ AI tool ─ stdio ─▶ relay (in the session's folder)
 
 | File | What it is |
 |---|---|
-| [routes.ts](routes.ts) | `<home>/connections.json`: each repository to a map or `off`; the route, in order: the repository's own, else the default map (`<home>/current`), else none |
-| [sessions.ts](sessions.ts) | `<home>/sessions/<pid>.json`: one file per session while it runs; a stale one goes when the list is read |
+| [routes.ts](routes.ts) | `<home>/connections.json`: each repository to a map or `off`; the route, in order: the session's own, else the repository's, else the default map (`<home>/current`), else none |
+| [sessions.ts](sessions.ts) | `<home>/sessions/<pid>.json`: one file per session while it runs, with its own map when one was chosen for it; a stale one goes when the list is read. `<home>/seen.json`: the repositories a session has run in, and when |
+| [page.ts](page.ts) | The Connections page, served by `archipelago connections` |
 | [relay.ts](relay.ts) | The MCP server: records the session, routes each message through [proxy.ts](../plugins/claude-code/proxy.ts) |
 | [accounts.ts](accounts.ts) | Linking this computer to an account on a host by device code; the account kept in `<home>/accounts/<host>.json`, readable by its owner only |
 | [tools.ts](tools.ts) | The AI tools found here and the one entry each gets; what was written kept in `<home>/installed.json`, for `disconnect` |
@@ -33,9 +34,11 @@ so its worktrees count as it. A folder outside git takes the default map.
 
 ## The route
 
-1. The repository's own entry in `<home>/connections.json`: a map, or `off`.
-2. Else the default map: the switch, `<home>/current`.
-3. Else none.
+1. The session's own map, or `off`, when one was chosen for it on the
+   Connections page. It lasts until the session ends.
+2. Else the repository's own entry in `<home>/connections.json`: a map, or `off`.
+3. Else the default map: the switch, `<home>/current`.
+4. Else none.
 
 It is read again at every call. When the map a session reaches changes,
 the client is told its tools changed (`notifications/tools/list_changed`),
@@ -56,7 +59,27 @@ archipelago use off --here            this repository reaches no map
 archipelago use default --here        this repository follows the default again
 archipelago status                    where this folder goes, the sessions connected now, accounts and their maps,
                                       and every repository's own route
+archipelago connections [--no-open]   the Connections page, in the browser
 ```
+
+## The Connections page
+
+`archipelago connections` serves a page on this computer only (127.0.0.1),
+at an address with a random key in it, and opens it. It shows the default
+map, the sessions connected now, the repositories sessions have run in, the
+maps this computer can reach, the AI tools that have the relay, and the
+linked accounts. Every choice on it is the command that makes the same
+change (`use`, `use --here`, `connect`), written to the same files, so the
+relay follows it from the session's next call. A session can be given a map
+of its own there, which no command does.
+
+Each map has a colour of its own, one of the style's six hues chosen from
+its name, drawn wherever the map shows: so where each session goes can be
+read at a glance. A request without the key gets nothing, a change must come
+from the page itself (its own origin, as JSON), and the Host must be this
+address, so another site can neither read the page nor change anything. The
+typeface is the only thing served without the key: the style's own font
+files, by name.
 
 ## connect
 
@@ -91,5 +114,4 @@ on this computer.
 
 ## What it doesn't do yet
 
-The Connections page and switching one session on its own (step 2 of #129),
-and running without a clone (the relay ships in this repository for now).
+Running without a clone (the relay ships in this repository for now).

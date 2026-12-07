@@ -20,6 +20,9 @@
  *        relay (relay/README.md), and unless --local links this computer to an account on the host (default
  *        app.archipelago.tools) by a code approved in the browser. --no-tools links the account only.
  *        Writes into no repository.
+ *   connections [--port n] [--no-open]  the Connections page (relay/page.ts), on this computer only: maps,
+ *                                       repositories, the sessions connected now and the AI tools; a change
+ *                                       there is the same as the command that makes it
  *   disconnect [--forget]               takes out what connect wrote; --forget also drops the account link here
  *   status                              where this folder's sessions go, the relay sessions connected now,
  *                                       and every repository with a route of its own
@@ -85,6 +88,7 @@ import { OFF, readConnections, repoOf as repoAt, routeOf, routeWords, setRepo } 
 import { sessions } from "../relay/sessions.ts";
 import { forgetAccount, HOST, originOf, refreshMaps, saveAccount, startLink, waitLink } from "../relay/accounts.ts";
 import { install, uninstall, type Outcome } from "../relay/tools.ts";
+import { servePage } from "../relay/page.ts";
 import { accountMapOf, accounts, currentFile } from "../plugins/claude-code/registry.ts";
 import { addRemote, currentOf, defaultMap, hasMap, homeOf, MAP_NAME, mapDir, remoteOf, remotes, removeRemote, reporting, servedOf, serverFile, servers, useMap, alive, type Served } from "./maps.ts";
 
@@ -118,6 +122,11 @@ const { values, positionals } = parseArgs({
   },
 });
 const verb = positionals[0] ?? "ls";
+
+/** How an AI tool runs the relay: this Node, this checkout's relay. */
+function relayCommand(): { command: string; args: string[] } {
+  return { command: process.execPath, args: ["--disable-warning=ExperimentalWarning", join(here, "relay", "relay.ts")] };
+}
 
 /** Why a name is not a map here or remote, or nothing when it is one. */
 function useMapCheck(name: string): string | undefined {
@@ -425,9 +434,18 @@ switch (verb) {
     console.log(`current: ${name}${r.was && r.was !== name ? ` (was ${r.was})` : ""}. Every session connected to "current" reaches it from its next call${running ? "" : `; it isn't running: npm run map -- up --map ${name}`}.`);
     break;
   }
+  case "connections": {
+    // The Connections page, on this computer only, until Ctrl+C.
+    const page = await servePage({ ...(values.port ? { port: Number(values.port) } : {}), tools: { cmd: relayCommand() } });
+    console.log(`Connections: ${page.url}
+On this computer only; the address carries its own key. Ctrl+C stops it.`);
+    if (values.open) openPage(page.url);
+    process.on("SIGINT", () => void page.close().then(() => process.exit(0)));
+    break;
+  }
   case "connect": {
     // One entry per AI tool, at user level, and (unless --local) this computer linked to an account by device code.
-    const relayCmd = { command: process.execPath, args: ["--disable-warning=ExperimentalWarning", join(here, "relay", "relay.ts")] };
+    const relayCmd = relayCommand();
     let maps: string[] = [];
     if (!values.local) {
       const origin = originOf(values.host ?? HOST);

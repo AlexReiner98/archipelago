@@ -15,7 +15,8 @@ import { accountMapOf, accounts, reachOf, serverFile, type Served } from "../plu
 import { accountFile, forgetAccount, originOf, refreshMaps, saveAccount, startLink, waitLink } from "../relay/accounts.ts";
 import { BEGIN, install, ledger, uninstall, type Env } from "../relay/tools.ts";
 import { folderKey, OFF, readConnections, remoteKey, repoOf, routeOf, routeWords, setRepo } from "../relay/routes.ts";
-import { forget, record, sessions, sessionsDir } from "../relay/sessions.ts";
+import { forget, markSeen, record, seen, sessions, sessionsDir, setSessionMap } from "../relay/sessions.ts";
+import { change, servePage, stateOf } from "../relay/page.ts";
 import { relay } from "../relay/relay.ts";
 
 const home = mkdtempSync(join(tmpdir(), "archipelago-relay-"));
@@ -262,4 +263,87 @@ test("connect gives each AI tool found one entry, keeps it once, leaves another'
   assert.deepEqual(JSON.parse(readFileSync(join(user, ".cursor", "mcp.json"), "utf8")), { mcpServers: {} });
   assert.deepEqual(JSON.parse(readFileSync(join(user, ".gemini", "settings.json"), "utf8")).mcpServers, { archipelago: { command: "theirs" } }, "another's entry is never touched");
   assert.deepEqual(ledger(toolsHome).tools, {});
+});
+
+// ── The Connections page (#129 step 2) ──
+
+test("a session's own map comes before its repository's, and the relay follows it from the next call", async () => {
+  const a = await adapter("own-first");
+  const b = await adapter("own-second");
+  setDefault("own-first");
+  const key = "github.com/me/chosen";
+  const sent: object[] = [];
+  const r = relay({ send: (m) => sent.push(m), folder: "/home/me/chosen", repo: { key, root: "/home/me/chosen" }, home, pid: 5151 });
+  const tools = async (id: number) => ((await r.handle({ jsonrpc: "2.0", id, method: "tools/list" })) as any).result.tools;
+  await r.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "codex" } } });
+  assert.deepEqual(await tools(2), [{ name: "tool-of-own-first" }]);
+  assert.ok(seen(home)[key], "the repository is noted as seen");
+  assert.equal(setSessionMap(5151, "own-second", home), true);
+  assert.deepEqual(await tools(3), [{ name: "tool-of-own-second" }]);
+  assert.deepEqual(routeOf(key, home, "own-second"), { map: "own-second", why: "session" });
+  assert.deepEqual(routeOf(key, home, "off"), { why: "off" });
+  assert.equal(setSessionMap(5151, undefined, home), true);
+  assert.deepEqual(await tools(4), [{ name: "tool-of-own-first" }]);
+  assert.equal(sent.length, 2);
+  r.close();
+  assert.equal(setSessionMap(5151, "own-first", home), false, "a session that ended can't be changed");
+  await a.close();
+  await b.close();
+});
+
+test("the page's state lists maps, repositories seen, sessions and their routes; its changes are the commands'", async () => {
+  const h = mkdtempSync(join(tmpdir(), "archipelago-page-"));
+  mkdirSync(join(h, "maps", "kept"), { recursive: true });
+  writeFileSync(join(h, "maps", "kept", "graph.sqlite"), "");
+  saveAccount({ url: HOSTED, account: "pat", token: "t", maps: [{ name: "team", title: "Team", mcp: `${HOSTED}/mcp/team` }], linked: "2026-12-07T00:00:00Z" }, h);
+  markSeen("github.com/me/one", h, "2026-12-07T10:00:00Z");
+  record({ pid: process.pid, client: "claude-code", folder: "/home/me/two", repo: "github.com/me/two", started: "2026-12-07T11:00:00Z" }, h);
+
+  let st = stateOf(h);
+  assert.deepEqual(st.maps.map((m) => [m.name, m.where]), [["team", "account"], ["kept", "here"]]);
+  assert.equal(st.default, undefined);
+  assert.deepEqual(st.repos.map((r) => r.key).sort(), ["github.com/me/one", "github.com/me/two"]);
+  assert.equal(st.sessions[0]!.route.why, "none");
+
+  assert.deepEqual(change("default", { map: "team" }, h), { ok: true, said: "the default map is team" });
+  assert.deepEqual(change("repo", { key: "github.com/me/one", map: "kept" }, h).ok, true);
+  assert.deepEqual(change("session", { pid: process.pid, map: "off" }, h), { ok: true, said: "the session reaches no map" });
+  st = stateOf(h);
+  assert.equal(st.default, "team");
+  assert.deepEqual(st.repos.find((r) => r.key === "github.com/me/one")!.route, { map: "kept", why: "repo" });
+  assert.deepEqual(st.sessions[0]!.route, { why: "off" });
+  assert.deepEqual(change("repo", { key: "github.com/me/one", map: "default" }, h).ok, true);
+  assert.equal(readConnections(h).repos["github.com/me/one"], undefined, "back to the default: its entry goes");
+
+  assert.match(change("repo", { key: "github.com/me/one", map: "nowhere" }, h).why!, /no map nowhere can be reached/);
+  assert.match(change("repo", { key: "x", map: "../bad" }, h).why!, /not a map's name/);
+  assert.match(change("session", { pid: 999999, map: "kept" }, h).why!, /ended/);
+  assert.match(change("tools", {}, h).why!, /can't connect/);
+  assert.match(change("nothing", {}, h).why!, /no change called nothing/);
+  forget(process.pid, h);
+  rmSync(h, { recursive: true, force: true });
+});
+
+test("the page answers only at its own address, and takes changes only from itself", async () => {
+  const h = mkdtempSync(join(tmpdir(), "archipelago-page-"));
+  const page = await servePage({ home: h, token: "k3y" });
+  const origin = new URL(page.url).origin;
+  assert.equal(page.url, `${origin}/k3y/`);
+  assert.equal((await fetch(page.url)).status, 200);
+  assert.match(await (await fetch(page.url)).text(), /<title>Connections · Archipelago<\/title>/);
+  assert.equal((await fetch(`${origin}/`)).status, 404, "no token, nothing");
+  assert.equal((await fetch(`${origin}/wrong/state`)).status, 404);
+  const face = await fetch(`${origin}/plugins/style/fonts/ibm-plex-sans-latin-400-normal.woff2`);
+  assert.equal(face.status, 200, "the typeface needs no token");
+  assert.equal(face.headers.get("content-type"), "font/woff2");
+  assert.equal((await fetch(`${origin}/plugins/style/fonts/..%2F..%2F..%2Fpackage.json`)).status, 404, "only the faces the style names");
+  assert.deepEqual(Object.keys(await (await fetch(`${page.url}state`)).json()).sort(), ["accounts", "maps", "repos", "sessions", "tools"]);
+  const post = (headers: Record<string, string>) => fetch(`${page.url}change/repo`, { method: "POST", headers, body: JSON.stringify({ key: "github.com/me/x", map: "off" }) });
+  assert.equal((await post({ "content-type": "application/json" })).status, 403, "no origin: refused");
+  assert.equal((await post({ "content-type": "application/json", origin: "https://elsewhere.example.org" })).status, 403, "another site: refused");
+  assert.equal((await post({ "content-type": "text/plain", origin })).status, 403, "a form's content type: refused");
+  assert.equal((await post({ "content-type": "application/json", origin })).status, 200);
+  assert.equal(readConnections(h).repos["github.com/me/x"], "off");
+  await page.close();
+  rmSync(h, { recursive: true, force: true });
 });
