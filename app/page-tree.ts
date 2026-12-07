@@ -62,6 +62,8 @@ export function pageTree(): Entry[] {
     // On each plugin's page in Plugins: the changes it refused; on action's own, every refusal (plugins/action).
     { id: "action", plugin: "plugins/action/view.ts" },
     { id: "switch", plugin: "plugins/switch/view.ts" },
+    // In Plugins, before the cards: give the map a plugin from a repository or a folder, when it takes any (plugins/plugins).
+    { id: "plugins", plugin: "plugins/plugins/view.ts" },
     // The view Scripts: what an agent ran with the code tool. Off with the server's half; its card's switch turns both on (plugins/code).
     { id: "code", plugin: "plugins/code/view.ts", disabled: true },
   ];

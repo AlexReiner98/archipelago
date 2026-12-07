@@ -22,7 +22,8 @@
  * `{ plugin, all }`. This plugin fills the body and the page; an on/off switch
  * goes in the head. After the cards, `docs.list` (`many`, each fill given
  * `{ all }`) holds what belongs to no card, such as the switch's kinds whose
- * plugin is gone.
+ * plugin is gone; before them, `docs.top` (`many`, each fill given `{ all }`)
+ * what adds to the list, such as giving the map a plugin.
  *
  * It invokes no action. What it opens it opens through `here` keys
  * (`find.query` for the Map, `here.run` for the context interface, `docs.plugin` for a
@@ -49,6 +50,8 @@ export const BODY = "docs.card";
 export const PAGE = "docs.page";
 /** The list of cards, after its sections: what belongs to no card. */
 export const LIST = "docs.list";
+/** Before the cards: what adds to the list. */
+export const TOP = "docs.top";
 /** The plugin whose page is open. */
 export const OPEN = "docs.plugin";
 /** The page's query, which the Map draws (the find plugin's `here` key). */
@@ -199,6 +202,7 @@ const view: Plugin = {
     declare.declare({ name: HEAD, merge: "many", doc: "A plugin's card, its title line: each fill gets { plugin, all }." });
     declare.declare({ name: BODY, merge: "many", doc: "A plugin's card, its body: each fill gets { plugin, all }." });
     declare.declare({ name: PAGE, merge: "many", doc: "A plugin's own page, section by section: each fill gets { plugin, all }." });
+    declare.declare({ name: TOP, merge: "many", doc: "Before the cards: what adds to the list, such as giving the map a plugin. Each fill gets { all }." });
     declare.declare({ name: LIST, merge: "many", doc: "The list of cards, after its sections: what belongs to no card. Each fill gets { all }." });
     fill.fill({ slot: BODY, name: "about", view: About as any });
     fill.fill({ slot: BODY, name: "effects", view: Effects as any });
@@ -211,11 +215,11 @@ const view: Plugin = {
       useEffect(() => slots.watch(name, () => tick((x) => x + 1)) as () => void, [name]);
       return html`${slots.fills(name).map((f) => html`<${f.view} key=${`${f.plugin}/${f.name}`} plugin=${plugin} all=${all} />`)}`;
     };
-    /** What fills the list's end: each gets every card. */
-    const ListFills = ({ all }: { all: PluginDoc[] }) => {
+    /** What fills the list's end, or its top: each gets every card. */
+    const ListFills = ({ all, slot = LIST }: { all: PluginDoc[]; slot?: string }) => {
       const [, tick] = useState(0);
-      useEffect(() => slots.watch(LIST, () => tick((x) => x + 1)) as () => void, []);
-      return html`${slots.fills(LIST).map((f) => html`<${f.view} key=${`${f.plugin}/${f.name}`} all=${all} />`)}`;
+      useEffect(() => slots.watch(slot, () => tick((x) => x + 1)) as () => void, [slot]);
+      return html`${slots.fills(slot).map((f) => html`<${f.view} key=${`${f.plugin}/${f.name}`} all=${all} />`)}`;
     };
 
     /**
@@ -312,6 +316,7 @@ const view: Plugin = {
         <div class="dk">
           <h2>Plugins</h2>
           <p class="dk-intro">${docs.length ? "Turn plugins on or off. Open one to see what it adds." : "Reading the plugins…"}</p>
+          <${ListFills} all=${docs} slot=${TOP} />
           ${docs.length > 0 && html`<div class="dk-bar">
             <${Filter} label="Show" items=${filters} value=${show} onPick=${setShow} />
             <input aria-label="Find a plugin" placeholder="Find a plugin, or what it does" value=${q} onInput=${(e: any) => setQ(e.currentTarget.value)} />

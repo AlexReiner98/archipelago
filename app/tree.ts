@@ -121,6 +121,9 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     { id: "page", plugin: "plugins/page/index.ts" },
     { id: "views", plugin: "plugins/views/index.ts" },
     { id: "switch", plugin: "plugins/switch/server.ts" },
+    // The plugins given to the map from the map itself, as items (plugins/plugins). Nothing here runs them, so it takes
+    // none (no `kinds`); a host that runs them sets the kinds it follows.
+    { id: "plugins", plugin: "plugins/plugins/index.ts" },
     { id: "schema", plugin: "plugins/schema/at-rest.ts", config: { store: { dir: join(data, "postgres") } } },
     { id: "history", plugin: "plugins/history/at-rest.ts", config: { store: { dir: join(data, "postgres") } } },
     { id: "interchange", plugin: "plugins/interchange/index.ts" },
