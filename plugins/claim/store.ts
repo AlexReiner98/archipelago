@@ -1,23 +1,24 @@
 /**
  * What the claim plugin knows that is not on the map, in the schema `claim`
  * of the map's Postgres database (runtime/store.ts), so two servers serving
- * one map hold agents to one plan: a run heard on one is live on the other,
- * a file held on first write there is held here.
+ * one map hold agents to one plan: a run heard on one is live on the other.
  *
  * - `runs`: each run heard, its info and when it was last heard (ms).
- * - `loose`: holds on first write (no claim, so not on the map).
- * - `wrote`: the files each run wrote: a claim let go after writing is done.
- * - `told`: runs told how to claim.
- * - `turned`: writes turned away, the latest TURNED_KEEP; `meta.prevented`
+ * - `turned`: claims turned away, the latest TURNED_KEEP; `meta.prevented`
  *   counts them all.
  * - `waits`: runs waiting in claim.take, until when.
+ * - `loose`, `wrote`, `told`: from the hooks (holds on first write, files
+ *   written, runs told how to claim), which went in #129. Nothing writes
+ *   them now; a run's rows go when it ends or goes quiet. They stay in the
+ *   layout so a store an older version wrote still opens with this one, and
+ *   this one's with that.
  *
  * Every row has `item`, the item its run took on (its `task`), for
  * row-level security to key on; null for a run with none.
  */
 import type { RunInfo } from "../../spec/agent.ts";
 import { map, migrate, type Sql, type Where } from "../../runtime/store.ts";
-import { TURNED_KEEP, type Hold, type Turned, type Wait } from "./plan.ts";
+import { TURNED_KEEP, type Turned, type Wait } from "./plan.ts";
 
 export const MIGRATIONS = [
   `CREATE TABLE {t:meta} (key text PRIMARY KEY, value bigint NOT NULL);
@@ -75,9 +76,17 @@ export class ClaimStore {
     return !row?.fresh;
   }
 
-  /** Hears from a run already known, without its info. */
+  /**
+   * Hears from a run, without its info. One not known (its start was heard
+   * before a restart, by a store that kept nothing) is known from now, by its
+   * id alone.
+   */
   async heard(run: string, at = Date.now()): Promise<void> {
-    await this.sql.query(`UPDATE ${this.T.runs} SET last = $2 WHERE run = $1`, [run, at]);
+    const info: Pick<RunInfo, "run" | "started"> = { run, started: new Date(at).toISOString() };
+    await this.sql.query(
+      `INSERT INTO ${this.T.runs} (run, item, info, last) VALUES ($1, NULL, $3::json, $2) ON CONFLICT (run) DO UPDATE SET last = excluded.last`,
+      [run, at, JSON.stringify(info)],
+    );
   }
 
   async run(run: string): Promise<{ info: RunInfo; last: number } | undefined> {
@@ -102,60 +111,15 @@ export class ClaimStore {
   async quiet(before: number): Promise<string[]> {
     const rows = await this.sql.query<{ run: string }>(`DELETE FROM ${this.T.runs} WHERE last < $1 RETURNING run`, [before]);
     const runs = rows.map((r) => r.run);
-    if (runs.length) await this.sql.query(`DELETE FROM ${this.T.told} WHERE run = ANY($1)`, [runs]);
+    if (runs.length) for (const t of [this.T.told, this.T.wrote, this.T.loose]) await this.sql.query(`DELETE FROM ${t} WHERE run = ANY($1)`, [runs]);
     return runs;
   }
 
   /** A run ended: everything kept of it goes. */
   async ended(run: string): Promise<void> {
     await this.sql.tx(async (q) => {
-      for (const t of [this.T.runs, this.T.told, this.T.wrote]) await q.query(`DELETE FROM ${t} WHERE run = $1`, [run]);
+      for (const t of [this.T.runs, this.T.told, this.T.wrote, this.T.loose]) await q.query(`DELETE FROM ${t} WHERE run = $1`, [run]);
     });
-  }
-
-  // ── Told ───────────────────────────────────────────────────────────────
-
-  /** Marks a run told; says whether this call was the one that told it. */
-  async tell(run: string): Promise<boolean> {
-    const rows = await this.sql.query(`INSERT INTO ${this.T.told} (run, item) SELECT $1, (SELECT item FROM ${this.T.runs} WHERE run = $1) ON CONFLICT (run) DO NOTHING RETURNING run`, [run]);
-    return rows.length > 0;
-  }
-
-  async told(run: string): Promise<boolean> {
-    return (await this.sql.query(`SELECT 1 FROM ${this.T.told} WHERE run = $1`, [run])).length > 0;
-  }
-
-  // ── Holds on first write ───────────────────────────────────────────────
-
-  async loose(): Promise<Hold[]> {
-    return (await this.sql.query<{ hold: Hold }>(`SELECT hold FROM ${this.T.loose} ORDER BY n`)).map((r) => r.hold);
-  }
-
-  async hold(h: Hold): Promise<void> {
-    await this.sql.query(`INSERT INTO ${this.T.loose} (run, item, scope, file, hold) SELECT $1, (SELECT item FROM ${this.T.runs} WHERE run = $1), $2, $3, $4::json`, [h.run, h.scope, h.file, JSON.stringify(h)]);
-  }
-
-  /** Lets go of a run's holds on first write: all, or those whose file `drop` says. Says how many went. */
-  async letGo(run: string, drop?: (file: string) => boolean): Promise<number> {
-    if (!drop) return (await this.sql.query(`DELETE FROM ${this.T.loose} WHERE run = $1 RETURNING n`, [run])).length;
-    const rows = await this.sql.query<{ n: number; file: string }>(`SELECT n, file FROM ${this.T.loose} WHERE run = $1`, [run]);
-    const gone = rows.filter((r) => drop(r.file)).map((r) => r.n);
-    if (gone.length) await this.sql.query(`DELETE FROM ${this.T.loose} WHERE n = ANY($1)`, [gone]);
-    return gone.length;
-  }
-
-  // ── Written ────────────────────────────────────────────────────────────
-
-  async wrote(run: string, files: string[]): Promise<void> {
-    if (!files.length) return;
-    await this.sql.query(
-      `INSERT INTO ${this.T.wrote} (run, file, item) SELECT $1, f, (SELECT item FROM ${this.T.runs} WHERE run = $1) FROM unnest($2::text[]) AS f ON CONFLICT DO NOTHING`,
-      [run, files],
-    );
-  }
-
-  async written(run: string): Promise<string[]> {
-    return (await this.sql.query<{ file: string }>(`SELECT file FROM ${this.T.wrote} WHERE run = $1 ORDER BY file`, [run])).map((r) => r.file);
   }
 
   // ── Turned away ────────────────────────────────────────────────────────

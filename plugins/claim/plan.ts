@@ -1,6 +1,6 @@
 /**
  * The shared plan, as plain data: which live run holds which file, and the
- * writes a hold turned away. No runtime, so a test or the page can use it.
+ * claims a hold turned away. No runtime, so a test or the page can use it.
  *
  * On the map a plan is an item of the flavour `plan` (one per repository or
  * folder), and each agent's claim an `intent` part_of it: its files, its
@@ -16,7 +16,7 @@ export const INTENT = "intent";
 
 /** One file held by one run. */
 export interface Hold {
-  /** Where the file is: the run's repository (`repo:host/owner/name`) when it has one, else its folder. */
+  /** Where the file is: a repository (`repo:host/owner/name`), a folder, or the map itself (HERE). */
   scope: string;
   /** The path, relative to the scope, with `/`. A path ending in `/` holds everything under it. */
   file: string;
@@ -25,30 +25,31 @@ export interface Hold {
   title: string;
   /** What the run means to do there, in its own words. */
   intent: string;
-  /** Taken by the agent (`claim.take`), or on its first write. */
-  how: "claimed" | "on_write";
+  /** Taken by the agent (`claim.take`): the only way a file is held since the hooks went (#129). */
+  how: "claimed";
   since: string;
   /** The run's git branch, when its folder is a checkout: another checkout gets its change only by merging it. */
   branch?: string;
   /** The run's folder, to tell a hold in another checkout from one in the same. */
   where?: string;
-  /** The intent on the map this hold is part of; none for a hold on first write. */
+  /** The intent on the map this hold is part of. */
   item?: Id;
   /** Its run has not been heard by this server (it restarted since the claim): the hold goes on its own soon, and anyone may end it. */
   unheard?: true;
 }
 
-/** A write turned away because another run held the file. */
+/** A claim turned away because another run held the file. */
 export interface Turned {
   scope: string;
   file: string;
-  /** The run that tried. */
+  /** The run that asked. */
   run: string;
   title: string;
   /** The run that holds it. */
   holder: string;
   holder_title: string;
   intent: string;
+  /** What asked: `claim.take` (a file tool, `Edit` or `Write`, in turns kept from before #129). */
   tool: string;
   time: string;
 }
@@ -105,7 +106,7 @@ export interface PlanState {
   waits: Wait[];
   /** The latest first, at most TURNED_KEEP. */
   turned: Turned[];
-  /** Every write turned away since the plugin loaded. */
+  /** Every claim turned away, ever, on this map. */
   prevented: number;
 }
 
@@ -114,8 +115,8 @@ export const TURNED_KEEP = 50;
 /** A scope that is a repository, not a folder: `repo:host/owner/name`. */
 export const REPO = "repo:";
 
-/** The tools that write the file they name. A read of a held file is told, never turned away. */
-export const WRITES = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+/** The scope of a claim that names no repository, from a run that has no folder (an MCP session): the map's own plan. */
+export const HERE = "map:";
 
 /** A path as the map keeps it: `/`, no leading `./`, relative to the folder when it was absolute inside it. */
 export function norm(path: string, cwd?: string): string {
@@ -182,11 +183,12 @@ export function planWords(holds: Hold[], scope: string, run: string, cwd?: strin
     const unheard = hs[0]!.unheard ? ` [not heard since the map restarted: it ends on its own, or do claim.release {"run": "${hs[0]!.run}"}]` : "";
     return `- ${hs[0]!.title}${on}: ${hs.map((h) => h.file).join(", ")}${intents.length ? ` (${intents.join("; ")})` : ""}${unheard}`;
   });
-  return `Other agents are working in this ${scope.startsWith(REPO) ? "repository" : "folder"} now. The shared plan, what each holds:\n${lines.join("\n")}\nDon't edit those files; pick work that doesn't touch them, or say what you need from them.`;
+  return `Other agents are working ${scope.startsWith(REPO) ? "in this repository" : scope === HERE ? "on this map" : "in this folder"} now. The shared plan, what each holds:\n${lines.join("\n")}\nDon't edit those files; pick work that doesn't touch them, or wait for them with claim.take and wait_s.`;
 }
 
 /** A scope as people read it: a repository's owner/name, or a folder's last part. */
 export function scopeTitle(scope: string): string {
+  if (scope === HERE) return "this map";
   if (scope.startsWith(REPO)) return scope.slice(REPO.length).split("/").slice(1).join("/") || scope.slice(REPO.length);
   return scope.replace(/\/+$/, "").split("/").pop() || scope;
 }

@@ -133,7 +133,7 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     { id: "agent", plugin: "plugins/agent/index.ts" },
     { id: "git", plugin: "plugins/git/index.ts" },
     { id: "hub", plugin: "plugins/hub/index.ts" },
-    // Agents on one repository agree on a shared plan, kept on the map: a write to a file another live run holds is refused (plugins/claim).
+    // Agents on one repository agree on a shared plan, kept on the map: a claim on a file another live run holds is refused, in words (plugins/claim).
     { id: "claim", plugin: "plugins/claim/index.ts", config: { store: { dir: join(data, "postgres") } } },
     { id: "words", plugin: "plugins/words/index.ts", config: { seed: SEED } },
     { id: "scripted", plugin: "plugins/scripted/index.ts" },
