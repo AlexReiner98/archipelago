@@ -34,7 +34,7 @@ export interface Who {
   enforced: boolean;
   shared: { link: Id; to: Id; name: string; can: Level; through?: Id; through_name?: string }[];
   choices?: { id: Id; name: string; kind: string }[];
-  /** What the item is, when it is a group or a person or agent. */
+  /** What the item is, when it is a group, a role, or a person or agent. */
   kind?: string;
   /** A group's members, as you may know them. */
   members?: { link: Id; id: Id; name: string; mine: boolean }[];
@@ -166,7 +166,8 @@ const view: Plugin = {
         done(out, `It works for you now: it ${sayLent({ can: lendCan, ...(until ? { until } : {}) }, "you")}.`);
         if (out.ok) setUntil("");
       };
-      const isGroup = who.kind === "group";
+      // A role is joined as a group is: its page lists its members.
+      const isGroup = who.kind === "group" || who.kind === "role";
       const isAgent = who.kind === "agent";
       const ready = !!to && (to !== NEW || !!title.trim());
       const remove = async (s: Who["shared"][number]) =>

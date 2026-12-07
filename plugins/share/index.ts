@@ -12,6 +12,10 @@
  *   `share_can(who, item, need)` walks `part_of` up from the item, and
  *   `member_of` / `acts_for` out from who, in one query. A policy on the
  *   items table lets a reader see a row only when `share_sees` says so.
+ * - Roles (edition 20): `share_can` also reads the grants of the roles the
+ *   reader is in, and tests each grant's condition with `share_when`
+ *   (`share_test` one field, `share_vals` what `$me` and `$my.<field>` stand
+ *   for), as when.ts does in code.
  * - With `config.owners`, the graph's reads for anyone else run as the role
  *   `map_reader` (`graph.db` guard), which the policy applies to. Without
  *   owners (one person's own map) nothing is enforced: everyone sees all.
@@ -27,7 +31,7 @@ import { Refused } from "../../spec/common.ts";
 import type { GraphStage } from "../../spec/graph.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
 import type { Level, ShareCan } from "../../spec/share.ts";
-import { LEVELS, LINKS } from "../../spec/share.ts";
+import { KINDS, LEVELS, LINKS } from "../../spec/share.ts";
 import type { LinkDef, TypesDefine } from "../../spec/types.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { migrate, type Sql } from "../../runtime/store.ts";
@@ -44,6 +48,9 @@ export interface ShareConfig {
    */
   agents?: Record<string, string>;
 }
+
+/** A rule's kind of item (plugins/rule): kept, like roles, from all but owners and admins. */
+const RULE = "rule";
 
 /** The role a restricted read runs as: the policies apply to it. */
 export const READER = "map_reader";
@@ -210,6 +217,117 @@ export const MIGRATIONS = [
        ELSE {t:can}($1, $4, 1) AND {t:can}($1, $5, 1)
      END
    $$;`,
+  // Roles (edition 20, #118): a role is an actor joined with member_of, as a group, whose grants {can, on, when} give a
+  // level on one item and its parts, or on every item of a kind, when a condition on the item's fields holds. A
+  // condition becomes SQL here: =, !=, <, <=, >, >=, in, $me and $my.<field>, on the item's own fields only.
+  `DROP POLICY IF EXISTS share_sees ON {items};
+   DROP FUNCTION {t:sees}(text, text, text, text, text);
+   DROP FUNCTION {t:can}(text, text, integer);
+
+   -- What a condition's value stands for: $me (each actor $2 is or acts as), $my.<field> (that field of each person
+   -- among them, a list as each of its values), a list as its values, else itself.
+   CREATE FUNCTION {t:vals}(want json, who text) RETURNS json[] LANGUAGE plpgsql STABLE SECURITY DEFINER AS $$
+   DECLARE s text; v json; res json[] := '{}';
+   BEGIN
+     IF json_typeof(want) = 'string' THEN
+       s := want #>> '{}';
+       IF s = '$me' THEN
+         SELECT COALESCE(array_agg(to_json(a)), '{}') INTO res FROM {t:me}(who);
+         RETURN res;
+       ELSIF s LIKE '$my.%' THEN
+         FOR v IN SELECT i.fields -> substr(s, 5) FROM (SELECT DISTINCT a FROM {t:me}(who)) m JOIN {items} i ON i.id = m.a WHERE i.type = 'actor' LOOP
+           IF v IS NULL OR json_typeof(v) = 'null' THEN CONTINUE; END IF;
+           IF json_typeof(v) = 'array' THEN res := res || ARRAY(SELECT json_array_elements(v)); ELSE res := res || v; END IF;
+         END LOOP;
+         RETURN res;
+       END IF;
+     ELSIF json_typeof(want) = 'array' THEN
+       RETURN ARRAY(SELECT json_array_elements(want));
+     END IF;
+     RETURN ARRAY[want];
+   END $$;
+
+   -- One test of a field: got, op, want.
+   CREATE FUNCTION {t:test}(got json, op text, want json, who text) RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER AS $$
+   DECLARE v json; g text; w text; ok boolean;
+   BEGIN
+     IF got IS NULL OR json_typeof(got) = 'null' THEN RETURN op = '!='; END IF;
+     FOREACH v IN ARRAY {t:vals}(want, who) LOOP
+       IF op IN ('=', 'in', '!=') THEN
+         IF got::jsonb = v::jsonb THEN RETURN op <> '!='; END IF;
+       ELSIF json_typeof(got) = 'number' AND json_typeof(v) = 'number' THEN
+         ok := CASE op WHEN '<' THEN (got #>> '{}')::numeric < (v #>> '{}')::numeric WHEN '<=' THEN (got #>> '{}')::numeric <= (v #>> '{}')::numeric
+                    WHEN '>' THEN (got #>> '{}')::numeric > (v #>> '{}')::numeric WHEN '>=' THEN (got #>> '{}')::numeric >= (v #>> '{}')::numeric ELSE false END;
+         IF ok THEN RETURN true; END IF;
+       ELSIF json_typeof(got) = 'string' AND json_typeof(v) = 'string' THEN
+         g := got #>> '{}'; w := v #>> '{}';
+         ok := CASE op WHEN '<' THEN g < w COLLATE "C" WHEN '<=' THEN g <= w COLLATE "C" WHEN '>' THEN g > w COLLATE "C" WHEN '>=' THEN g >= w COLLATE "C" ELSE false END;
+         IF ok THEN RETURN true; END IF;
+       END IF;
+     END LOOP;
+     RETURN op = '!=';
+   END $$;
+
+   -- Whether a condition holds of an item's fields, for a reader: every key. What only acting and writing may test
+   -- ($check, input., links.) never holds here.
+   CREATE FUNCTION {t:when}(cond json, fields json, who text) RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER AS $$
+   DECLARE k text; v json; op text; want json;
+   BEGIN
+     IF cond IS NULL OR json_typeof(cond) = 'null' THEN RETURN true; END IF;
+     IF json_typeof(cond) <> 'object' THEN RETURN false; END IF;
+     FOR k, v IN SELECT * FROM json_each(cond) LOOP
+       IF k LIKE '$%' OR position('.' in k) > 0 THEN RETURN false; END IF;
+       IF json_typeof(v) = 'object' THEN
+         FOR op, want IN SELECT * FROM json_each(v) LOOP
+           IF NOT {t:test}(fields -> k, op, want, who) THEN RETURN false; END IF;
+         END LOOP;
+       ELSIF NOT {t:test}(fields -> k, '=', v, who) THEN RETURN false;
+       END IF;
+     END LOOP;
+     RETURN true;
+   END $$;
+
+   CREATE FUNCTION {t:can}(who text, item text, need integer) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$
+     WITH RECURSIVE up(x) AS (
+       SELECT $2
+       UNION
+       SELECT l.dst FROM {items} l JOIN up ON l.src = up.x WHERE l.type = 'part_of'
+     ),
+     m AS (SELECT a, cap, (scope IS NULL OR EXISTS (SELECT 1 FROM up WHERE up.x = ANY(scope))) AS here FROM {t:me}($1))
+     SELECT {t:open}($1)
+       OR ($3 <= 1 AND EXISTS (SELECT 1 FROM m WHERE m.a = $2))
+       -- A maker may edit what they made; a group's maker may share it too, and so add people to it.
+       OR EXISTS (
+         SELECT 1 FROM {t:makers} k JOIN m ON m.a = k.actor JOIN {items} i ON i.id = k.item
+         WHERE m.here AND k.item = $2 AND LEAST(CASE WHEN i.type = 'group' THEN 4 ELSE 3 END, m.cap) >= $3
+       )
+       OR EXISTS (
+         SELECT 1 FROM {items} s JOIN m ON s.dst = m.a
+         WHERE m.here AND s.type = 'shared_with' AND s.src IN (SELECT x FROM up) AND LEAST({t:level}(s.fields->>'can'), m.cap) >= $3
+       )
+       -- A role's grants: a level on an item and its parts, or on every item of a kind, when its condition holds.
+       OR EXISTS (
+         SELECT 1 FROM m JOIN {items} r ON r.id = m.a AND r.type = 'role'
+           CROSS JOIN LATERAL json_array_elements(CASE WHEN json_typeof(r.fields->'grants') = 'array' THEN r.fields->'grants' ELSE '[]'::json END) g
+         WHERE m.here
+           AND g->>'can' IN ('see', 'add', 'edit', 'share')
+           AND LEAST({t:level}(g->>'can'), m.cap) >= $3
+           AND ((g->'on'->>'item') IN (SELECT x FROM up)
+                OR (g->'on'->>'kind') = (SELECT i.type FROM {items} i WHERE i.id = $2))
+           AND {t:when}(g->'when', (SELECT i.fields FROM {items} i WHERE i.id = $2), $1)
+       )
+   $$;
+
+   CREATE FUNCTION {t:sees}(who text, id text, type text, src text, dst text) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$
+     SELECT CASE
+       WHEN {t:open}($1) THEN true
+       WHEN $4 IS NULL OR $5 IS NULL THEN {t:can}($1, $2, 1)
+       WHEN $3 = 'shared_with' THEN EXISTS (SELECT 1 FROM {t:me}($1) m WHERE m.a = $5) OR {t:can}($1, $4, 4)
+       WHEN $3 = 'member_of' THEN EXISTS (SELECT 1 FROM {t:me}($1) m WHERE m.a = $4) OR {t:can}($1, $5, 4)
+       WHEN $3 = 'acts_for' THEN EXISTS (SELECT 1 FROM {t:me}($1) m WHERE m.a = $4 OR m.a = $5)
+       ELSE {t:can}($1, $4, 1) AND {t:can}($1, $5, 1)
+     END
+   $$;`,
 ];
 
 /** The graph's schema with this plugin's tables and functions in it, prefixed `share_`. */
@@ -317,6 +435,12 @@ const share: Plugin<ShareConfig> = {
       } catch {
         return next(change); // The graph refuses it, in its own words.
       }
+      // Roles and rules say what others may do: only the map's owners, and those granted role.* or rule.*, change them.
+      const kept = ids.filter((id) => [before.get(id)?.type, after.get(id)?.type].some((t) => t === KINDS.role || t === RULE));
+      if (kept.length) {
+        const t = await titles(kept);
+        refuse("share.denied", `Not yours to change: ${kept.map((id) => name(t, id)).join(", ")} ${kept.length === 1 ? "is a role or a rule" : "are roles or rules"}, which only the map's owners and admins change.`);
+      }
       const made = new Set(ids.filter((id) => !before.has(id)));
       const ends = (f: Record<string, Json> | null | undefined) =>
         f && typeof f.from === "string" && typeof f.to === "string" ? { type: String(f.type), from: f.from, to: f.to } : undefined;
@@ -383,7 +507,7 @@ const share: Plugin<ShareConfig> = {
     };
     const actorOrGroup = async (id: Id) => {
       const f = await exists(id);
-      if (!f || (f.type !== "actor" && f.type !== "group")) refuse("share.not_an_actor", `${id} is not a person, agent or group on this map.`);
+      if (!f || (f.type !== "actor" && f.type !== KINDS.group && f.type !== KINDS.role)) refuse("share.not_an_actor", `${id} is not a person, agent or group on this map.`);
       return f!;
     };
     const linkFacts = (id: Id, fields: Record<string, Json>): Fact[] => Object.entries(fields).map(([k, v]) => ["+", id, k, v] as Fact);
@@ -452,7 +576,7 @@ const share: Plugin<ShareConfig> = {
       input: { type: "object", properties: { actor: { type: "string" }, group: { type: "string" } }, required: ["actor", "group"] },
       async run(input: { actor: Id; group: Id }, call) {
         const gf = await actorOrGroup(input.group);
-        if (gf.type !== "group") refuse("share.not_a_group", `${input.group} is not a group.`);
+        if (gf.type !== KINDS.group && gf.type !== KINDS.role) refuse("share.not_a_group", `${input.group} is not a group or a role.`);
         await actorOrGroup(input.actor);
         const [had] = await sql.query<{ id: string }>(`SELECT id FROM ${T.items} WHERE type = 'member_of' AND src = $1 AND dst = $2 LIMIT 1`, [input.actor, input.group]);
         if (had) return { link: had.id };
@@ -532,14 +656,14 @@ const share: Plugin<ShareConfig> = {
         );
         const people = all
           ? await sql.query<{ id: string; title: string | null; type: string; kind: string | null }>(
-              `SELECT id, fields->>'title' AS title, type, fields->>'kind' AS kind FROM ${T.items} WHERE type IN ('actor', 'group') AND COALESCE(fields->>'status', 'active') = 'active' ORDER BY n LIMIT ${LIMIT_MAX}`,
+              `SELECT id, fields->>'title' AS title, type, fields->>'kind' AS kind FROM ${T.items} WHERE type IN ('actor', 'group', 'role') AND COALESCE(fields->>'status', 'active') = 'active' ORDER BY n LIMIT ${LIMIT_MAX}`,
             )
           : [];
         // A group: its members; an agent: whom it works for. Each as the caller may know: all with share, else their own.
         const [it] = await sql.query<{ type: string; kind: string | null }>(`SELECT type, fields->>'kind' AS kind FROM ${T.items} WHERE id = $1`, [input.item]);
-        const kind = it?.type === "group" ? "group" : it?.type === "actor" ? (it.kind ?? "person") : undefined;
+        const kind = it?.type === KINDS.group || it?.type === KINDS.role ? it.type : it?.type === "actor" ? (it.kind ?? "person") : undefined;
         const members =
-          kind === "group"
+          kind === KINDS.group || kind === KINDS.role
             ? await sql.query<{ link: string; id: string }>(
                 `SELECT l.id AS link, l.src AS id FROM ${T.items} l WHERE l.type = 'member_of' AND l.dst = $1
                    AND ($2 OR l.src IN (SELECT a FROM ${fn("me")}($3))) ORDER BY l.n LIMIT ${LIMIT_MAX}`,
@@ -558,7 +682,7 @@ const share: Plugin<ShareConfig> = {
         const t = await titles([...new Set([...rows.flatMap((r) => [r.dst, r.src]), ...members.map((x) => x.id), ...lent.map((x) => x.to)])]);
         return {
           ...(kind ? { kind } : {}),
-          ...(kind === "group" ? { members: members.map((x) => ({ link: x.link, id: x.id, name: t.get(x.id) ?? x.id, mine: x.id === who })) } : {}),
+          ...(kind === KINDS.group || kind === KINDS.role ? { members: members.map((x) => ({ link: x.link, id: x.id, name: t.get(x.id) ?? x.id, mine: x.id === who })) } : {}),
           ...(kind === "agent"
             ? {
                 lent: lent.map((x) => ({
@@ -583,7 +707,7 @@ const share: Plugin<ShareConfig> = {
             can: levelIn(r.can ?? "see"),
             ...(r.src !== input.item ? { through: r.src, through_name: t.get(r.src) ?? r.src } : {}),
           })),
-          ...(all ? { choices: people.map((p) => ({ id: p.id, name: p.title ?? p.id, kind: p.type === "group" ? "group" : (p.kind ?? "person") })) } : {}),
+          ...(all ? { choices: people.map((p) => ({ id: p.id, name: p.title ?? p.id, kind: p.type === "actor" ? (p.kind ?? "person") : p.type })) } : {}),
         } as unknown as Json;
       },
     });

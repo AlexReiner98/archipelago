@@ -1,10 +1,12 @@
 # share
 
-Who may see and change what on a map. Edition 18, proposed (issue #99).
-Types: [share.ts](share.ts).
+Who may see and change what on a map. Edition 18, proposed (issue #99);
+roles, edition 20, proposed (issue #118). Types: [share.ts](share.ts).
 
 **In one line:** you see what's shared with you and everything inside it,
-and the database enforces it for every person, agent and plugin.
+and the database enforces it for every person, agent and plugin. A role is
+an item on the map that grants its members what they may see and do, under
+conditions; admins make roles, and both can be undone.
 
 | Capability | What it is |
 |---|---|
@@ -30,6 +32,53 @@ read like anything else.
 
 A group is an actor of the flavour `group`.
 
+## Roles (edition 20)
+
+A role is an actor of the flavour `role`. People, agents, groups and other
+roles join it with `member_of`, as they join a group, so roles nest. Its
+field `grants` is a list of grants (`Grant` in share.ts), each `{ can, on,
+when }`:
+
+- **`can`**: a level (`see`, `add`, `edit`, `share`), or an action by name
+  or by a prefix ending in `*` (`books.approve`, `sync.*`).
+- **`on`**: `{ item }`, one item and everything `part_of` it, or `{ kind }`,
+  every item of that type. A level needs one.
+- **`when`**: a condition on fields (below). Without one, the grant holds
+  of everything it is on.
+
+A `shared_with {can}` link keeps its meaning: it is a grant of one item to
+one actor, with no condition. A role's members see the role and its
+grants. Roles are made and changed through the role plugin's actions, and
+only by the map's owners and those a grant gives `role.*`; a change to a
+role written any other way is refused.
+
+Grants only add. There is no deny on sight: a forgotten deny would leak,
+and every read would be slower. Rules refuse writes (below).
+
+## Conditions (edition 20)
+
+A condition (`When` in share.ts) is an object every key of which must hold:
+
+```json
+{ "amount": { "<": 10000 }, "status": "draft", "maker": "$me", "client": { "in": "$my.clients" } }
+```
+
+- A key names a field of the item. A bare value means equal; an object
+  holds tests: `=`, `!=`, `<`, `<=`, `>`, `>=` (numbers with numbers, text
+  with text), `in` (one of a list).
+- A value is a literal, a list, `$me` (an actor the person is or acts as:
+  themselves, their groups and roles, the people they act for) or
+  `$my.<field>` (that field of the person, or of the people they act for;
+  a list stands for each of its values).
+- A field the item doesn't have holds only for `!=`.
+- **On seeing**, a condition names the item's own fields and nothing else,
+  so it can't be used to probe what the person can't see; the database
+  tests it in `share_can`, as SQL. **On acting**, a key may also be
+  `input.<name>`, a field of the action's input; on acting and writing,
+  `links.<type>`, how many links of that type lead from the item, and
+  `$check`, a condition a plugin registered in code (`share.condition`).
+  Conditions in code apply to acting and writing, never to seeing.
+
 ## Who sees what
 
 - **Owners**, named by the map's config, see and change everything. So do
@@ -37,7 +86,9 @@ A group is an actor of the flavour `group`.
   for an owner with `share`.
 - **Everyone else** sees an item when it, or anything it is `part_of`, is
   shared with them, with a group they are in, or with a person they act
-  for. They see themselves and their groups too.
+  for; or when a role they are in grants `see` (or more) on it, or on its
+  kind, and the grant's condition holds of it. They see themselves, their
+  groups and their roles too.
 - **Makers** may edit what they made, and share a group they made.
 - **A link** is seen when both its ends are. An access link (`shared_with`,
   `member_of`) is seen by the actor it names and by those who may `share`
@@ -63,7 +114,10 @@ needed.
 
 The change sets `since` and `watch` give, and the journal's, carry only
 the facts on what the caller sees, and a set given in part no reason
-(spec [graph](graph.md), "Who may read"); `action.refusals` gives each
+(spec [graph](graph.md), "Who may read"). A set that touches nothing the
+caller sees is left out whole, so the `seq` of what they are given has
+gaps: a reader who sees part of the map can tell that other changes happen,
+though not what they are or what they touch. That is kept, on purpose. `action.refusals` gives each
 person only their own refusals (spec [action](action.md)); the journal's
 reads of the whole map (verify, checkpoints, snapshots, forgetting) are
 the owners'.

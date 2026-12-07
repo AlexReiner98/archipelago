@@ -35,6 +35,8 @@ const SECRETS = [
   "tess@example.org", "uma@example.org", "ari@example.org", "lee@example.org",
   "Tess's holding", "Uma's holding", "Company books", "Invoice 7", "Olive's exit plan", "Advisors",
   "secret: Tess sold", "Northwind set up",
+  // A role grants Sam his bills under 10,000 (issue #118): the big one is hidden as any item is.
+  "w_sam_big", "Sam's big bill",
 ];
 
 const node = (id: string, type: string, title: string, more: Record<string, Json> = {}): Fact[] => [
@@ -76,13 +78,19 @@ const NORTHWIND: Fact[] = [
     ...link(`s_h_${w}`, "shared_with", `r_h_${w}`, p(w), { can: "see" }),
     ...link(`ab_${w}`, "about", `r_h_${w}`, "r_val"),
   ]),
+  // A role with a condition: Payers see the bills that are theirs, under 10,000.
+  ...node("role_payers", "role", "Payers", { status: "active", grants: [{ can: "see", on: { kind: "bill" }, when: { for: "$me", amount: { "<": 10_000 } } }] }),
+  ...link("m_sam_payers", "member_of", p("sam"), "role_payers"),
+  ...node("w_sam_bill", "bill", "Sam's bill", { for: p("sam"), amount: 500 }),
+  ...node("w_sam_big", "bill", "Sam's big bill", { for: p("sam"), amount: 50_000 }),
 ];
 
 /** Writes raw facts, for Olive to make Northwind with. */
 const probe: Plugin = {
   id: "probe",
-  inject: ["action.register", "action.invoke", "action.list"],
+  inject: ["action.register", "action.invoke", "action.list", "types.define"],
   apply(ctx) {
+    ctx.get<{ flavour(d: unknown): void }>("types.define").flavour({ name: "bill", base: "work", doc: "A bill.", fields: { for: { kind: "id" }, amount: { kind: "number" } } });
     ctx.get<{ register(d: unknown): void }>("action.register").register({
       name: "probe.facts",
       title: "Write facts",
@@ -245,6 +253,9 @@ test("each read and call, as Sam, gives nothing of what he can't see", async () 
   // What he does see, he sees: the room, the valuation and his own holding, and no more.
   const records = (await call("graph.read", "of", ["record", { limit: 500 }])) as { value: { items: { id: string }[] } };
   assert.deepEqual(records.value.items.map((i) => i.id).sort(), ["r_h_sam", "r_room", "r_val"]);
+  // And through his role, the bill under 10,000, not the one over.
+  const bills = (await call("graph.read", "of", ["bill", { limit: 500 }])) as { value: { items: { id: string }[] } };
+  assert.deepEqual(bills.value.items.map((i) => i.id), ["w_sam_bill"]);
   none();
 });
 

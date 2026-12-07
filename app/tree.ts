@@ -112,6 +112,8 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
       plugin: "plugins/share/index.ts",
       ...(signin?.owners?.length ? { config: { owners: [OWNER_AT_MACHINE, ...signin.owners.map((e) => personOf(emailIn(e)))], agents: { "claude-code": OWNER_AT_MACHINE } } } : {}),
     },
+    // Roles: what their members may see and do, under conditions; share enforces them (plugins/role).
+    { id: "role", plugin: "plugins/role/index.ts" },
     { id: "page", plugin: "plugins/page/index.ts" },
     { id: "views", plugin: "plugins/views/index.ts" },
     { id: "switch", plugin: "plugins/switch/server.ts" },

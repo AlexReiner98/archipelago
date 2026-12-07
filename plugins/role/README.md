@@ -1,0 +1,49 @@
+# role
+
+Roles: items on the map that grant their members what they may see and do,
+under conditions ([spec](../../spec/share.md), "Roles", edition 20;
+issue #118). The [share](../share/README.md) plugin enforces what they
+grant; this plugin makes and changes them.
+
+| File | Runs | What it is |
+|---|---|---|
+| [index.ts](index.ts) | server | The flavour `role`, and its actions. Injects `graph.read`, `action.register`, `types.define`, `share.can` |
+
+## On the map
+
+A role is an actor of the flavour `role`, with `grants`, a list of
+`{ can, on, when }`. Members join it with `member_of`, as a group: people,
+agents, groups and other roles, so roles nest.
+
+| A grant | Means |
+|---|---|
+| `{ can: "see", on: { kind: "invoice" }, when: { amount: { "<": 10000 } } }` | Members see every invoice under 10,000 |
+| `{ can: "edit", on: { item: "w_books" } }` | Members edit the books and everything part of them |
+| `{ can: "edit", on: { kind: "invoice" }, when: { maker: "$me" } }` | Members edit the invoices whose `maker` is them |
+| `{ can: "see", on: { kind: "invoice" }, when: { client: { in: "$my.clients" } } }` | Members see the invoices of the clients on their own `clients` field |
+
+Conditions are said in [spec/share.md](../../spec/share.md),
+"Conditions". A grant on seeing names the item's own fields only.
+
+## Actions
+
+Each is one change set, undone like any (`history.undo`). Only the map's
+owners run them; a change to a role written any other way is refused by
+share's check.
+
+| Action | Does |
+|---|---|
+| `role.make {title, grants?}` | Makes a role, with its grants, each checked |
+| `role.grant {role, can, on?, when?}` | Adds a grant; one already there is kept once |
+| `role.ungrant {role, grant}` | Takes a grant away, by its place from 0 |
+| `role.join {actor, role}` | Adds a person, agent, group or role to the role |
+| `role.leave {actor, role}` | Takes them out |
+
+A grant is checked before it is kept: `can` is a level or an action's name
+or prefix; a level says `on` what; an item in `on` is one the maker sees;
+a condition on seeing tests fields only, never code, the input or links.
+
+Tested in `test/share.test.ts`: Northwind's Approvers, `$me`,
+`$my.<field>`, nesting, undo, refusals, and each kind of test read both in
+the database and in code; and in `test/leak.test.ts`, a role with a
+condition.

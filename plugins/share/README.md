@@ -1,13 +1,15 @@
 # share
 
 Who may see and change what on a map ([spec](../../spec/share.md), edition
-18, proposed; issue #99). **You see what's shared with you and everything
-inside it, and the database enforces it for every person, agent and
-plugin.**
+18, proposed; issue #99; roles, edition 20, issue #118). **You see what's
+shared with you and everything inside it, and the database enforces it for
+every person, agent and plugin.** It also enforces what roles grant
+([role](../role/README.md)).
 
 | File | Runs | What it is |
 |---|---|---|
-| [index.ts](index.ts) | server | Three kinds of link, the flavour `group`, the database's functions and policy, a check on every change set, six actions, `share.can`. Injects `graph.db`, `graph.stage`, `graph.read`, `action.register`, `types.define` |
+| [index.ts](index.ts) | server | Three kinds of link, the flavour `group`, the database's functions and policy (roles' grants and their conditions included), a check on every change set, six actions, `share.can`. Injects `graph.db`, `graph.stage`, `graph.read`, `action.register`, `types.define` |
+| [when.ts](when.ts) | both | Conditions on fields: checked, tested and said in words, the same on the server and the page |
 | [view.ts](view.ts) | page | **Share…** on the item page: who can see it and why (directly, or through what it is part of). Injects `here.read`, `slot.fill`, `action.invoke` |
 | [sight-view.ts](sight-view.ts) | page | On each plugin's page in Plugins, **Whose items it sees**: on the server, what the person asking sees, and every item when it works on its own; in the page, what you see; a box, what is shared with its agent `box:<folder>`. Injects `slot.fill` |
 
@@ -53,6 +55,14 @@ Each is one change set, undone like any (`history.undo`).
   call is for (`graph.db` guard, `caller.as`): Postgres gives them only the
   rows they may see, at whatever depth the call is made. Owners, plugins in
   their own context, and an agent acting fully for an owner read as before.
+- **Roles.** `share_can` also reads the grants of every role the reader
+  is in (through `member_of`, nested, and the people they act for): a
+  level on an item and its parts, or on every item of a kind, when the
+  grant's condition holds of the item. The condition is tested in SQL
+  (`share_when`, `share_test`, `share_vals`): `=`, `!=`, `<`, `<=`, `>`,
+  `>=`, `in`, `$me`, `$my.<field>`, on the item's own fields only.
+  `test/share.test.ts` reads each kind of test both in the database and
+  in [when.ts](when.ts), and holds them alike.
 - **Links.** A link is seen when both its ends are. A `shared_with` is
   seen by those it names and those who may share its item; a `member_of`
   by the member and those who may share the group; an `acts_for` by the
@@ -61,7 +71,8 @@ Each is one change set, undone like any (`history.undo`).
   its actor: changing an item needs `edit` (makers have it on what they
   made), a new `part_of` needs `add` on the whole, any other new link sight
   of both ends, and an access link `share`. A refusal (`share.denied`)
-  names the item and what was needed. A trigger keeps who made each item
+  names the item and what was needed. A change to a role, or to a rule
+  (plugins/rule), is refused unless the map's owners make it. A trigger keeps who made each item
   (a table beside the items), from the change set's actor.
 - **Change sets.** `since`, `watch` and the journal give a restricted
   caller only the facts on what it sees (spec/graph.md, "Who may read").
