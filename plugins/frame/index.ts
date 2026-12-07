@@ -9,7 +9,8 @@
  * stack their fills, sharing the height, each under its title when there
  * are two or more. Widths are style tokens. A side folds to a rail and
  * opens again (fold.ts): the folded fills are the page key `frame.folded`,
- * first the config's `folded`.
+ * first the config's `folded`. The host's links, the config's `links`, show
+ * at the end of the top bar (links.ts); with none, nothing does.
  */
 import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
@@ -23,6 +24,7 @@ import { sheet } from "../../spec/style.ts";
 import { MARKS } from "../../sdk/ui.ts";
 import { centerShown } from "./center.ts";
 import { FOLDED, foldedOf, foldRegion, isRail } from "./fold.ts";
+import { hostLinks } from "./links.ts";
 
 // htm ships CommonJS types; in the page its module export is the function itself.
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
@@ -39,6 +41,10 @@ body { background:var(--surface) fixed; color:var(--fg); font:var(--text)/var(--
 .fr-top > .ui-top-start { order:0; }
 .fr-top > .ui-top-mid { order:1; flex:0 1 30rem; margin-left:var(--space-4); }
 .fr-top::after { content:""; order:2; flex:1 1 0; }
+.fr-top > .fr-links { order:4; display:flex; align-items:center; gap:var(--space-3); padding-left:var(--space-3); border-left:1px solid var(--line); font-size:var(--text-s); }
+.fr-top > .fr-links:first-child { padding-left:0; border-left:0; }
+.fr-links a { color:var(--dim); text-decoration:none; }
+.fr-links a:hover, .fr-links a:focus-visible { color:var(--fg); }
 .fr-bottom { grid-area:bottom; display:flex; align-items:center; gap:var(--space-5); padding:var(--space-2) var(--space-4); border-top:1px solid var(--line); color:var(--dim); font-size:var(--text-s); }
 .fr-left, .fr-right { min-height:0; position:relative; display:flex; flex-direction:column; background:var(--panel); backdrop-filter:var(--glass); -webkit-backdrop-filter:var(--glass); }
 .fr-left { grid-area:left; width:min(var(--frame-left), 28vw); border-right:1px solid var(--line); }
@@ -81,9 +87,11 @@ const frame: Plugin = {
   about: "Lays out the page: a top bar, sides, a centre and a bottom bar.",
   category: "system",
   inject: ["slot.fill", "slot.read", "here.read", "here.set", "here.declare"],
-  apply(ctx: Context, config: { folded?: string[]; wait?: boolean } = {}) {
+  apply(ctx: Context, config: { folded?: string[]; wait?: boolean; links?: unknown } = {}) {
     // Until a view is first picked, a waiting frame shows nothing in the center (center.ts).
     let picked = false;
+    // The host's links (spec/frame.md): read once, as a reload gives the config again.
+    const links = hostLinks(config.links);
     const read = ctx.get<SlotRead>("slot.read");
     const here = ctx.get<HereRead>("here.read");
     const set = ctx.get<HereSet>("here.set");
@@ -139,7 +147,11 @@ const frame: Plugin = {
       }, [key, view]);
       return html`
         <div class="fr">
-          ${read.fills("top").length > 0 && html`<div class="fr-top"><${read.Slot} name="top" /></div>`}
+          ${(read.fills("top").length > 0 || links.length > 0) &&
+          html`<div class="fr-top">
+            <${read.Slot} name="top" />
+            ${links.length > 0 && html`<nav class="fr-links" aria-label="Host">${links.map((l) => html`<a key=${l.href} href=${l.href} title=${l.title}>${l.label}</a>`)}</nav>`}
+          </div>`}
           <${Side} region="left" />
           <div class="fr-center">${shown && html`<${shown.view} key=${key} />`}</div>
           <${Side} region="right" />

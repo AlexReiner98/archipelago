@@ -5,7 +5,7 @@ be changed silently. Each contract is a TypeScript module (the types) and a
 short doc.
 
 <!-- contracts: written by scripts/contracts.ts from the spec -->
-This is **edition 18**. A capability that came after edition 1 shows the edition it came in.
+This is **edition 19**. A capability that came after edition 1 shows the edition it came in.
 
 | Contract | Capabilities | What it is |
 |---|---|---|
@@ -39,6 +39,11 @@ Edition 3 adds the place `compact` and the person's acts, `decision` and
 `notice` ([agent](agent.md)). Edition 4 says a node's same words once per
 context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 ([agent](agent.md)), and the read side of profiles ([profile](profile.md)).
+Edition 19, proposed and not accepted yet (#113), adds the host's links to the
+frame format: a host that serves the map's page beside pages of its own
+gives the frame a few links to them, as the config `links` of the entry
+that fills `root`, and the frame shows them, or nothing when there are
+none ([frame](frame.md), "The host's links").
 Edition 18, proposed and not accepted yet (#99), adds who may see and
 change what ([share](share.md)): items shared with people, agents and
 groups through `shared_with`, `member_of` and `acts_for` links, enforced
