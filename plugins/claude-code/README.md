@@ -112,7 +112,15 @@ this machine with no person named (the person at it, whose agents a map may
 lend rights by name, share `agents`); with a person a host in front names,
 `<client>:<person>`; through a host with no person, `<client>:unnamed`.
 Those act for no one until lent rights, so a client can't take a map's
-`claude-code` by calling itself that (`sessionActor`). Tested in
+`claude-code` by calling itself that (`sessionActor`).
+
+With a person named, the session's first call gives the person's client
+their rights: the adapter runs share's `share.agent {client}` as that
+person, which makes the agent `<client>:<person>` and lends it their
+rights, once ([share](../share/README.md), "Your AI clients"). After that
+it changes nothing: what the person narrowed or took back in **Your
+agents** stands for every later session. A map without share, or one that
+refuses it, leaves the session acting for no one. Tested in
 `test/leak.test.ts`.
 
 ### A shared map: whose run it is

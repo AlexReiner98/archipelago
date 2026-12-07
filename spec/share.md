@@ -231,8 +231,37 @@ still takes away every `acts_for` that leads to them.
 An MCP session's agent is the client's name only for a request from the
 server's own machine with no person named; through a host in front, it is
 `<client>:<person>`, or `<client>:unnamed` with no person, and acts for no
-one until it is lent rights (`share.act_for`). A lending needs the agent on
-the map as an actor: how a member's client gets one is open (#129).
+one until it is lent rights.
+
+### A person's AI client (edition 22, proposed)
+
+A session a host names a person for gets that person's rights on its first
+call, through a declared action run as the person: `share.agent {client}`
+makes the agent `<client>:<person>` (the person's id without `person:`)
+and an `acts_for` from it to them, with no `can`, `until` or `on`, in one
+change set by them. So it has their rights exactly, never more: their
+shares, groups and roles, grants of actions included, and rules bind it as
+they bind everyone.
+
+- **Once.** An agent of that name the person made already is left as it
+  is: what they narrowed or took back stands for every later session. An
+  agent of that name someone else made is refused (`share.not_yours`), not
+  taken over.
+- **Narrowed** with `share.act_for`: given for an agent that already acts
+  for the caller, it changes that lending to the one given (what isn't
+  given is taken off it), rather than adding a second, which would give
+  the wider of the two.
+- **Taken back** with `share.revoke`: it ends at once, and the next
+  session isn't lent again. Undoing the first lending takes the agent away
+  with it, and its next session lends again.
+- **Seen** by its person: `share.agents {}` gives the agents that act for
+  the caller, each with `can`, `until` (and whether it has `ended`) and
+  `on`, and their clients they took their rights back from; an agent the
+  caller can't see is named only by its id.
+
+The host's own link of a computer to an account (its device link) says who
+the person is; it doesn't lend rights. Revoking the link stops the client
+reaching the map at all; Your agents narrows what it may do there.
 
 Shares given to an agent itself (`shared_with`, `member_of`) add to what
 its runs may, as they would to any agent's: that is sharing, by someone

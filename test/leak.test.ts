@@ -348,12 +348,22 @@ async function sessionRecall(who: string, client: string, ids: string[]): Promis
   return (JSON.parse(text.split("\n\n")[0]!) as { items?: { id: string }[] }).items?.map((i) => i.id) ?? [];
 }
 
-test("an MCP client naming itself Claude Code, as Sam or Tess through the host, is their agent, never the map's claude-code", async () => {
+test("an MCP client naming itself Claude Code, as Sam or Tess through the host, is their agent with their rights, never the map's claude-code", async () => {
   // The map lends the agent claude-code its owner's rights (share agents): a client's own name must never reach them.
+  // Its first call lends it its person's rights (share.agent), so it sees what they see: the valuation, never Tess's holding.
   for (const who of [SAM, "tess@example.org"])
     for (const name of ["claude-code", "Claude Code", "CLAUDE_CODE"]) {
-      assert.deepEqual(await sessionRecall(who, name, [HIDDEN, "r_val"]), [], `${who}, ${name}: acts for no one until lent rights`);
+      const seen = await sessionRecall(who, name, [HIDDEN, "r_h_sam", "r_val"]);
+      assert.deepEqual(seen, who === SAM ? ["r_h_sam", "r_val"] : [HIDDEN, "r_val"], `${who}, ${name}: their own rights, no one else's`);
     }
+  // Each is its person's alone, and listed only to them.
+  const agents = (await call("action.invoke", "invoke", [{ action: "share.agents", input: {}, authority: { of: "human", basis: "test" }, reason: "try" }])) as { value: Outcome };
+  const ids = ((agents.value as Extract<Outcome, { ok: true }>).output as { agents: { id: string }[] }).agents.map((a) => a.id);
+  assert.ok(ids.includes(`claude-code:${SAM}`) && !ids.some((id) => id.endsWith(":tess@example.org")), ids.join(", "));
+  // Sam takes his client's rights back: its next session sees nothing, and isn't lent them again.
+  const link = ((agents.value as Extract<Outcome, { ok: true }>).output as { agents: { id: string; link?: string }[] }).agents.find((a) => a.id === `claude-code:${SAM}`)!.link!;
+  await call("action.invoke", "invoke", [{ action: "share.revoke", input: { link }, authority: { of: "human", basis: "test" }, reason: "try" }]);
+  assert.deepEqual(await sessionRecall(SAM, "claude-code", [HIDDEN, "r_h_sam", "r_val"]), []);
   none();
 });
 
@@ -361,7 +371,7 @@ test("an MCP client naming itself Claude Code, as Sam or Tess through the host, 
  * Actions whose input names no item: plugins, kept as given (one call shows the last), or nothing at all, listing what
  * Sam sees, the groups he made in this test among it. Checked only for what they give.
  */
-const PLUGINS_NOT_ITEMS = new Set(["page.set", "switch.set", "share.roles", "rule.list"]);
+const PLUGINS_NOT_ITEMS = new Set(["page.set", "switch.set", "share.roles", "rule.list", "share.agent", "share.agents"]);
 
 type Schema = { type?: string | string[]; properties?: Record<string, Schema>; required?: string[]; items?: Schema; enum?: unknown[] };
 /** An input for a schema with the id wherever a string goes. */

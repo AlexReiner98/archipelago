@@ -48,6 +48,8 @@ export function pageTree(): Entry[] {
     { id: "share", plugin: "plugins/share/view.ts" },
     // Roles and rules: what people may see and do, and the changes the map refuses (plugins/role).
     { id: "role", plugin: "plugins/role/view.ts" },
+    // Your agents: the AI clients and agents that work with your rights, narrowed or taken back (plugins/share).
+    { id: "share-agents", plugin: "plugins/share/agents-view.ts" },
     // On the item page: forget what it says, for good, after a confirm that says what goes and what stays (plugins/history).
     { id: "forget", plugin: "plugins/history/forget-view.ts" },
     // On the item page: who made it, and the run and call it was told in (plugins/origin).
