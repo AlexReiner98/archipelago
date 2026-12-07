@@ -50,6 +50,27 @@ export function clientActor(name: unknown): Actor {
 }
 
 /**
+ * The agent an MCP session acts as. The name is the client's own word, so it
+ * is taken as the agent only for a request straight from this machine with
+ * no person named: the person at it, whose agents a map may lend rights by
+ * name (share `agents`). With a person a host in front names, it is that
+ * person's (`<client>:<person>`); through a host with no person, no one's
+ * (`<client>:unnamed`). Either acts for no one until lent rights, whatever
+ * name the client gives.
+ */
+export function sessionActor(name: unknown, person: string | undefined, local: boolean): Actor {
+  const { id } = clientActor(name);
+  if (person) return { id: `${id}:${person}`, kind: "agent" };
+  return local ? { id, kind: "agent" } : { id: `${id}:unnamed`, kind: "agent" };
+}
+
+/** Whether a request came straight to this server on this machine: its Host is the loopback one, not a host in front. */
+export function fromHere(req: IncomingMessage): boolean {
+  const port = req.socket.localPort;
+  return req.headers.host === `127.0.0.1:${port}` || req.headers.host === `localhost:${port}`;
+}
+
+/**
  * `hosts` and `origins` add to what the runtime's guard answers: a request
  * with another Host, or with an Origin that is not the adapter's own or one
  * of these, is refused 403. Hooks and MCP clients send no Origin.
@@ -486,17 +507,17 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
       });
     };
     /** A client without hooks opens a session at `initialize`; Claude Code's calls are found through its hooks. */
-    const sessionOf = (msg: JsonRpc, person?: string): string | undefined => {
+    const sessionOf = (msg: JsonRpc, person: string | undefined, local: boolean): string | undefined => {
       if (msg.method !== "initialize") return undefined;
       const client = msg.params?.clientInfo?.name;
       if (client === "claude-code") return undefined;
       const id = randomUUID();
-      const agent = clientActor(client);
+      const agent = sessionActor(client, person, local);
       const run = `mcp-${id}`;
       const runCtx = ctx.intercept({ [META.actor]: agent, [META.run]: run });
       const state: RunState = { actor: agent, agent: runCtx.get<AgentRun>("agent.run"), invoke: runCtx.get<ActionInvoke>("action.invoke"), begun: false, seen: new Set(), queue: Promise.resolve() };
       owns(run, person);
-      sessions.set(id, { run, actor: agent, client: agent.id, state, last: Date.now(), ...(person ? { person } : {}) });
+      sessions.set(id, { run, actor: agent, client: clientActor(client).id, state, last: Date.now(), ...(person ? { person } : {}) });
       return id;
     };
     const endSession = async (id: string) => {
@@ -621,7 +642,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
             if (typeof batches === "string") return send(res, 200, { jsonrpc: "2.0", id: parsed.id ?? null, error: { code: -32602, message: batches } });
             return send(res, 200, { jsonrpc: "2.0", id: parsed.id ?? null, result: await record(batches, { append: (e) => append.append(e), read }, person) });
           }
-          const opened = session || Array.isArray(parsed) ? undefined : sessionOf(parsed, person);
+          const opened = session || Array.isArray(parsed) ? undefined : sessionOf(parsed, person, fromHere(req));
           if (opened) res.setHeader("mcp-session-id", opened);
           // A session's own answers, `initialize` included: it is told what is recorded.
           const mine = session ?? (opened ? sessions.get(opened) : undefined);

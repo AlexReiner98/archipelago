@@ -172,7 +172,8 @@ async function alike(what: string, ask: (id: string) => Promise<unknown>) {
 
 before(async () => {
   const tree: Entry[] = serverTree({ data: join(home, "map"), port: 47000, write: false, vault: { keys: join(home, "keys"), root: "11".repeat(32) } }).map((e) => {
-    if (e.id === "share") return { ...e, config: { owners: [OLIVE] } };
+    // As the server's tree has it: Claude Code on the map's own machine acts for the owner there.
+    if (e.id === "share") return { ...e, config: { owners: [OLIVE], agents: { "claude-code": OLIVE } } };
     if (e.id === "role") return { ...e, config: { admin: true } };
     if (e.id === "bridge") return { ...e, config: { ...(e.config as object), port: 0, personHeader: "X-Archipelago-Person", onListen: (n: number) => (port = n) } };
     // Claude Code's adapter behind the same host: the person on each request, as the bridge has it.
@@ -364,6 +365,28 @@ function runOf(who: string, session: string, cwd: string) {
     },
   };
 }
+
+/** An MCP session as a client opens one through the host for a person, naming itself as it likes: the ids its get gives. */
+async function sessionGet(who: string, client: string, ids: string[]): Promise<string[]> {
+  const as = { "x-archipelago-person": who, "content-type": "application/json", accept: "application/json, text/event-stream" };
+  const post = (body: unknown, session?: string) => fetch(`http://127.0.0.1:${adapter}/mcp`, { method: "POST", headers: { ...as, ...(session ? { "mcp-session-id": session } : {}) }, body: JSON.stringify(body) });
+  const init = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: client } } });
+  const session = init.headers.get("mcp-session-id")!;
+  assert.ok(session);
+  const out = (await (await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "get", arguments: { ids, links: false } } }, session)).json()) as { result?: { isError?: boolean; content?: { text: string }[] } };
+  const text = out.result?.content?.[0]?.text ?? "";
+  assert.ok(!out.result?.isError && text.startsWith("{"), `get answers: ${JSON.stringify(out).slice(0, 300)}`);
+  return (JSON.parse(text.split("\n\n")[0]!) as { items?: { id: string }[] }).items?.map((i) => i.id) ?? [];
+}
+
+test("an MCP client naming itself Claude Code, as Sam through the host, is Sam's agent, never the map's claude-code", async () => {
+  // The map lends the agent claude-code its owner's rights (share agents): a client's own name must never reach them.
+  // The exact name claude-code opens no session here (Claude Code's calls come through its hooks); these were read as Olive.
+  for (const name of ["Claude Code", "CLAUDE_CODE", "claude code"]) {
+    assert.deepEqual(await sessionGet(SAM, name, [HIDDEN, "r_val"]), [], `${name}: acts for no one until Sam lends it rights`);
+  }
+  none();
+});
 
 /** An action called at the bridge as Sam: its outcome. */
 const act = async (action: string, input: unknown): Promise<Outcome> =>
