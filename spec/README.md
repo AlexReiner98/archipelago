@@ -48,7 +48,9 @@ it, so only those given it may run it, checked before it runs by a guard
 (`action.guard`, [action](action.md)); plugins add kinds of condition in
 code with `share.condition`, for acting and writing, never seeing. Rules
 are items too, `{ applies, on, when, says }`: a change set one holds of is
-refused, in its words, whoever makes it.
+refused, in its words, whoever makes it. A map that names its owners is
+made with the admin role, whose grants are `share.*`, `role.*`, `rule.*`,
+`sync.*` and `switch.set`; owners stay the way in that no one can lock out.
 Edition 19, proposed and not accepted yet (#113), adds the host's links to the
 frame format: a host that serves the map's page beside pages of its own
 gives the frame a few links to them, as the config `links` of the entry

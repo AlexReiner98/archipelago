@@ -7,7 +7,7 @@ grant; this plugin makes and changes them.
 
 | File | Runs | What it is |
 |---|---|---|
-| [index.ts](index.ts) | server | The flavour `role`, and its actions. Injects `graph.read`, `action.register`, `types.define`, `share.can` |
+| [index.ts](index.ts) | server | The flavour `role`, its actions, and the admin role. Injects `graph.read`, `action.register`, `action.invoke`, `action.list`, `types.define`, `share.can` |
 
 ## On the map
 
@@ -28,6 +28,16 @@ agents, groups and other roles, so roles nest.
 Conditions are said in [spec/share.md](../../spec/share.md),
 "Conditions". A grant on seeing names the item's own fields only.
 
+## The admin role
+
+With `config.admin` (app/tree.ts gives it on a map that names its owners),
+the plugin makes the role `role:admin`, Admins, once `history.undo` is
+registered (so the history keeps the set), and again whenever it finds it
+gone. Its grants (`ADMIN_GRANTS`): `share.*`, `role.*`, `rule.*`,
+`sync.*`, `switch.set`, and `see` on the kinds role, rule, actor and
+group. `role.ungrant` leaves its grants as they are; only this plugin makes
+a role with that id. Owners in config stay the way in.
+
 ## Actions
 
 Each is one change set, undone like any (`history.undo`). Only the map's
@@ -36,7 +46,7 @@ written any other way is refused by share's check.
 
 | Action | Does |
 |---|---|
-| `role.make {title, grants?}` | Makes a role, with its grants, each checked |
+| `role.make {title, grants?}` | Makes a role, with its grants, each checked (`id` is the plugin's own, for the admin role) |
 | `role.grant {role, can, on?, when?}` | Adds a grant; one already there is kept once |
 | `role.ungrant {role, grant}` | Takes a grant away, by its place from 0 |
 | `role.join {actor, role}` | Adds a person, agent, group or role to the role |

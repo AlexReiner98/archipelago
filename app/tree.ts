@@ -113,7 +113,8 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
       ...(signin?.owners?.length ? { config: { owners: [OWNER_AT_MACHINE, ...signin.owners.map((e) => personOf(emailIn(e)))], agents: { "claude-code": OWNER_AT_MACHINE } } } : {}),
     },
     // Roles: what their members may see and do, under conditions; share enforces them (plugins/role).
-    { id: "role", plugin: "plugins/role/index.ts" },
+    // On a shared map, the admin role is made with it: admins share, make roles and rules, sync, and turn plugins on and off.
+    { id: "role", plugin: "plugins/role/index.ts", ...(signin?.owners?.length ? { config: { admin: true } } : {}) },
     // Rules: changes the map refuses, with their own words, the owners' too (plugins/rule).
     { id: "rule", plugin: "plugins/rule/index.ts" },
     { id: "page", plugin: "plugins/page/index.ts" },

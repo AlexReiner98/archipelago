@@ -26,7 +26,10 @@ A group is an `actor` of the flavour `group`. Owners are named in
 tree names its sign-in owners and the person at the machine's own page
 (app/tree.ts). **Without owners nothing is enforced**: one person's own
 map stays open, everyone may share, and the links are kept for when it is
-shared. `config.agents` names agents that act for a person without a link:
+shared. On such a map the role plugin makes the admin role
+([role](../role/README.md)): admins share whatever they see, make roles
+and rules, sync, and turn plugins on and off; owners stay the way in.
+`config.agents` names agents that act for a person without a link:
 the server's tree names Claude Code on its own machine for the person at
 it.
 
@@ -85,7 +88,8 @@ Each is one change set, undone like any (`history.undo`).
   of both ends, and an access link `share`. A refusal (`share.denied`)
   names the item and what was needed. A change to a role, or to a rule
   (plugins/rule), is refused unless the map's owners make it, or a grant
-  gives its actor `role.*` (or `rule.*`). A trigger keeps who made each item
+  gives its actor `role.*` (or `rule.*`) and it is made through those
+  actions or an undo. A trigger keeps who made each item
   (a table beside the items), from the change set's actor.
 - **Change sets.** `since`, `watch` and the journal give a restricted
   caller only the facts on what it sees (spec/graph.md, "Who may read").

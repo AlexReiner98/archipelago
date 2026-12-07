@@ -172,6 +172,7 @@ async function alike(what: string, ask: (id: string) => Promise<unknown>) {
 before(async () => {
   const tree: Entry[] = serverTree({ data: join(home, "map"), port: 47000, write: false, vault: { keys: join(home, "keys"), root: "11".repeat(32) } }).map((e) => {
     if (e.id === "share") return { ...e, config: { owners: [OLIVE] } };
+    if (e.id === "role") return { ...e, config: { admin: true } };
     if (e.id === "bridge") return { ...e, config: { ...(e.config as object), port: 0, personHeader: "X-Archipelago-Person", onListen: (n: number) => (port = n) } };
     if (e.id === "claude-code") return { ...e, config: { ...(e.config as object), port: 0, onListen: () => {} } };
     return e;
@@ -270,6 +271,17 @@ test("every action, as Sam, aimed at an item he can't see, answers as for an ite
       continue;
     }
     await alike(`action ${a.name}`, run);
+  }
+  none();
+});
+
+test("syncing and turning plugins on and off are the admins': Sam is refused, and told so without a role's name", async () => {
+  const actions = loader.fiber("probe")!.ctx.intercept({ actor: { id: `person:${SAM}`, kind: "person" } }).get<ActionList>("action.list").list();
+  const held = actions.filter((a) => a.name.startsWith("sync.") || a.name === "switch.set");
+  assert.ok(held.length >= 2, held.map((a) => a.name).join(", "));
+  for (const a of held) {
+    const r = (await call("action.invoke", "invoke", [{ action: a.name, input: fill(a.input as Schema, "x"), authority: { of: "human", basis: "test" }, reason: "try" }])) as { value: Outcome };
+    check(!r.value.ok && r.value.refused.code === "share.denied" && !/Admins/.test(r.value.refused.message), `${a.name} as Sam: ${JSON.stringify(r).slice(0, 300)}`);
   }
   none();
 });

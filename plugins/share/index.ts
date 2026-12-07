@@ -25,6 +25,7 @@
  * - Unloading takes the policy, the trigger and the guard down.
  */
 import type { ActionContext, ActionGuard, ActionRegister } from "../../spec/action.ts";
+import { UNDO } from "../../spec/action.ts";
 import type { Fact } from "../../spec/changeset.ts";
 import type { Id, Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
@@ -566,8 +567,10 @@ const share: Plugin<ShareConfig> = {
       const granted = await grantsOf(who!);
       const may = (prefix: string) => granted.some((h) => String(h.grant.can).startsWith(prefix));
       // Roles and rules say what others may do: only the map's owners, and those granted role.* or rule.*, change them.
+      // Through their own actions, or an undo: an admin can't rewrite a role by hand around role.*'s checks.
+      const through = (prefix: string) => may(prefix) && (change.header.action.startsWith(prefix) || change.header.action === UNDO);
       const kept = ids.filter((id) =>
-        [before.get(id)?.type, after.get(id)?.type].some((t) => (t === KINDS.role && !may("role.")) || (t === RULE && !may("rule."))),
+        [before.get(id)?.type, after.get(id)?.type].some((t) => (t === KINDS.role && !through("role.")) || (t === RULE && !through("rule."))),
       );
       if (kept.length) {
         const t = await titles(kept);

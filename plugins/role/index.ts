@@ -13,7 +13,8 @@
  * Injects graph.read, action.register, types.define, share.can (it works
  * with share, so share comes first).
  */
-import type { ActionContext, ActionRegister } from "../../spec/action.ts";
+import type { ActionContext, ActionInvoke, ActionList, ActionRegister } from "../../spec/action.ts";
+import { UNDO } from "../../spec/action.ts";
 import type { Fact } from "../../spec/changeset.ts";
 import type { Id, Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
@@ -66,16 +67,37 @@ export function grantOf(g: unknown): Grant | string {
 }
 
 export interface RoleConfig {
-  /** Make the admin role when the map has none (step 4: on a map that names its owners). */
+  /** Make the admin role when the map has none: on a map that names its owners (app/tree.ts). */
   admin?: boolean;
 }
+
+/** The admin role's id: one per map, made with it. */
+export const ADMIN = "role:admin";
+
+/**
+ * What admins may do (#118): share whatever they see, make and change roles
+ * and rules, sync the map, and turn plugins on and off; and see the roles,
+ * rules, people and groups they work with. Owners in config stay the way in
+ * that no one can lock out: they see everything, admins don't.
+ */
+export const ADMIN_GRANTS: Grant[] = [
+  { can: "share.*" },
+  { can: "role.*" },
+  { can: "rule.*" },
+  { can: "sync.*" },
+  { can: "switch.set" },
+  { can: "see", on: { kind: KINDS.role } },
+  { can: "see", on: { kind: "rule" } },
+  { can: "see", on: { kind: "actor" } },
+  { can: "see", on: { kind: KINDS.group } },
+];
 
 const role: Plugin<RoleConfig> = {
   id: "role",
   about: "Roles: what their members may see and do, under conditions.",
   category: "system",
-  inject: ["graph.read", "action.register", "types.define", "share.can"],
-  apply(ctx: Context) {
+  inject: ["graph.read", "action.register", "action.invoke", "action.list", "types.define", "share.can"],
+  apply(ctx: Context, config: RoleConfig = {}) {
     ctx.get<TypesDefine>("types.define").flavour(ROLE);
     const graph = ctx.get<GraphRead>("graph.read");
     const register = ctx.get<ActionRegister>("action.register");
@@ -111,20 +133,28 @@ const role: Plugin<RoleConfig> = {
       doc: "Makes a role: a set of grants its members have. Give it grants with role.grant, and members with role.join.",
       input: {
         type: "object",
-        properties: { title: { type: "string" }, grants: { type: "array", items: { type: "object" }, description: "Its grants, each { can, on, when }" } },
+        properties: {
+          title: { type: "string" },
+          grants: { type: "array", items: { type: "object" }, description: "Its grants, each { can, on, when }" },
+          id: { type: "string", description: "Only the map's own admin role has one given" },
+        },
         required: ["title"],
       },
-      async run(input: { title: string; grants?: unknown[] }, call) {
+      async run(input: { title: string; grants?: unknown[]; id?: string }, call) {
         const title = typeof input.title === "string" ? input.title.trim() : "";
         if (!title) refuse("role.title", "A role needs a name.");
         const grants: Grant[] = [];
         for (const g of (input.grants ?? []).slice(0, LIMIT_MAX)) grants.push(await checked(g));
-        const id = newId();
+        // The admin role is made by this plugin alone, with the map.
+        const admin = input.id === ADMIN && call.caller.plugin === "role" && !call.caller.actor;
+        if (input.id !== undefined && !admin) refuse("role.admin", "Only the map makes its admin role.");
+        const id = admin ? ADMIN : newId();
         call.write([
           ["+", id, "type", KINDS.role],
           ["+", id, "title", title],
           ["+", id, "status", "active"],
           ["+", id, "grants", grants as unknown as Json],
+          ...(admin ? ([["+", id, "admin", true]] as Fact[]) : []),
         ]);
         return { role: id };
       },
@@ -204,6 +234,32 @@ const role: Plugin<RoleConfig> = {
         return { role: r.id };
       },
     });
+
+    // The admin role, made with the map once its history is there to keep it (history.undo registered), and made
+    // again if it is ever gone: the map's owners stay the way in, and this is how they hand the work on.
+    if (config.admin) {
+      const list = ctx.get<ActionList>("action.list");
+      const invoke = ctx.get<ActionInvoke>("action.invoke");
+      let making = false;
+      const make = async () => {
+        if (making || !list.list().some((a) => a.name === UNDO) || !list.list().some((a) => a.name === "role.make")) return;
+        making = true;
+        try {
+          const [had] = await ctx.enter(() => graph.get([ADMIN]));
+          if (had) return;
+          const out = await ctx.enter(() =>
+            invoke.invoke({ action: "role.make", input: { title: "Admins", id: ADMIN, grants: ADMIN_GRANTS as unknown as Json }, authority: { of: "agent", basis: "made with the map" }, reason: "The admin role, made with the map" }),
+          );
+          if (!out.ok) ctx.runtime.report(ctx.fiber, new Error(`role: the admin role wasn't made: ${out.refused.message}`));
+        } catch (err) {
+          ctx.runtime.report(ctx.fiber, err);
+        } finally {
+          making = false;
+        }
+      };
+      ctx.effect(() => list.watch(() => void make()));
+      void make();
+    }
   },
 };
 

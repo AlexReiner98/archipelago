@@ -131,6 +131,27 @@ logic, not sight. They never stop a change to rules, so a wrong one can
 always be stopped, or undone. Only the map's owners and those a grant gives
 `rule.*` make and change rules.
 
+## The admin role (edition 20)
+
+A map that names its owners is made with one role, `role:admin` (title
+Admins, `admin: true`), once its history is there to keep it, and made
+again if it is ever gone. Its grants are `share.*`, `role.*`, `rule.*`,
+`sync.*` and `switch.set`, and `see` on the kinds `role`, `rule`, `actor`
+and `group`: admins share whatever they see, make and change roles and
+rules, sync the map, turn plugins on and off, and see the roles, rules,
+people and groups they work with. Syncing and turning plugins on and off
+are admins' only, since a grant names them. Its own grants stay as they
+are; more go in another role.
+
+Owners in config stay the way in that no one can lock out: they see and
+do everything, and no role or rule takes that away (rules bind them as
+business logic, never as sight). Admins don't see everything: what isn't
+shared with them, or granted to a role they are in, they don't.
+
+A role is changed only through `role.*` actions (or undone), by those a
+grant gives `role.*`: an admin can't rewrite one by hand around their
+checks. The same holds of rules and `rule.*`.
+
 ## Who sees what
 
 - **Owners**, named by the map's config, see and change everything. So do
@@ -187,7 +208,9 @@ An `acts_for` with `on` (a list of items) gives the agent the person's
 rights on those items and what is part of them only. A group's maker may
 share it, and so add people to it. A map's config may name agents that act
 for a person without a link (`agents`): the server names Claude Code on its
-own machine for the person at it.
+own machine for the person at it. An agent's run in a connected folder acts
+for the person who connected it (decided 7 Dec 2026): on the server's own
+machine that is the person at it, who connects its folders.
 
 The exchange needs nothing more: a run is its person's, and
 `exchange.person` gives each person only their own runs (edition 17). An

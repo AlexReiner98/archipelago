@@ -20,7 +20,7 @@ import history from "../plugins/history/index.ts";
 import items from "../plugins/items/index.ts";
 import links from "../plugins/links/index.ts";
 import record from "../plugins/record/index.ts";
-import role from "../plugins/role/index.ts";
+import role, { ADMIN } from "../plugins/role/index.ts";
 import rule from "../plugins/rule/index.ts";
 import share from "../plugins/share/index.ts";
 import { holds, sayWhen } from "../plugins/share/when.ts";
@@ -105,6 +105,7 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
     id,
     plugin: `${id}.ts`,
     ...(id === "share" && owners ? { config: { owners, ...(agents ? { agents } : {}) } } : {}),
+    ...(id === "role" && owners ? { config: { admin: true } } : {}),
   }));
   const rt = new Runtime();
   const errors: unknown[] = [];
@@ -801,6 +802,49 @@ test("rules: $me and a condition in code, tested on the item a link leads from",
     // Within it, she approves.
     await m.ok(OLIVE, "probe.facts", { facts: [["-", TESS, "limit", 3000], ["+", TESS, "limit", 5000]] });
     assert.equal(await m.refused(TESS, "probe.approve", { id: "i_small" }), "ok");
+  } finally {
+    await m.stop();
+  }
+});
+
+// ---- The admin role (issue #118, step 4).
+
+test("the admin role: made with a shared map; admins share what they see, make roles and rules, see people; its grants stay; owners stay the way in", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    const [admin] = await m.read(OLIVE).get([ADMIN]);
+    assert.equal(admin?.fields.title, "Admins");
+    assert.equal(admin?.fields.admin, true);
+    // Before: Ari may edit the room, not share it, nor make roles.
+    assert.equal(await m.refused(ARI, "share.grant", { item: "r_val", to: TESS, can: "see" }), "share.denied");
+    assert.equal(await m.refused(ARI, "role.make", { title: "Clerks" }), "share.denied");
+    await m.ok(OLIVE, "role.join", { actor: ARI, role: ADMIN });
+    // An admin shares whatever he sees, makes roles and rules, and sees the people to put in them.
+    assert.equal(await m.refused(ARI, "share.grant", { item: "r_val", to: TESS, can: "see" }), "ok");
+    const clerks = (await m.ok(ARI, "role.make", { title: "Clerks", grants: [{ can: "see", on: { item: "w_books" } }] })).role as string;
+    assert.equal((await m.read(ARI).get([SAM]))[0]?.id, SAM);
+    assert.equal(await m.refused(ARI, "role.join", { actor: SAM, role: clerks }), "ok");
+    assert.equal(await m.refused(ARI, "rule.make", { says: "Not on Sundays.", applies: "probe.pay", when: { day: "Sunday" } }), "ok");
+    // But he doesn't see everything: the owner's plan is still hers.
+    assert.equal((await m.read(ARI).get(["w_plan"]))[0], null);
+    // The admin role's own grants stay; a role written by hand is refused even to an admin.
+    assert.equal(await m.refused(ARI, "role.ungrant", { role: ADMIN, grant: 0 }), "role.admin");
+    assert.equal(await m.refused(ARI, "probe.facts", { facts: [["+", clerks, "note", "by hand"]] }), "share.denied");
+    assert.equal(await m.refused(ARI, "role.make", { title: "Fake admins", id: ADMIN }), "role.admin");
+    // Owners stay the way in: Ari can't take Olive out of anything, and she runs all of it.
+    assert.equal(await m.refused(OLIVE, "role.leave", { actor: ARI, role: ADMIN }), "ok");
+    assert.equal(await m.refused(ARI, "role.make", { title: "Again" }), "share.denied");
+    assert.deepEqual(m.errors, []);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("a map with no owners has no admin role: it is open, as before", async () => {
+  const m = await setup(null);
+  try {
+    assert.equal((await m.read(OLIVE).get([ADMIN]))[0], null);
   } finally {
     await m.stop();
   }
