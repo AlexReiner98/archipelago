@@ -34,8 +34,14 @@
  *        check: its imports, then its types. test: its tests. try: an empty
  *        map of its own (try-<name>) that loads only that folder and writes
  *        no skill or settings file, on free ports (or --port), in this terminal.
+ *        new --run <command>: what the folder's package.json scripts run
+ *        instead of `archipelago plugins` (the SDK package, sdk/package).
  *        --shared: written for, and tried as, a map a team shares runs a
  *        member's plugin: at a distance (guide/shared-maps.md)
+ *        try --firm <address> [--token-env VAR]: first reads the firm's shared
+ *        map through its /mcp with your token (ARCHIPELAGO_TOKEN), and says
+ *        what the box will name the plugin and what it already declares
+ *        (sdk/firm.ts). Writes nothing there. Implies --shared.
  *   go    [--folder dir] [--no-connect] [--no-open]
  *        jump in: map live set up and running (live:setup, live:start, each
  *        only when needed), the folder you are in connected to it, its page
@@ -62,6 +68,7 @@ import { parseArgs } from "node:util";
 import { httpEnd, syncMaps, type Report } from "../plugins/sync/run.ts";
 import { forget, FROM_WORDS, readFolder, remember, remembered } from "../runtime/folders.ts";
 import { checkFolder } from "../sdk/check.ts";
+import { firmLines, readFirm, repoOf, TOKEN_ENV } from "../sdk/firm.ts";
 import { EXTENDS, newFolder, notEmpty, testsOf, tryData, writeLocal } from "../sdk/folder.ts";
 import { addRemote, currentOf, defaultMap, hasMap, homeOf, MAP_NAME, mapDir, remotes, removeRemote, reporting, servedOf, serverFile, servers, useMap, alive, type Served } from "./maps.ts";
 
@@ -75,6 +82,8 @@ const { values, positionals } = parseArgs({
     from: { type: "string" },
     empty: { type: "boolean", default: false },
     shared: { type: "boolean", default: false },
+    firm: { type: "string" },
+    run: { type: "string" },
     port: { type: "string" },
     watch: { type: "boolean", default: true },
     write: { type: "boolean", default: true },
@@ -175,8 +184,10 @@ function inTerminal(args: string[], env = process.env): void {
 async function plugin(sub: string, dir: string): Promise<void> {
   const node = (...args: string[]) => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", ...args], { cwd: dir, stdio: "inherit" }).status ?? 1;
   if (sub === "new") {
-    const made = newFolder(dir, here, { shared: values.shared });
-    console.log(`made plugin ${made.name} in ${made.dir}: ${made.files.join(", ")}\nnext: plugins try${values.shared ? " --shared" : ""}, then plugins check and plugins test, each with ${made.dir}`);
+    const made = newFolder(dir, here, { shared: values.shared, ...(values.run ? { run: values.run } : {}) });
+    console.log(`made plugin ${made.name} in ${made.dir}: ${made.files.join(", ")}`);
+    if (values.shared) console.log(`next, in ${made.dir}: npm run try, then npm run check and npm test`);
+    else console.log(`next: plugins try, then plugins check and plugins test, each with ${made.dir}`);
   } else if (sub === "check") {
     const problems = await checkFolder(dir, here);
     for (const p of problems) console.log(p);
@@ -195,7 +206,16 @@ async function plugin(sub: string, dir: string): Promise<void> {
     if (!tests.length) throw new Error(`no tests: there is no *.test.ts in ${join(dir, "test")}`);
     process.exitCode = node("--import", pathToFileURL(join(here, "sdk", "resolve.ts")).href, "--test", "--test-timeout=20000", ...tests);
   } else {
-    const map = `try-${readFolder(dir).name}`;
+    const name = readFolder(dir).name;
+    if (values.firm) {
+      // The firm's map, read as the member reads it (sdk/firm.ts): never written, and the plugin still runs on its own map.
+      const env = values["token-env"] ?? TOKEN_ENV;
+      const token = process.env[env];
+      if (!token) throw new Error(`--firm reads the firm's map with your token: make one on its account page, and set ${env} to it`);
+      for (const line of firmLines(values.firm, await readFirm(values.firm, token), name, repoOf(dir))) console.log(line);
+      values.shared = true;
+    }
+    const map = `try-${name}`;
     if (!MAP_NAME.test(map)) throw new Error(`the folder's name is too long for a map's: ${map}`);
     notServed(map);
     const data = mapDir(map, home);
@@ -410,7 +430,7 @@ switch (verb) {
         if (process.env.ARCHIPELAGO_PLUGINS) console.log(`ARCHIPELAGO_PLUGINS is set here: a start from this shell loads those instead`);
         for (const line of pluginLines(servedOf(map, home)?.plugins)) console.log(`running: ${line}`);
       } else {
-        console.log("npm run map -- plugins [ls | add <dir> | rm <dir|name>] [--map name] | plugins new|check|test|try <dir>");
+        console.log("npm run map -- plugins [ls | add <dir> | rm <dir|name>] [--map name] | plugins new|check|test|try <dir> [--shared] [--firm address]");
         process.exitCode = 1;
       }
     } catch (e) {
@@ -490,6 +510,6 @@ switch (verb) {
     break;
   }
   default:
-    console.log("npm run map -- serve|up [--map name] [--from map|dir | --empty] [--port n] [--no-write] [--no-watch] | down <map> | ls | use [name] | remote [ls | add <name> <url> [--token-env VAR] | rm <name>] | plugins [ls | add <dir> | rm <dir|name>] [--map name] | plugins new|check|test|try <dir> | sync <map|url> [--map name] [--dry] [--keep theirs] [--token t] | go [--folder dir] [--no-connect] [--no-open]");
+    console.log("npm run map -- serve|up [--map name] [--from map|dir | --empty] [--port n] [--no-write] [--no-watch] | down <map> | ls | use [name] | remote [ls | add <name> <url> [--token-env VAR] | rm <name>] | plugins [ls | add <dir> | rm <dir|name>] [--map name] | plugins new|check|test|try <dir> [--shared] [--firm address] | sync <map|url> [--map name] [--dry] [--keep theirs] [--token t] | go [--folder dir] [--no-connect] [--no-open]");
     process.exitCode = 1;
 }

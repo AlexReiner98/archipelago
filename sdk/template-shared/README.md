@@ -16,13 +16,21 @@ team's map and on your own (the guide's chapter "Plugins for a shared map", in t
 | [plant.ts](plant.ts) | The type's name |
 | [test/](test/plugin.test.ts) | Its tests, on a map in memory, as a team's map holds it |
 
-In this folder, with the core's `archipelago` command:
+In this folder:
 
 ```
-archipelago plugins try . --shared   # on an empty map of its own, at a distance; Ctrl+C stops it
-archipelago plugins check .          # its imports and its types
-archipelago plugins test .           # its tests
+npm run try      # on an empty map of its own, at a distance; Ctrl+C stops it
+npm run check    # its imports and its types
+npm test         # its tests
 ```
+
+`npm run try -- --firm https://<your firm's address>` first reads your
+firm's map with your token (`ARCHIPELAGO_TOKEN`, from its account page),
+and says what the firm's box will name this plugin. It writes nothing
+there.
+
+To run it on your firm's map, push this folder to a repository named
+`my-plugin`, and connect that repository on the firm's `/box` page.
 
 ## What it may use
 
@@ -40,6 +48,6 @@ archipelago plugins test .           # its tests
   network and no live watch: it reads again after each action and on a
   timer.
 
-After a fresh clone, run `plugins check` once. It writes `.archipelago/`,
+After a fresh clone, run `npm run check` once. It writes `.archipelago/`,
 which says where the core is on this computer: an editor needs it to find
 the types. Git ignores it.
