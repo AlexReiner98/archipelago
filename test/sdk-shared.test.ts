@@ -74,7 +74,7 @@ const stub: Plugin = {
 };
 const probe: Plugin = { id: "probe", inject: ["action.invoke", "action.list", "graph.read", "types.read"], apply() {} };
 
-test("the client adds a plugin's type, action and check to a map through its bridge, and takes them away when it goes", async () => {
+test("the client adds a plugin's type, action and check to a map through its bridge, and takes them away when it goes", async (t) => {
   let port = 0;
   let closed = 0;
   const modules: Record<string, Plugin> = { graph, action, types, work, record, links, items, stub, probe, bridge: server as Plugin };
@@ -86,6 +86,8 @@ test("the client adds a plugin's type, action and check to a map through its bri
   ];
   await loader.apply(map);
   await rt.settle();
+  // Close the map even when an assertion fails, or its bridge keeps the process open.
+  t.after(() => loader.apply([]));
   const url = `http://127.0.0.1:${port}/`;
   // The plugin's side: a runtime of its own, as in a process of its own, reaching the map only over HTTP.
   const away = new Runtime();
@@ -95,6 +97,21 @@ test("the client adds a plugin's type, action and check to a map through its bri
     apply(c: Context) {
       c.provide("graph.read", () => new Proxy({}, { get: (_t, method) => (method === "then" ? undefined : async (...args: unknown[]) => (await (await fetch(url + "call", { method: "POST", body: JSON.stringify({ key: "graph.read", method, args }) })).json()).value) }));
     },
+  };
+  // The client posts each type, action and check it is given without waiting, each on its own
+  // request, so they land in any order; the bridge answers one once it is in place. Count the
+  // ones in flight, to wait for all of them rather than for the first that shows.
+  let inFlight = 0;
+  const fetched = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    if (!String(input).startsWith(url + "plugin/")) return fetched(input, init);
+    inFlight++;
+    return fetched(input, init).finally(() => inFlight--);
+  };
+  t.after(() => void (globalThis.fetch = fetched));
+  const answered = async () => {
+    for (let i = 0; i < 250 && inFlight > 0; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(inFlight, 0, "the bridge answers what the plugin adds");
   };
   const theirs: Record<string, Plugin> = { remote: remote as Plugin, ferns, reads };
   const plugin = new Loader(away, { base: BASE, import: async (u) => ({ default: theirs[u.slice(BASE.length, -3)] }) });
@@ -106,8 +123,9 @@ test("the client adds a plugin's type, action and check to a map through its bri
   const invoke = ctx.get<ActionInvoke>("action.invoke");
   const read = ctx.get<GraphRead>("graph.read");
   const act = (name: string, input: Json) => invoke.invoke({ action: name, input, authority: { of: "human", basis: "a test" }, reason: "a test" });
-  // The bridge adds what the plugin registers in turn; wait until its action is there.
-  for (let i = 0; i < 50 && !ctx.get<ActionList>("action.list").list().some((a) => a.name === "ferns.add"); i++) await new Promise((r) => setTimeout(r, 20));
+  // Its type, actions and check were posted while it loaded; wait until the bridge has answered every one.
+  await answered();
+  assert.ok(ctx.get<ActionList>("action.list").list().some((a) => a.name === "ferns.add"));
 
   const added = await act("ferns.add", { title: "Hart's tongue" });
   assert.ok(added.ok, JSON.stringify(added));
@@ -125,11 +143,12 @@ test("the client adds a plugin's type, action and check to a map through its bri
   // Taken off: everything it added goes, and the stream's close isn't taken for the map going away.
   await plugin.apply([]);
   await away.settle();
-  for (let i = 0; i < 50 && ctx.get<ActionList>("action.list").list().some((a) => a.name === "ferns.add"); i++) await new Promise((r) => setTimeout(r, 20));
+  // Its drops are posted as each add's answer comes back; wait until its actions are gone, then for the rest.
+  for (let i = 0; i < 250 && ctx.get<ActionList>("action.list").list().some((a) => a.name.startsWith("ferns.")); i++) await new Promise((r) => setTimeout(r, 20));
+  await answered();
   assert.ok(!ctx.get<ActionList>("action.list").list().some((a) => a.name.startsWith("ferns.")));
   assert.ok(!ctx.get<TypesRead>("types.read").all().types.some((t) => t.name === "ferns.fern"));
   assert.equal(closed, 0);
-  await loader.apply([]);
 });
 
 // ---------------------------------------------------------------- a test map, as a team's map holds a plugin
