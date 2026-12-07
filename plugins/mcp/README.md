@@ -97,8 +97,6 @@ Three more parts of `mcp.host` are optional, so a host can leave them out:
 - `ToolRun.call(tool, args)` calls another served tool in the same run. It
   answers with an `InnerResult`: the tool's own `text`, and in `said` what
   the nodes said, for the caller to pass on to the agent.
-- `ToolRun.hooked` is true only for a call the harness's own hook saw. It
-  isn't a security boundary.
 
 How Claude Code's adapter provides them:
 [claude-code](../claude-code/README.md), "A tool that calls other tools".

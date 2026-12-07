@@ -49,7 +49,7 @@ async function setup(run: (job: Job) => Promise<Ended>, { config = {}, tools = [
   await rt.settle();
   const made: [string, Json][] = [];
   const caller = (answer: (name: string, args: Args) => InnerResult | Promise<InnerResult> = () => ({ text: "{}" }), over: Partial<ToolRun> = {}) =>
-    ({ run: "run-1", actor: { id: "agent-1", kind: "agent" }, hooked: true, call: async (name: string, args: Args) => (made.push([name, args]), answer(name, args)), ...over }) as ToolRun;
+    ({ run: "run-1", actor: { id: "agent-1", kind: "agent" }, call: async (name: string, args: Args) => (made.push([name, args]), answer(name, args)), ...over }) as ToolRun;
   return {
     fiber,
     errors,
@@ -153,7 +153,7 @@ test("the description follows the tools served now, stays short, and gives a too
 
 // ── who can use it ──────────────────────────────────────────────────────
 
-test("any run whose calls the host makes as its own runs a script, hooks or none; refusals are counted", async () => {
+test("any run whose calls the host makes as its own runs a script; refusals are counted", async () => {
   let ran = 0;
   const s = await setup(async () => (ran++, done(1)));
   const ok = s.caller();
@@ -167,9 +167,7 @@ test("any run whose calls the host makes as its own runs a script, hooks or none
   assert.deepEqual([refused.count, scripts.length], [6, 0]);
   assert.match(refused.last!.why, /Give script/);
   assert.equal((await s.use(ok)).body.value, 1);
-  // An MCP session of a client with no hooks: its calls are its own, so it runs too.
-  assert.equal((await s.use(s.caller(undefined, { hooked: undefined }))).body.value, 1);
-  assert.equal(ran, 2);
+  assert.equal(ran, 1);
   await s.stop();
 });
 

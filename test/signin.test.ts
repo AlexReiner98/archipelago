@@ -23,7 +23,6 @@ import { checkAsserted, checkMade } from "../plugins/signin/passkey.ts";
 import { lineOf } from "../plugins/signin/view.ts";
 import types from "../plugins/types/index.ts";
 import share from "../plugins/share/index.ts";
-import connect from "../plugins/connect/index.ts";
 
 const ISSUER = "https://id.example.org";
 const RP = { rpId: "localhost", origin: "http://localhost:5280" };
@@ -81,6 +80,23 @@ test("a passkey is checked: its site, its challenge, its origin, its signature a
 });
 
 /** The bridge's keys no plugin here provides. */
+/** Pat's AI client, as an agent on the map: made here, as no plugin in this test makes one. */
+const helper: Plugin = {
+  id: "helper",
+  inject: ["action.register"],
+  apply(ctx: Context) {
+    ctx.get<{ register(d: unknown): void }>("action.register").register({
+      name: "helper.make",
+      title: "Make Pat's AI client an agent",
+      input: { type: "object" },
+      async run(_input: unknown, call: { write(f: unknown[]): void }) {
+        call.write([["+", "agent:pat-ai", "type", "actor"], ["+", "agent:pat-ai", "title", "Pat's AI client"], ["+", "agent:pat-ai", "kind", "agent"], ["+", "agent:pat-ai", "status", "active"]]);
+        return null;
+      },
+    });
+  },
+};
+
 const rest: Plugin = {
   id: "rest",
   apply(ctx: Context) {
@@ -111,7 +127,7 @@ test("an owner signs in through the host, invites someone who signs in with a pa
     insecure: true,
     onInvite: (email, link) => invited.push({ email, link }),
   };
-  const modules: Record<string, Plugin> = { graph, action, types, record, actor, schema, history, rest, share, connect, signin: signin as Plugin, bridge: bridge as Plugin };
+  const modules: Record<string, Plugin> = { graph, action, types, record, actor, schema, history, rest, share, helper, signin: signin as Plugin, bridge: bridge as Plugin };
   let port = 0;
   const rt = new Runtime();
   const errors: unknown[] = [];
@@ -134,8 +150,7 @@ test("an owner signs in through the host, invites someone who signs in with a pa
   try {
     await loader.apply([
       ...["graph", "action", "types", "record", "actor", "schema", "history", "rest", "share"].map((id) => ({ id, plugin: `${id}.ts` })),
-      // A member's folder, on their own computer: its runs act for whoever connected it (plugins/connect).
-      { id: "connect", plugin: "connect.ts", config: { remote: true } },
+      { id: "helper", plugin: "helper.ts" },
       { id: "bridge", plugin: "bridge.ts", config: { port: 0, actor: { id: "person:owner", kind: "person" }, personHeader: "X-Archipelago-Person", onListen: (p: number) => (port = p) } },
       { id: "signin", plugin: "signin.ts", config },
     ]);
@@ -211,10 +226,11 @@ test("an owner signs in through the host, invites someone who signs in with a pa
     // The host's header still names people, and wins over a session.
     assert.equal((await call("", "signin.me", {}, { "x-archipelago-person": "lee@example.org" })).value.output.signed_in, false);
 
-    // Pat connects a folder on her computer: its agent acts for her.
-    const folder = await call(pat, "connect.here", { folder: "/home/me/project" });
-    assert.ok(folder.value.ok, JSON.stringify(folder));
-    const agent = folder.value.output.agent as string;
+    // Pat lends her AI client her rights: it acts for her.
+    const agent = "agent:pat-ai";
+    assert.ok((await call(pat, "helper.make", {})).value.ok);
+    const lent = await call(pat, "share.act_for", { agent });
+    assert.ok(lent.value.ok, JSON.stringify(lent));
     const lentTo = async () => {
       const r = await fetch(url("/call"), { method: "POST", headers: { cookie: olive }, body: JSON.stringify({ key: "graph.read", method: "links", args: [agent, { type: "acts_for", dir: "out" }] }) });
       return ((await r.json()) as { value: { items: { to: string }[] } }).value.items.map((l) => l.to);
@@ -236,7 +252,7 @@ test("an owner signs in through the host, invites someone who signs in with a pa
     const o3 = (await post("/signin/passkey/options", {})).json;
     assert.match((await post("/signin/passkey/verify", { hold: o3.hold, ...key.use(o3.challenge) })).json.error, /may no longer sign in/);
     assert.equal((await call(olive, "signin.remove", { person: "person:olive@example.org" })).value.refused.code, "signin.self");
-    // No agent acts for Pat now: her folder's runs act for no one.
+    // No agent acts for Pat now: her client acts for no one.
     assert.deepEqual(await lentTo(), []);
 
     // Undone, Pat may sign in again with the same passkey.
@@ -248,7 +264,7 @@ test("an owner signs in through the host, invites someone who signs in with a pa
     const again = await post("/signin/passkey/verify", { hold: o5.hold, ...key.use(o5.challenge) });
     assert.ok(again.json.ok, JSON.stringify(again.json));
     assert.equal((await call(again.cookie, "signin.me", {})).value.output.person, "person:pat@example.org");
-    // And her folder's agent acts for her again.
+    // And her client acts for her again.
     assert.deepEqual(await lentTo(), ["person:pat@example.org"]);
 
     // Signing out ends the session.

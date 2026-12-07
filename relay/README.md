@@ -96,7 +96,7 @@ files, by name.
    | Claude Code (terminal and desktop app) | the `claude` command | `claude mcp add --scope user archipelago` |
    | Codex | `~/.codex` | `[mcp_servers.archipelago]` in `config.toml`, between two marked lines |
    | Cursor | `~/.cursor` | `mcpServers.archipelago` in `mcp.json` |
-   | Gemini CLI | `~/.gemini` | `mcpServers.archipelago` in `settings.json` |
+   | Gemini CLI | `~/.gemini` | `mcpServers.archipelago` in its settings.json |
 
    An `archipelago` entry that isn't its own is left as it is, and said. Run
    again, it changes nothing.

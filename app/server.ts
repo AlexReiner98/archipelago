@@ -23,15 +23,15 @@
  * ARCHIPELAGO_WATCH=0 set the same, so scripts/live.ts can start any commit:
  * an older one ignores them and runs on the default ports.
  *
- * --no-write (ARCHIPELAGO_WRITE=0) leaves every writer off: a connected
- * folder's hooks, and a plugin folder's entries that say `"writes": true`
+ * --no-write (ARCHIPELAGO_WRITE=0) leaves every writer off: a plugin
+ * folder's entries that say `"writes": true`
  * (the learning loop's skill, memory and settings writers). The dev server (`npm run dev`, `dev:start`) runs so
  * beside a live one: those files are what real sessions load, and only live
  * writes them. `npm run serve`, a person's own copy, writes them.
  *
  * --checkout dir (ARCHIPELAGO_CHECKOUT) names the checkout people work in,
- * when the server runs from another: what the page offers to connect, and
- * what `connect.here` connects by default. scripts/live.ts sets it to the
+ * when the server runs from another: where the page's line that connects
+ * the AI tools here is run (plugins/connect). scripts/live.ts sets it to the
  * checkout live was set up from, since live runs from a worktree of its own.
  *
  * The page serves <data>/files at /files/, images only: a note's
@@ -100,7 +100,7 @@ if (map !== undefined && !MAP_NAME.test(map)) {
 }
 const data = values.data ?? (map ? mapDir(map) : join(root, "app", ".data"));
 if (map) {
-  // One server per map: the registry says who serves it, and hooks and the MCP proxy find it there.
+  // One server per map: the registry says who serves it, and the MCP proxy finds it there.
   const home = homeOf();
   const claimed = claim({ map, pid: process.pid, checkout: root, data, started: new Date().toISOString(), ...(commit ? { commit } : {}) }, home);
   if (!claimed.ok) {

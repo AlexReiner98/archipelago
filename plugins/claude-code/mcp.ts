@@ -1,21 +1,13 @@
 /**
  * The adapter's MCP server: JSON-RPC over streamable HTTP, answered with
  * JSON. It serves whatever tools plugins add through `mcp.host` (the mcp
- * plugin's: hear, act, get, query, tell, run) and knows none of them: it
- * lists them, and hands each call its run.
+ * plugin's: recall, remember, forget) and knows none of them: it lists
+ * them, and hands each call its run.
  *
- * A tool call doesn't name its session, so the adapter finds the run from
- * the tool use id its PreToolUse hook saw (`_meta["claudecode/toolUseId"]`),
- * else the last run that was about to call one of this server's tools.
- *
- * Every client gets an MCP session (Claude Code too, whose calls its hooks
- * saw still go to its hooked run). A client without hooks (claude.ai, a desktop
- * chat) gets an MCP session on `initialize`, and each session is a run of
- * its own: the adapter hands its calls to `ports.call`, which reaches the
- * tool's places and records the call, as the hooks would.
- *
- * A tool can call other tools (`ToolRun.call`). No hook sees those calls, so
- * for either client the adapter reaches their places and records them.
+ * Every client gets an MCP session on `initialize`, and each session is a
+ * run of its own: the adapter hands its calls to `ports.call`, which reaches
+ * the tool's places and records the call. A tool can call other tools
+ * (`ToolRun.call`); the adapter reaches their places and records them too.
  */
 import type { Json } from "../../spec/common.ts";
 import type { ToolDef, ToolResult, ToolRun } from "../mcp/host.ts";
@@ -33,9 +25,9 @@ export interface JsonRpc {
 export interface McpPorts {
   /** The tools served now, in the order they were added. */
   tools(): ToolDef[];
-  /** The run a tool call belongs to, or nothing if no run is known. */
-  runFor(toolUseId: string | undefined): ToolRun | undefined;
-  /** Makes the call itself, when the adapter records it (a client without hooks) or the calls it makes; absent, `tool.call`. */
+  /** The run a tool call belongs to: its session's, or nothing outside a session. */
+  runFor(): ToolRun | undefined;
+  /** Makes the call itself, when the adapter records it; absent, `tool.call`. */
   call?(tool: ToolDef, args: { [key: string]: Json }, run: ToolRun | undefined): Promise<ToolResult>;
   /** What `initialize` tells the client to keep in mind (MCP's `instructions`). */
   instructions?: string;
@@ -71,7 +63,7 @@ export async function rpc(msg: JsonRpc, ports: McpPorts): Promise<object | undef
       const raw = msg.params?.arguments;
       const args = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as { [key: string]: Json }) : {};
       try {
-        const run = ports.runFor(msg.params?._meta?.["claudecode/toolUseId"]);
+        const run = ports.runFor();
         const out = ports.call ? await ports.call(tool, args, run) : await tool.call(args, run);
         return result(msg.id, text(out.text, out.isError));
       } catch (err) {

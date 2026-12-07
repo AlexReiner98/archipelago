@@ -95,9 +95,9 @@ Two agents in two worktrees of one repository, each on its own branch,
 never see each other's edits: they collide at merge, as a text conflict or
 as code that merges cleanly and breaks. Holds are kept per repository (the
 `remote` fact), so the second agent is still turned away at its first
-write. Each run's branch is its `branch` fact, which the Claude Code hook
-reads where the session runs, so a hosted map knows it too (else the plugin
-reads the folder, where it can). When the holder works in another checkout the refusal and `claim.take` say to merge
+write. Each run's branch is its `branch` fact, when its run's start gives one
+(else the plugin reads the folder, where it can; since the hooks went,
+#129, nothing sends it from another machine). When the holder works in another checkout the refusal and `claim.take` say to merge
 its branch once it lets go, so the second agent builds on the first one's
 work instead of beside it. An agent in a worktree should commit when it is
 done, or there is nothing to merge.

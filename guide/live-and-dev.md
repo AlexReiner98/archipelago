@@ -1,12 +1,12 @@
 # Live and dev
 
-For working on Archipelago itself while your own Claude Code sessions report
-to it. To try it, [First run](first-run.md) is enough.
+For working on Archipelago itself while your own AI sessions reach a
+stable copy of it. To try it, [First run](first-run.md) is enough.
 
 ## Two copies
 
 The server runs twice, so that editing the code never touches what real
-sessions report to:
+sessions reach:
 
 | | Live | Dev |
 |---|---|---|
@@ -15,7 +15,7 @@ sessions report to:
 | Page, adapter, bridge | any free ones, from 5300 (`live:status` says which) | 5280, 5281, 5282 |
 | Data | map `live`: `~/.archipelago/maps/live/`, the real one | `app/.data/` here, copied from live on demand |
 | Writes skill and memory files | yes | no (`--no-write`) |
-| Who reports to it | the folders connected to it, by its name (`connect.here`) | sessions started with `plugins/claude-code/settings.json` |
+| Who reaches it | every session the relay routes to map `live` ([relay](../relay/README.md)) | sessions started with `plugins/claude-code/mcp.json` |
 
 ## Live
 
@@ -27,7 +27,7 @@ npm run live:start        # map live from the worktree; also live:stop, live:sta
 
 `live:setup` refuses a checkout in a folder that goes away (the system's
 temp folder, one an app made for one session, a session's own worktree),
-since the live code and the connected folder would go with it;
+since the live code would go with it;
 `--here-anyway` goes on regardless.
 
 Live is map `live` ([Maps by name](#maps-by-name)), served by the
@@ -35,9 +35,10 @@ worktree's code: `live:start` is `npm run map -- up --map live --no-watch`
 run there, and `live:stop` is `map down live`. Open the address it prints.
 Live runs from its own worktree, so
 `live:start` tells it the checkout you set it up from
-(`ARCHIPELAGO_CHECKOUT`): its empty map offers to connect this folder, and
-`connect.here` with no folder connects it, not the worktree. Sessions
-started here then report to live by name, at whatever port it takes.
+(`ARCHIPELAGO_CHECKOUT`): its empty map shows the line that gives your AI
+tools the relay, to run there, not in the worktree
+(`npm run map -- connect --local`). The relay reaches live by name, at
+whatever port it takes.
 
 ### Plugin folders
 
@@ -72,8 +73,7 @@ before then can run newer code than the server.
 
 An older live kept its map in `<worktree>/app/.data/` and ran on 5180. The
 first `live:start` with no map `live` yet stops that server and moves its
-data in (`--from`), with the folders it had connected: their hooks and MCP
-server are rewritten to report to map `live` by name. The old folder is
+data in (`--from`). The old folder is
 left as it was, as a backup. `live:status` says when an older live still
 answers on 5180.
 
@@ -105,11 +105,10 @@ npm run dev               # or in this terminal (serve without writing)
 Open http://127.0.0.1:5280/app/ and start Claude Code against it:
 
 ```
-claude --settings plugins/claude-code/settings.json --mcp-config plugins/claude-code/mcp.json
+claude --mcp-config plugins/claude-code/mcp.json
 ```
 
-That session reports to dev as well as to live, through the user-level
-hooks.
+That session has dev's tools beside the relay's, which reach live.
 
 ## Maps by name
 
@@ -123,10 +122,10 @@ npm run map -- serve                  # this checkout's code, a map named after 
 npm run map -- serve --map try --from live   # a named map, copied from another on its first start
 npm run map -- serve --map new --empty       # a new map with nothing on it, not a copy of live
 npm run map -- up --map live          # detached: outlives the terminal or preview that started it
-npm run map -- ls                     # every server: map, port, commit, checkout, the folders that report to it
+npm run map -- ls                     # every server: map, port, commit, checkout
 npm run map -- down try
-npm run map -- go                     # jump in: live running, the folder you are in connected, its page open
-npm run map -- use live               # the switch: the map every session connected to `current` reports to
+npm run map -- go                     # jump in: live running, its page open
+npm run map -- use live               # the switch: the default map every session reaches
 npm run map -- remote add hosted https://maps.example.org --token-env MAP_TOKEN   # a map served elsewhere
 ```
 
@@ -138,20 +137,17 @@ own, use `npm run map -- plugins try <dir>` ([the SDK](../sdk/README.md)).
 ### One switch for which map
 
 `npm run map -- use <name>` names the current map (`~/.archipelago/current`).
-User-level hooks and MCP server set to `current` follow it on every call, so
-one command moves every session on the machine, running ones included:
-
-```json
-"command": "node \"<clone>/plugins/claude-code/hook.ts\" --map current"
-"archipelago": { "type": "stdio", "command": "node", "args": ["<clone>/plugins/claude-code/proxy.ts", "current"] }
-```
+The relay reads it on every call for a session whose repository has no
+route of its own, so one command moves every such session on the machine,
+running ones included ([relay](../relay/README.md), "The route").
 
 A remote map (`remote add`) is reached at its address with its token, read
 from the variable named, never written to a file. `npm run map -- ls` marks
 the current map with `*`; a map's page says **current** in its header, or
-names the map that is. A folder connected to a map by name (below) stays on
-that map whatever the switch says. Any other server entry naming a map (an
-`.mcp.json` with a map's address, a connector) is a second switch: remove it.
+names the map that is. A repository with its own route
+(`archipelago use <map> --here`) stays on that map whatever the switch
+says. Any other server entry naming a map (an `.mcp.json` with a map's
+address, a connector) is a second switch: remove it.
 
 `npm link` in a clone puts all of this on the PATH as `archipelago`
 ([bin/archipelago.mjs](../bin/archipelago.mjs)): `archipelago ls`,
@@ -164,24 +160,18 @@ that map whatever the switch says. Any other server entry naming a map (an
 | Server | one code serving one map, on any free port | `~/.archipelago/servers/<name>.json` while it runs |
 | Remote map | a map served elsewhere: its address, the variable its token is in | `~/.archipelago/remotes/<name>.json` |
 | Switch | the current map's name | `~/.archipelago/current` |
-| Connection | "this folder reports to map *name*", never a port | the folder's `.claude/settings.local.json` and `.mcp.json` |
+| Route | "this repository reaches map *name*", never a port | `~/.archipelago/connections.json` ([relay](../relay/README.md)) |
 
 - A second server for a map that runs is refused, naming the one that does.
 - With no `--map`, the map is named after the branch (`claude/x` is
   `claude-x`) and starts as a copy of `live` when a map of that name exists.
   `--from` takes another map's name (a copy) or a data folder, such as an
-  older live's `../archipelago-live/app/.data` (moved in: that server's
-  connected folders come with it, and report to the new map).
-- A folder reports to one map. A map copied from live leaves live's
-  connected folders to live, and `connect.here` refuses a folder whose files
-  name another map, naming it ([plugins/connect](../plugins/connect/README.md),
-  "One map per folder").
+  older live's `../archipelago-live/app/.data` (moved in).
 - The `map` command runs from a checkout that has it (current `main`, or
   the live worktree): an older checkout answers "Missing script: map".
-- A folder connected from such a map's page (`connect.here`) reports to it by
-  name: its hooks run `plugins/claude-code/hook.ts --map <name>` and its MCP
-  server is `plugins/claude-code/proxy.ts <name>`, which find the map in the
-  registry on each call. A session follows the map to a new port, and does
-  nothing while the map is down; its files stay when the server stops.
+- The relay reaches a map by name through
+  `plugins/claude-code/proxy.ts`, which finds the map in the registry on
+  each call. A session follows the map to a new port, and has no tools
+  while the map is down.
 - The page's header says which map, commit and checkout it is
   ([plugins/serving](../plugins/serving/README.md)).

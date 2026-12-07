@@ -85,10 +85,9 @@ same words again in this context.
 ## Who can use it, and what a script can call
 
 - **Any run whose calls the host makes as its own:** it refuses without
-  `run.call`. Claude Code's adapter gives it to a call its hooks saw and to
-  every MCP session of a client without hooks (Codex, Cursor, Claude Code
-  through the relay), never to a run it guessed. Hooks are no longer
-  needed. A chat in a browser reaches only hosted maps, which have no tool.
+  `run.call`. The adapter gives it to every client's MCP session (Claude
+  Code, Codex, Cursor, through the relay), never to a call outside a
+  session. A chat in a browser reaches only hosted maps, which have no tool.
 - **Only the tools in `allow`,** checked for each call: by default
   `recall`, `remember` and `forget`, so a script changes the map only
   through `mcp.remember` and `mcp.forget`, each call one change set that

@@ -1,8 +1,8 @@
 /**
  * `mcp.host`: an MCP server a harness adapter runs, which other plugins add
- * tools to. The adapter provides it (Claude Code's serves `/mcp` beside its
- * hooks) and knows the harness: what a tool is called there, and which run
- * a call belongs to. A tool knows neither: it gets the run, if one is known.
+ * tools to. The adapter provides it (plugins/claude-code serves `/mcp`) and
+ * knows the client: what a tool is called there, and which run a call
+ * belongs to. A tool knows neither: it gets the run, if one is known.
  *
  * A plugin-own key, like `verdict.read`: the mcp plugin and the adapters agree
  * on it here. A candidate for the spec once a second adapter provides it.
@@ -20,17 +20,11 @@ export interface ToolRun {
   agent: AgentRun;
   invoke: ActionInvoke;
   /**
-   * True only when the call's own tool use id is one Claude Code's PreToolUse
-   * hook saw, used once. Never for a run that was guessed, an MCP session or an
-   * inner call: a tool that needs the hooks refuses without it.
-   */
-  hooked?: boolean;
-  /**
    * Calls another tool this host serves, in the same run: its places are
    * reached and it is recorded, as a call of its own. One at a time, in the
    * order made. Every failure is answered as `isError`; it never rejects. It
-   * works until the call this was handed to is over. Absent when the run was
-   * guessed, and in an inner call: calls don't nest.
+   * works until the call this was handed to is over. Absent in an inner
+   * call: calls don't nest.
    */
   call?(tool: string, args: { [key: string]: Json }): Promise<InnerResult>;
 }

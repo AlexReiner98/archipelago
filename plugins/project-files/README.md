@@ -2,11 +2,11 @@
 
 Not a plugin: the shared writer that plugins use to put what is on the map
 into files that belong to someone else, a project's
-`.claude/settings.local.json`, its `.mcp.json`, git's exclude. Two writers
+`.claude/settings.local.json`, its `.mcp.json`, git's exclude. Writers
 use it: [lean](https://github.com/AlexReiner98/archipelago-loop/blob/main/lean/README.md)'s, for what a context filter leaves out,
-and [connect](../connect/README.md)'s, for a connected folder's hooks and
-MCP server. Both can write into the same file, and neither touches the
-other's entries.
+and connect's, for a connected folder's hooks and MCP server, until the
+hooks went (#129). Writers can share a file, and none touches another's
+entries.
 
 | File | What it is |
 |---|---|

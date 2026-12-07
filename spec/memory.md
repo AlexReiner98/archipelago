@@ -18,8 +18,8 @@ no other tool of its own: the six it served before went with #129.
 
 ## The standing note
 
-Given once, at `initialize` (MCP's `instructions`), to every client without
-hooks, and again with its first tool's answer, since a script reads no
+Given once, at `initialize` (MCP's `instructions`), to every client, and
+again with its first tool's answer, since a script reads no
 instructions. At most `INSTRUCTIONS_MAX` (600) characters. It says what the
 map is (a team's shared memory), when to recall (before starting on a task
 that may have history), when to remember (a decision and why, a fact, a
@@ -119,7 +119,8 @@ its reason.
 
 ## Why three tools
 
-Hooks exist in one client; MCP in all of them. The earlier tools (`hear`,
+Hooks exist in one client; MCP in all of them, so since #129 a map is
+reached through MCP alone. The earlier tools (`hear`,
 `act`, `get`, `query`, `tell`, `run`, gone since) taught the harness to the agent:
 places, actions, runs. These say only what memory needs: find what is
 known, keep what is learnt, retire what is wrong. Whether agents call

@@ -215,7 +215,7 @@ export function sourceOf(from: string, home = homeOf()): { dir: string; takeover
   throw new Error(`nothing to copy from: no map named ${from}, and no map's database (postgres/) or graph.sqlite in ${dir}`);
 }
 
-/** What a server keeps of its own beside its map: what its writers wrote into folders (connect, lean), and live's moves. */
+/** What a server keeps of its own beside its map: what its writers wrote into folders (connect before #129, lean), and live's moves. */
 export const LEDGERS = ["connect.json", "lean.json", "promotions.log"];
 
 /**
@@ -269,19 +269,6 @@ function copyMap(from: string, to: string): void {
     const text = readFileSync(journal);
     // Up to the last whole line: a write may be under way.
     writeFileSync(join(to, "exchange.jsonl"), text.subarray(0, text.lastIndexOf(10) + 1));
-  }
-}
-
-/** The folders that report to a map: those its connect writer wrote an `.mcp.json` into (its ledger, `connect.json`). */
-export function reporting(data: string): string[] {
-  try {
-    // The ledger as the writer keeps it (plugins/project-files saveLedger): `{ files: { <path>: ... } }`.
-    const ledger = (JSON.parse(readFileSync(join(data, "connect.json"), "utf8")) as { files?: Record<string, unknown> }).files ?? {};
-    return Object.keys(ledger)
-      .filter((f) => /[\\/]\.mcp\.json$/.test(f))
-      .map((f) => f.slice(0, -"/.mcp.json".length));
-  } catch {
-    return [];
   }
 }
 

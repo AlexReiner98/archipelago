@@ -4,9 +4,8 @@
  * memory work across many items at once (spec/memory.md), beside the three
  * memory tools an agent uses for one search or one item.
  *
- * - Any run whose calls the host can make as its own (`run.call`): a hooked
- *   Claude Code call, or a client's MCP session. Never a guessed run, which
- *   has no `run.call`. A hosted map has hosted.ts instead of this file
+ * - Any run whose calls the host can make as its own (`run.call`): a
+ *   client's MCP session. A call with no session has no `run.call`. A hosted map has hosted.ts instead of this file
  *   (app/tree.ts), so only a map on the person's own machine runs scripts.
  * - A script sends a tool's name and arguments, nothing else. Each name is
  *   checked here against the allowed list, and the call is made with

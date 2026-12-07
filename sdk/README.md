@@ -88,8 +88,8 @@ npm run try -- --firm https://<the host>     # reads the firm's map first, with 
   actions named after it the map declares already, when it says them: a
   map that serves only `recall`, `remember` and `forget`
   ([memory](../spec/memory.md)) doesn't, and `try` says it can't check. Then it tries the
-  folder as `try --shared` does. A token reaches a host's `/mcp` and
-  `/hook`, not its bridge, so the plugin never runs on the firm's map from
+  folder as `try --shared` does. A token reaches a host's `/mcp`, not
+  its bridge, so the plugin never runs on the firm's map from
   here: only from the firm's box.
 - **Tried as a member tries it**: `node scripts/sdk-smoke.ts <the .tgz>`
   ([sdk-smoke.ts](../scripts/sdk-smoke.ts)) installs the tarball in an

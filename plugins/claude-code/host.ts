@@ -4,8 +4,8 @@
  *
  *   node plugins/claude-code/host.ts [--port 5281] [--demo] [--data dir]
  *
- * Point Claude Code at it with the hooks and MCP server in settings.json
- * (see README.md).
+ * Point an AI client at it with the MCP server in mcp.json
+ * (`claude --mcp-config plugins/claude-code/mcp.json`; see README.md).
  */
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";

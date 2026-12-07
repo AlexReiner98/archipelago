@@ -100,37 +100,20 @@ async function serve(t: TestContext) {
     const r = await fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", signal: AbortSignal.timeout(10_000), headers: { "content-type": "application/json", ...(session ? { "mcp-session-id": session } : {}) }, body: JSON.stringify(body) });
     return { session: r.headers.get("mcp-session-id") ?? "", json: (await r.json()) as any };
   };
-  const hook = (event: string, more: object = {}, session_id = "sess-1") => post("/hook", { hook_event_name: event, session_id, cwd: "/home/me/repo", ...more });
-  const pre = (id: string, tool = "outer", input: Args = {}) => hook("PreToolUse", { tool_name: P + tool, tool_input: input, tool_use_id: id });
-  const done = (id: string, tool = "outer", input: Args = {}) => hook("PostToolUse", { tool_name: P + tool, tool_input: input, tool_response: "done", tool_use_id: id });
-  /** A `tools/call`, with a tool use id or from an MCP session. */
-  const call = async (from: { id?: string; session?: string } = {}, tool = "outer", args: Args = {}) =>
-    (await post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args, ...(from.id ? { _meta: { "claudecode/toolUseId": from.id } } : {}) } }, from.session)).json.result;
+  /** A `tools/call` from an MCP session. */
+  const call = async (from: { session?: string } = {}, tool = "outer", args: Args = {}) =>
+    (await post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }, from.session)).json.result;
   const open = async () => (await post("/mcp", { jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "Claude AI" } } })).session;
   const events = async (run: string) => (await read.events(run, { limit: 500 })).items;
   const acts = async (run: string) => (await events(run)).filter((e) => e.kind === "act");
-  return { s, hook, pre, done, call, open, post, events, acts, loader };
+  return { s, call, open, post, events, acts, loader };
 }
 
 const short = (events: ExchangeEvent[]) => events.filter((e) => e.kind !== "begin").map((e) => [e.kind, (e.place ?? "-").replace(P, ""), e.node ?? e.act?.ok]);
 
-/** Each kind of client an inner call works for, and how it makes the outer call. */
-const CLIENTS = ["Claude Code", "an MCP session"] as const;
-async function client(h: Awaited<ReturnType<typeof serve>>, kind: (typeof CLIENTS)[number]) {
-  if (kind === "Claude Code") {
-    let n = 0;
-    return {
-      run: "sess-1",
-      actor: "claude-code",
-      outer: async () => {
-        const id = `toolu_${++n}`;
-        await h.pre(id);
-        const out = await h.call({ id });
-        await h.done(id);
-        return out;
-      },
-    };
-  }
+/** Each kind of client an inner call works for, and how it makes the outer call: since #129 only an MCP session. */
+const CLIENTS = ["an MCP session"] as const;
+async function client(h: Awaited<ReturnType<typeof serve>>, _kind: (typeof CLIENTS)[number]) {
   const session = await h.open();
   return { run: `mcp-${session}`, actor: "claude-ai", outer: () => h.call({ session }) };
 }
@@ -232,7 +215,7 @@ for (const kind of CLIENTS) {
       texts = (await Promise.all(all)).map((r) => r.text);
       return { text: "done" };
     };
-    const two = await Promise.all([c.outer(), kind === "an MCP session" ? c.outer() : undefined]);
+    const two = await Promise.all([c.outer(), c.outer()]);
     assert.equal(two[0].isError, undefined);
     assert.deepEqual(texts, ["slept", '{"n":1}', '{"n":2}']);
     const order = (await h.acts(c.run)).slice(0, 4).map((e) => [e.place!.replace(`tool:${P}`, ""), e.act!.input]);
@@ -259,7 +242,7 @@ for (const kind of CLIENTS) {
     };
     const answer = await c.outer();
     assert.equal(nested!.text, "can't nest");
-    assert.deepEqual(["call" in seen!, "hooked" in seen!], [false, false]);
+    assert.equal("call" in seen!, false);
     assert.match(answer.content[0].text, /^outer failed: outer gave up/);
     assert.equal(answer.isError, true);
     const recorded = async () => (await h.acts(c.run)).map((e) => e.place!.replace(`tool:${P}`, ""));
@@ -274,7 +257,7 @@ for (const kind of CLIENTS) {
   });
 }
 
-test("a direct call is as it was: text and words together for a session, the tool's text for Claude Code", async (t) => {
+test("a direct call is as it was: text and words together for a session", async (t) => {
   const h = await serve(t);
   const session = await h.open();
   const first = (await h.call({ session }, "echo", { a: 1 })).content[0].text as string;
@@ -294,89 +277,6 @@ test("a direct call is as it was: text and words together for a session, the too
   // Refused as a session's first call: the refusal comes first, then what a new run is told.
   const other = await h.open();
   assert.match((await h.call({ session: other }, "secret")).content[0].text, /^\[no\] Not this one\.\n\nThis server is a shared memory/);
-
-  await h.pre("toolu_1", "echo", { a: 1 });
-  assert.deepEqual(await h.call({ id: "toolu_1" }, "echo", { a: 1 }), { content: [{ type: "text", text: '{"a":1}' }] });
-  assert.deepEqual(await h.acts("sess-1"), [], "Claude Code's own call is its hooks' to record, not the server's");
-  await h.done("toolu_1", "echo", { a: 1 });
-  assert.equal((await h.acts("sess-1")).length, 1, "once");
-});
-
-test("hooked: only for a tool use id the PreToolUse hook saw, once; a guessed run can't make calls", async (t) => {
-  const h = await serve(t);
-  const seen: [string | undefined, boolean | undefined, boolean][] = [];
-  h.s.outer = async (run) => (seen.push([run?.run, run?.hooked, !!run?.call]), { text: "done" });
-  const last = () => seen.at(-1);
-
-  await h.call();
-  assert.deepEqual(last(), [undefined, undefined, false], "no hook yet: no run at all");
-  await h.call({ id: "toolu_1" });
-  assert.deepEqual(last(), [undefined, undefined, false], "an id alone proves nothing");
-
-  await h.pre("toolu_1");
-  await h.call({ id: "toolu_2" });
-  assert.deepEqual(last(), ["sess-1", undefined, false], "an unknown id: the run is guessed");
-  await h.call();
-  assert.deepEqual(last(), ["sess-1", undefined, false], "no id: guessed");
-  const session = await h.open();
-  await h.call({ id: "toolu_1", session });
-  assert.deepEqual(last(), [`mcp-${session}`, undefined, true], "an MCP session, even with an id a hook saw: a known run, never hooked");
-  await h.call({ id: "toolu_1" });
-  assert.deepEqual(last(), ["sess-1", true, true], "the id the hook saw");
-  await h.call({ id: "toolu_1" });
-  assert.deepEqual(last(), ["sess-1", undefined, false], "the same id again: guessed");
-
-  await h.hook("PreToolUse", { tool_name: "Bash", tool_input: {}, tool_use_id: "toolu_3" });
-  await h.call({ id: "toolu_3" });
-  assert.deepEqual(last(), ["sess-1", undefined, false], "an id seen for a tool that isn't this server's");
-
-  // Each id is its own run's, whoever was last about to call; a subagent's call is in its run.
-  await h.hook("PreToolUse", { tool_name: `${P}outer`, tool_input: {}, tool_use_id: "toolu_a", agent_id: "sub" });
-  await h.hook("PreToolUse", { tool_name: `${P}outer`, tool_input: {}, tool_use_id: "toolu_b" }, "sess-2");
-  await h.call({ id: "toolu_a" });
-  assert.deepEqual(last(), ["sess-1:sub", true, true]);
-
-  // In one batch, two calls with one id: the first has it.
-  seen.length = 0;
-  await h.pre("toolu_c");
-  const msg = (id: number) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "outer", arguments: {}, _meta: { "claudecode/toolUseId": "toolu_c" } } });
-  await h.post("/mcp", [msg(1), msg(2)]);
-  assert.deepEqual(seen.map((x) => x[1]), [true, undefined]);
-});
-
-test("Claude Code: a slow inner call never holds up the run's hooks, and is recorded after them", async (t) => {
-  const h = await serve(t);
-  h.s.outer = async (run) => run!.call!("slow", {});
-  await h.pre("toolu_1");
-  const outer = h.call({ id: "toolu_1" });
-  await h.s.slowStarted.opened;
-  await h.hook("PreToolUse", { tool_name: "Bash", tool_input: { command: "ls" }, tool_use_id: "toolu_2" });
-  await h.hook("PostToolUse", { tool_name: "Bash", tool_input: { command: "ls" }, tool_response: "a", tool_use_id: "toolu_2" });
-  h.s.slow.open();
-  assert.equal((await outer).content[0].text, "slept");
-  assert.deepEqual((await h.acts("sess-1")).map((e) => e.place), ["tool:Bash", `tool:${P}slow`]);
-});
-
-test("Claude Code: a run that ended mid-call makes no more inner calls, and isn't started again", async (t) => {
-  for (const agent_id of [undefined, "sub"]) {
-    const h = await serve(t);
-    const go = gate();
-    const started = gate();
-    let out: InnerResult | undefined;
-    h.s.outer = async (run) => {
-      started.open();
-      await go.opened;
-      return (out = await run!.call!("echo", {}));
-    };
-    await h.hook("PreToolUse", { tool_name: `${P}outer`, tool_input: {}, tool_use_id: "toolu_1", ...(agent_id ? { agent_id } : {}) });
-    const outer = h.call({ id: "toolu_1" });
-    await started.opened;
-    await h.hook("SessionEnd", { reason: "exit" });
-    go.open();
-    await outer;
-    assert.deepEqual(out, { text: "echo failed: its run is over", isError: true });
-    assert.equal((await h.events(agent_id ? "sess-1:sub" : "sess-1")).at(-1)!.kind, "end");
-  }
 });
 
 test("unloading the adapter ends the inner calls of a call it was serving", async (t) => {
@@ -392,8 +292,8 @@ test("unloading the adapter ends the inner calls of a call it was serving", asyn
     over.open();
     return out;
   };
-  await h.pre("toolu_1");
-  const outer = h.call({ id: "toolu_1" }).catch(() => undefined);
+  const session = await h.open();
+  const outer = h.call({ session }).catch(() => undefined);
   await started.opened;
   await h.loader.apply([]);
   go.open();
@@ -420,11 +320,9 @@ test("the trail shows inner calls as calls of their own, before the outer call t
     await run!.call!("secret", {});
     return { text: "done" };
   };
-  await h.hook("UserPromptSubmit", { prompt: "look" });
-  await h.pre("toolu_1");
-  await h.call({ id: "toolu_1" });
-  await h.done("toolu_1");
-  const turn = trailOf({ run: "sess-1" } as RunInfo, await h.events("sess-1")).turns.at(-1)!;
+  const session = await h.open();
+  await h.call({ session });
+  const turn = trailOf({ run: `mcp-${session}` } as RunInfo, await h.events(`mcp-${session}`)).turns.at(-1)!;
   assert.deepEqual(turn.acts.map((a) => [a.title, a.kind, a.ok, a.ids]), [
     ["echo", "tool", true, ["i_mx1aaaaaaa"]],
     ["secret", "tool", false, []],

@@ -6,7 +6,7 @@
  *   not this server's. Only `127.0.0.1:<port>`, `localhost:<port>` and the
  *   configured `hosts` are answered.
  * - by a cross-site request, which carries the page's `Origin`. A request
- *   with no `Origin` (Claude Code's hooks, its MCP client, curl) is
+ *   with no `Origin` (an MCP client, curl) is
  *   answered; one with an `Origin` only if it is this server's own, or one
  *   of the configured `origins` (the page's, for the adapter and the bridge;
  *   a host's in front of them).

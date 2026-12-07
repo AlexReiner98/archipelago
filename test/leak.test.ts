@@ -178,7 +178,7 @@ before(async () => {
     if (e.id === "bridge") return { ...e, config: { ...(e.config as object), port: 0, personHeader: "X-Archipelago-Person", onListen: (n: number) => (port = n) } };
     // Claude Code's adapter behind the same host: the person on each request, as the bridge has it.
     if (e.id === "claude-code") return { ...e, config: { ...(e.config as object), port: 0, personHeader: "X-Archipelago-Person", onListen: (n: number) => (adapter = n) } };
-    // Behind a host, a member's folders are on their own machine: connecting one records whom its runs act for.
+    // Behind a host: the connect page gives the map's MCP address, never this machine's relay line.
     if (e.id === "connect") return { ...e, config: { ...(e.config as object), remote: true } };
     return e;
   });
@@ -336,36 +336,6 @@ test("every watch, as Sam, hears nothing of what he can't see, and hears what he
   none();
 });
 
-/** A Claude Code run, as its hooks and its own MCP server reach the adapter, for a person a host in front names. */
-function runOf(who: string, session: string, cwd: string) {
-  const as = { "x-archipelago-person": who, "content-type": "application/json" };
-  const hook = async (input: Record<string, unknown>) => {
-    const r = await fetch(`http://127.0.0.1:${adapter}/hook`, { method: "POST", headers: as, body: JSON.stringify({ session_id: session, cwd, ...input }) });
-    assert.equal(r.status, 200, await r.clone().text());
-    return r.json();
-  };
-  let n = 0;
-  return {
-    start: () => hook({ hook_event_name: "SessionStart", source: "startup" }),
-    /** The map's recall tool by id, as the run calls it: the ids it is given. */
-    async get(ids: string[]): Promise<string[]> {
-      const use = `tu_${session}_${++n}`;
-      await hook({ hook_event_name: "PreToolUse", tool_name: "mcp__archipelago__recall", tool_input: { ids }, tool_use_id: use });
-      const r = await fetch(`http://127.0.0.1:${adapter}/mcp`, {
-        method: "POST",
-        headers: { ...as, accept: "application/json, text/event-stream" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: n, method: "tools/call", params: { name: "recall", arguments: { ids }, _meta: { "claudecode/toolUseId": use } } }),
-      });
-      const out = (await r.json()) as { result?: { content?: { text: string }[] } };
-      const text = out.result?.content?.[0]?.text ?? "{}";
-      const got = JSON.parse(text) as { items: { id: string }[]; missing?: string[] };
-      // Nothing it can't reach is told apart from nothing at all: each id it doesn't get is missing.
-      assert.equal(got.items.length + (got.missing?.length ?? 0), ids.length, text);
-      return got.items.map((i) => i.id);
-    },
-  };
-}
-
 /** An MCP session as a client opens one through the host for a person, naming itself as it likes: the ids its recall gives. */
 async function sessionRecall(who: string, client: string, ids: string[]): Promise<string[]> {
   const as = { "x-archipelago-person": who, "content-type": "application/json", accept: "application/json, text/event-stream" };
@@ -378,43 +348,12 @@ async function sessionRecall(who: string, client: string, ids: string[]): Promis
   return (JSON.parse(text.split("\n\n")[0]!) as { items?: { id: string }[] }).items?.map((i) => i.id) ?? [];
 }
 
-test("an MCP client naming itself Claude Code, as Sam through the host, is Sam's agent, never the map's claude-code", async () => {
+test("an MCP client naming itself Claude Code, as Sam or Tess through the host, is their agent, never the map's claude-code", async () => {
   // The map lends the agent claude-code its owner's rights (share agents): a client's own name must never reach them.
-  for (const name of ["claude-code", "Claude Code", "CLAUDE_CODE"]) {
-    assert.deepEqual(await sessionRecall(SAM, name, [HIDDEN, "r_val"]), [], `${name}: acts for no one until Sam lends it rights`);
-  }
-  none();
-});
-
-/** An action called at the bridge as Sam: its outcome. */
-const act = async (action: string, input: unknown): Promise<Outcome> =>
-  ((await call("action.invoke", "invoke", [{ action, input, authority: { of: "human", basis: "test" }, reason: "try" }])) as { value: Outcome }).value;
-
-test("a run in a folder Sam connected reaches only what Sam can; Tess's there, or his in a folder he never connected, nothing; revoking ends it", async () => {
-  const FOLDER = String.raw`C:\Users\me\northwind`;
-  const WANT = ["r_val", "r_h_sam", HIDDEN, "w_plan"];
-  // Sam connects the folder on his own computer, from the page, as the bridge carries it.
-  const made = await act("connect.here", { folder: FOLDER });
-  assert.ok(made.ok, JSON.stringify(made));
-  const { agent } = made.output as { agent: string };
-  const sams = runOf(SAM, "leak-run-sam", `${FOLDER}\\src`);
-  await sams.start();
-  assert.deepEqual((await sams.get(WANT)).sort(), ["r_h_sam", "r_val"], "Sam's run sees what Sam sees, no more");
-  // Tess's run in a folder of the same name on her computer, and Sam's in one he never connected, act for no one.
-  const tess = runOf("tess@example.org", "leak-run-tess", FOLDER);
-  await tess.start();
-  assert.deepEqual(await tess.get(WANT), [], "Tess connected no folder: her run reaches nothing");
-  const stray = runOf(SAM, "leak-run-stray", String.raw`C:\Users\me\elsewhere`);
-  await stray.start();
-  assert.deepEqual(await stray.get(WANT), [], "a folder no one connected acts for no one, never as this machine's agent");
-  // Sam takes his lending away: his run, still going, reaches nothing from then on.
-  const who = await act("share.who", { item: agent });
-  assert.ok(who.ok, JSON.stringify(who));
-  const lent = (who.output as { lent: { link: string; to: string }[] }).lent;
-  assert.deepEqual(lent.map((l) => l.to), [`person:${SAM}`]);
-  const revoked = await act("share.revoke", { link: lent[0]!.link });
-  assert.ok(revoked.ok, JSON.stringify(revoked));
-  assert.deepEqual(await sams.get(WANT), [], "revoked, the run reaches nothing");
+  for (const who of [SAM, "tess@example.org"])
+    for (const name of ["claude-code", "Claude Code", "CLAUDE_CODE"]) {
+      assert.deepEqual(await sessionRecall(who, name, [HIDDEN, "r_val"]), [], `${who}, ${name}: acts for no one until lent rights`);
+    }
   none();
 });
 

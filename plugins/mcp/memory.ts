@@ -1,8 +1,8 @@
 /**
  * The memory tools (spec/memory.md, edition 22, proposed): `recall`,
  * `remember` and `forget`, the small surface any client reaches a map
- * through, and the standing note a client without hooks is given at
- * `initialize`. Served by the mcp plugin beside its older tools.
+ * through, and the standing note every client is given at `initialize`.
+ * Served by the mcp plugin.
  *
  * `remember` and `forget` write only through the actions `mcp.remember` and
  * `mcp.forget`, so each is one change set with its actor and reason, and
@@ -34,7 +34,7 @@ import type { ToolDef, ToolResult, ToolRun } from "./host.ts";
 import { FORGET_OUTPUT, RECALL_OUTPUT, REMEMBER_OUTPUT } from "./shapes.ts";
 
 /**
- * What a client without hooks is told at `initialize`, and with its first
+ * What a client is told at `initialize`, and with its first
  * tool's answer (a script reads no instructions). At most INSTRUCTIONS_MAX.
  */
 export const MEMORY_INSTRUCTIONS =

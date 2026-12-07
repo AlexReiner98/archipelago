@@ -4,7 +4,7 @@
  * reach for the map on its own?
  *
  * Serves a small fixture map (a made-up team's decisions and conventions)
- * over MCP, as a server reached without hooks would, then runs each task
+ * over MCP, as every client reaches a map, then runs each task
  * through `claude -p` in a scratch folder of its own, with only the three
  * memory tools and the file tools. No prompt mentions the map. Per task it
  * reports: did the agent recall before it wrote anything (unprompted), did
@@ -110,7 +110,7 @@ const CODE_TOOL = "mcp__archipelago__code";
 export type Mode = "tools" | "code";
 const FILE_TOOLS = ["Read", "Write", "Edit", "Glob"];
 
-/** The fixture map, served on 127.0.0.1 at a free port: Claude Code reaches it without hooks. */
+/** The fixture map, served on 127.0.0.1 at a free port: Claude Code reaches it through MCP alone. */
 export async function serveFixture(mode: Mode = "tools") {
   const dir = mkdtempSync(join(tmpdir(), "recall-map-"));
   const BASE = "mem:/plugins/";
@@ -123,7 +123,7 @@ export async function serveFixture(mode: Mode = "tools") {
     Object.keys(modules).map((id) => ({
       id,
       plugin: `${id}.ts`,
-      ...(id === "history" ? { config: { store: { dir } } } : id === "cc" ? { config: { port: 0, hooks: false, onListen: (p: number) => (port = p) } } : id === "code" ? { config: { limits: { time: 60_000 } } } : {}),
+      ...(id === "history" ? { config: { store: { dir } } } : id === "cc" ? { config: { port: 0, onListen: (p: number) => (port = p) } } : id === "code" ? { config: { limits: { time: 60_000 } } } : {}),
     })),
   );
   await rt.settle();
