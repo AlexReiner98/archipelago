@@ -1,6 +1,6 @@
 # frame
 
-The page around the canvas. Edition 8. It is built from [slots](slot.md),
+The page around the canvas. Edition 8; the host's links, edition 19. It is built from [slots](slot.md),
 and the spec owns only two things: the names of six regions, and what a
 fill carries. The frame itself is a plugin, and anyone can write one. Types:
 [slot.ts](slot.ts).
@@ -50,3 +50,25 @@ A plugin may lay another arrange over the config while it holds it
 (`slot.arrange`, edition 8): later layers win for a key, and disposing one
 takes it back with no reload. A view uses it to say where every fill goes
 while it shows ([views](../plugins/views/README.md)).
+
+## The host's links
+
+Edition 19, proposed and not accepted yet. A host that serves the map's
+page beside pages of its own (an account, a list of maps, a page about
+the map that is open) gives the frame links to them, so a person on the
+map's page has a way back. They are the config `links` of the entry that
+fills `root`, set by whoever serves the page's tree, as a host sets any
+config there. Each is a `HostLink` ([slot.ts](slot.ts)):
+
+- **`label`**: what the link says.
+- **`href`**: a path on the page's own origin (`/account`), or an
+  `https:` or `http:` URL.
+- **`title`**: a longer line, shown on hover; optional.
+
+A frame shows them as plain links that open in the same tab, in the
+order given, together, in a place of its choosing that is always on the
+page. It drops a link with no label or with any other href (no
+`javascript:`, no `//host`), and any past `HOST_LINKS_MAX` (8). With no
+`links`, it shows none and takes no room for them: one person's own map
+has no host. The links are the host's: the spec says nothing of what they
+are or where they go, and a frame adds none of its own.

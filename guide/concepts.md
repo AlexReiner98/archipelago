@@ -25,7 +25,9 @@ Which plugins run is a tree of entries, both in [app/tree.ts](../app/tree.ts):
 server serves to it, so a host can leave a page plugin out as it leaves a
 server one out. An entry can be
 turned off, and the loader reads it as a capability
-([loader](../spec/loader.md)).
+([loader](../spec/loader.md)). A host sets config there too: the frame's `links` put
+its own pages (an account, its list of maps) on the map's page
+([frame](../spec/frame.md), "The host's links").
 
 ## The map
 

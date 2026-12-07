@@ -33,3 +33,37 @@ test("the center shows the fill here.view names; else the first, unless it waits
   assert.equal(centerShown(fills, id, undefined, true), undefined, "waiting: nothing until a view is picked");
   assert.equal(centerShown(fills, id, "gone/view", true), undefined);
 });
+
+test("the host's links: none given, none shown; each shown in order, as given", async () => {
+  const { hostLinks } = await import("../plugins/frame/links.ts");
+  assert.deepEqual(hostLinks(undefined), [], "a page no host serves shows no link");
+  assert.deepEqual(hostLinks([]), []);
+  assert.deepEqual(hostLinks({ label: "Account", href: "/account" }), [], "a list, not one link");
+  assert.deepEqual(
+    hostLinks([
+      { label: "Account", href: "/account", title: "Your account" },
+      { label: " Maps ", href: "/maps" },
+      { label: "This map", href: "https://example.org/maps/m1", title: "  " },
+    ]),
+    [
+      { label: "Account", href: "/account", title: "Your account" },
+      { label: "Maps", href: "/maps" },
+      { label: "This map", href: "https://example.org/maps/m1" },
+    ],
+  );
+});
+
+test("the host's links: only a path here or an http(s) URL, each with a label, at most HOST_LINKS_MAX", async () => {
+  const { hostLinks, linkable } = await import("../plugins/frame/links.ts");
+  const { HOST_LINKS_MAX } = await import("../spec/slot.ts");
+  for (const href of ["javascript:alert(1)", "data:text/html,x", "//elsewhere.example/x", "/\\elsewhere.example", "mailto:pat@example.org", "account", ""])
+    assert.equal(linkable(href), false, href);
+  for (const href of ["/", "/account", "/maps?firm=1", "https://example.org/a", "http://127.0.0.1:5280/x"]) assert.equal(linkable(href), true, href);
+  assert.deepEqual(
+    hostLinks([{ label: "Bad", href: "javascript:alert(1)" }, { label: "", href: "/x" }, { href: "/y" }, null, "/z", { label: "Ok", href: "/ok" }]),
+    [{ label: "Ok", href: "/ok" }],
+    "the rest are dropped, quietly",
+  );
+  const many = Array.from({ length: HOST_LINKS_MAX + 3 }, (_, i) => ({ label: `L${i}`, href: `/l${i}` }));
+  assert.equal(hostLinks(many).length, HOST_LINKS_MAX);
+});
