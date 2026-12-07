@@ -74,4 +74,12 @@ share it, and so add people to it. A map's config may name agents that act
 for a person without a link (`agents`): the server names Claude Code on its
 own machine for the person at it.
 
-Not yet: the exchange's runs beyond each person's own.
+The exchange needs nothing more: a run is its person's, and
+`exchange.person` gives each person only their own runs (edition 17). An
+agent lent rights on some items only is given them by sharing those items
+with it (`shared_with`), or by `share.act_for` with `on`.
+
+A page that follows the map reads its copy again when a share, a
+membership or a lending is given or taken away (a `shared_with`,
+`member_of` or `acts_for` set), and reads again an item taken out of a
+whole (a `part_of` taken away), dropping it when the read gives nothing.

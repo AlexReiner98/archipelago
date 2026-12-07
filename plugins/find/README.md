@@ -6,7 +6,11 @@ it.
 - Provides `find.index`: every item and link of a type defined now
   (`types.read`), read in bounded pages through `graph.read` and kept live
   by `graph.watch` (an item it didn't hold that a change gives a shown type,
-  such as a node moved to a record, is read whole). When the types change it
+  such as a node moved to a record, is read whole). Where sight is enforced
+  (plugins/share) it follows what the person sees: a set that gives or takes
+  away a `shared_with`, `member_of` or `acts_for` makes it read everything
+  again, and an item taken out of a whole (a `part_of` taken away) is read
+  again and dropped when the read gives nothing. When the types change it
   is read again, one read at a time: types that change during a read are read
   once more after it, so it ends with the types there are and one watch. Once
   the plugin is unloading nothing more is read: a read already under way stops
