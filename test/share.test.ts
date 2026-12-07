@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ActionInvoke, Outcome } from "../spec/action.ts";
+import type { ActionInvoke, ActionRefusals, Outcome } from "../spec/action.ts";
 import type { Committed, Fact } from "../spec/changeset.ts";
 import type { Actor, Json } from "../spec/common.ts";
 import type { GraphRead, GraphWatch, Item } from "../spec/graph.ts";
@@ -39,7 +39,7 @@ const person = (id: string): Actor => ({ id, kind: id.startsWith("agent:") ? "ag
 async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, string>) {
   const probe: Plugin = {
     id: "probe",
-    inject: ["action.invoke", "action.register", "graph.read", "graph.watch"],
+    inject: ["action.invoke", "action.register", "action.refusals", "graph.read", "graph.watch"],
     apply(ctx) {
       ctx.get<{ register(d: unknown): void }>("action.register").register({
         name: "probe.facts",
@@ -334,8 +334,12 @@ test("since and watch: a person hears only of what they see; an item taken away 
     assert.deepEqual(touched((await m.read(SAM).since({ after: from })).items), forSam);
     // Ari, an advisor: the books and all in them, not the plan; the holding's share with Sam is not his to see.
     assert.deepEqual(touched(ari.heard), [["r_val"], ["w_inv7"], ["ab_sam", "p_h_sam", "r_h_sam"]]);
-    // Olive hears it all.
+    // A set given in part comes without its reason or basis, which may name what he can't see; whole, with them.
+    assert.deepEqual([sam.heard[0]!.header.reason, sam.heard[0]!.header.authority], ["", { of: "human" }]);
+    assert.equal((await m.read(SAM).since({ after: from })).items[0]!.header.reason, "");
+    // Olive hears it all, and why.
     assert.equal((await m.read(OLIVE).since({ after: from })).items.length, 3);
+    assert.equal((await m.read(OLIVE).since({ after: from })).items[0]!.header.reason, "test: probe.facts");
   } finally {
     await m.stop();
   }
@@ -355,6 +359,9 @@ test("the journal: each person's history.list and history.get give only what the
     assert.ok(ids.has("r_h_sam") && ids.has("r_val") && ids.has(SAM));
     for (const hidden of ["w_plan", "w_books", "r_h_tess", "g_adv", OLIVE]) assert.ok(!ids.has(hidden), hidden);
     assert.equal(list.items[0]!.inverse.length, list.items[0]!.facts.length);
+    // Given in part: no reason. Olive's, whole: with it.
+    assert.equal((list.items[0] as unknown as { header: { reason: string } }).header.reason, "");
+    assert.equal((plan.items[0] as unknown as { header: { reason: string } }).header.reason, "test: probe.facts");
     assert.equal(await m.refused(SAM, "history.get", { change: set }), "history.unknown");
     assert.equal(await m.refused(OLIVE, "history.get", { change: set }), "ok");
     // The past, as at: only what Sam sees now.
@@ -408,6 +415,29 @@ test("lending as someone with no node of their own (the person at a map without 
     const [me, lent] = await m.read(OLIVE).get([NEW, id]);
     assert.equal(me?.fields.title, "Pat");
     assert.equal(lent?.fields.to, NEW);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("refusals: a person who doesn't see the whole map is given only their own; an owner, everyone's", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    assert.notEqual(await m.refused(ARI, "items.set", { id: "w_inv7", fields: { status: "nonsense" } }), "ok");
+    assert.notEqual(await m.refused(SAM, "items.set", { id: "r_h_sam", fields: { value: 1 } }), "ok");
+    const refusals = (id: string) => m.as(id).get<ActionRefusals>("action.refusals");
+    const whose = async (id: string) => (await refusals(id).list()).items.map((r) => r.actor?.id);
+    assert.deepEqual(await whose(SAM), [SAM]);
+    assert.deepEqual(await whose(ARI), [ARI]);
+    assert.deepEqual(await whose(OLIVE), [SAM, ARI]);
+    // And as they are made.
+    const heard: (string | undefined)[] = [];
+    const stop = refusals(SAM).watch({}, (r) => void heard.push(r.actor?.id));
+    await m.refused(ARI, "items.set", { id: "w_inv7", fields: { status: "nonsense" } });
+    await m.refused(SAM, "items.set", { id: "r_h_sam", fields: { value: 2 } });
+    stop();
+    assert.deepEqual(heard, [SAM]);
   } finally {
     await m.stop();
   }

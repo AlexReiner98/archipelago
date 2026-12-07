@@ -1,0 +1,323 @@
+/**
+ * The leak test (issue #99, step 5): the server as it runs, on a shared map,
+ * with Northwind on it. Every key the bridge serves, every method of it, and
+ * every action is called as Sam, a shareholder. Nothing he is given names an
+ * item he can't see, says its title, counts it, or gives a reason line of a
+ * set that touched it; and an id of one answers as an id of nothing does, so
+ * he can't tell it is there. A key or method served without a probe here
+ * fails the test, so a new one is looked at before it ships.
+ * All made-up data.
+ */
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { after, before, test } from "node:test";
+import type { ActionInvoke, ActionList, Outcome } from "../spec/action.ts";
+import type { Fact } from "../spec/changeset.ts";
+import type { Json } from "../spec/common.ts";
+import { Runtime, type Plugin } from "../runtime/core.ts";
+import { Loader, type Entry } from "../runtime/loader.ts";
+import { serverTree } from "../app/tree.ts";
+
+const ROOT = pathToFileURL(join(import.meta.dirname, "..")).href + "/";
+const home = mkdtempSync(join(tmpdir(), "archipelago-leak-"));
+
+const OLIVE = "person:olive@example.org";
+const SAM = "sam@example.org";
+/** An item Sam can't see, and an id nothing has: each call that takes an id must answer them alike. */
+const HIDDEN = "r_h_tess";
+const NOTHING = "r_h_none";
+/** What Sam must never be given: ids of what he can't see, their titles, and the reason lines of sets that touched them. */
+const SECRETS = [
+  "r_h_tess", "r_h_uma", "w_books", "w_inv7", "w_plan", "g_adv",
+  "tess@example.org", "uma@example.org", "ari@example.org", "lee@example.org",
+  "Tess's holding", "Uma's holding", "Company books", "Invoice 7", "Olive's exit plan", "Advisors",
+  "secret: Tess sold", "Northwind set up",
+];
+
+const node = (id: string, type: string, title: string, more: Record<string, Json> = {}): Fact[] => [
+  ["+", id, "type", type],
+  ["+", id, "title", title],
+  ...Object.entries(more).map(([k, v]) => ["+", id, k, v] as Fact),
+];
+const link = (id: string, type: string, from: string, to: string, more: Record<string, Json> = {}): Fact[] => [
+  ["+", id, "type", type],
+  ["+", id, "from", from],
+  ["+", id, "to", to],
+  ...Object.entries(more).map(([k, v]) => ["+", id, k, v] as Fact),
+];
+const p = (who: string) => `person:${who}@example.org`;
+const NORTHWIND: Fact[] = [
+  ...["olive", "ari", "lee", "sam", "tess", "uma"].flatMap((w) => node(p(w), "actor", w, { kind: "person", status: "active" })),
+  ...node("g_adv", "group", "Advisors", { status: "active" }),
+  ...node("g_sh", "group", "Shareholders", { status: "active" }),
+  ...node("w_books", "work", "Company books"),
+  ...node("w_inv7", "work", "Invoice 7", { note: "4,200 due" }),
+  ...node("r_room", "record", "Shareholders' room"),
+  ...node("r_val", "record", "Valuation, Dec 2026", { value: 12_000_000 }),
+  ...node("r_h_sam", "record", "Sam's holding", { value: 30 }),
+  ...node("r_h_tess", "record", "Tess's holding", { value: 25 }),
+  ...node("r_h_uma", "record", "Uma's holding", { value: 10 }),
+  ...node("w_plan", "work", "Olive's exit plan"),
+  ...link("m_ari", "member_of", p("ari"), "g_adv"),
+  ...link("m_lee", "member_of", p("lee"), "g_adv"),
+  ...link("m_sam", "member_of", p("sam"), "g_sh"),
+  ...link("m_tess", "member_of", p("tess"), "g_sh"),
+  ...link("m_uma", "member_of", p("uma"), "g_sh"),
+  ...link("s_books", "shared_with", "w_books", "g_adv", { can: "edit" }),
+  ...link("s_room_sh", "shared_with", "r_room", "g_sh", { can: "see" }),
+  ...link("s_room_adv", "shared_with", "r_room", "g_adv", { can: "edit" }),
+  ...link("p_inv7", "part_of", "w_inv7", "w_books"),
+  ...link("p_val", "part_of", "r_val", "r_room"),
+  ...["sam", "tess", "uma"].flatMap((w) => [
+    ...link(`p_h_${w}`, "part_of", `r_h_${w}`, "w_books"),
+    ...link(`s_h_${w}`, "shared_with", `r_h_${w}`, p(w), { can: "see" }),
+    ...link(`ab_${w}`, "about", `r_h_${w}`, "r_val"),
+  ]),
+];
+
+/** Writes raw facts, for Olive to make Northwind with. */
+const probe: Plugin = {
+  id: "probe",
+  inject: ["action.register", "action.invoke", "action.list"],
+  apply(ctx) {
+    ctx.get<{ register(d: unknown): void }>("action.register").register({
+      name: "probe.facts",
+      title: "Write facts",
+      input: { type: "object" },
+      async run(input: { facts: Fact[] }, call: { write(f: Fact[]): void }) {
+        call.write(input.facts);
+        return null;
+      },
+    });
+  },
+};
+
+let loader: Loader;
+let rt: Runtime;
+let port = 0;
+const errors: unknown[] = [];
+
+/** An action called in the server as a person, as the bridge would. */
+const invokeAs = (who: string, action: string, input: unknown, reason: string): Promise<Outcome> =>
+  loader
+    .fiber("probe")!
+    .ctx.intercept({ actor: { id: who, kind: "person" } })
+    .get<ActionInvoke>("action.invoke")
+    .invoke({ action, input: input as Json, authority: { of: "human", basis: "test" }, reason });
+
+/** Olive writes, as the owner she is. */
+async function olive(facts: Fact[], reason: string) {
+  const r = await invokeAs(OLIVE, "probe.facts", { facts }, reason);
+  assert.ok(r.ok, JSON.stringify(r));
+}
+
+const headers = { "x-archipelago-person": SAM };
+/** A call at the bridge as Sam: its answer, or its error, as the page is given it. */
+async function call(key: string, method: string, args: unknown[]): Promise<unknown> {
+  const r = await fetch(`http://127.0.0.1:${port}/call`, { method: "POST", headers, body: JSON.stringify({ key, method, args }) });
+  return r.json();
+}
+
+/** What failed, all of it, said at the end of a test. */
+let found: string[] = [];
+const check = (ok: boolean, why: string) => void (ok || found.push(why));
+const none = () => {
+  const f = found;
+  found = [];
+  assert.deepEqual(f, []);
+};
+
+/** Fails on anything of SECRETS in what Sam was given. */
+function clean(what: string, given: unknown) {
+  const text = JSON.stringify(given);
+  for (const s of SECRETS) check(!text.includes(JSON.stringify(s).slice(1, -1)), `${what} gave Sam ${s}: ${text.slice(0, 400)}`);
+}
+/** What differs from one call to the next though nothing is hidden: times, sequence numbers, ids the map makes. */
+const steady = (text: string) =>
+  text
+    .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>")
+    .replace(/"(seq|n)":\d+/g, '"$1":0')
+    .replace(/"c\d+"/g, '"<set>"')
+    .replace(/"[a-z]+_[a-z0-9]{10,}"/g, '"<made>"');
+
+/** The refusals Sam is given are his own, with what he asked himself: the rest of an answer is checked. */
+function mine(what: string, given: unknown): unknown {
+  if (what !== "action.refusals.list") return given;
+  const items = (given as { value: { items: { actor?: { id: string } }[] } }).value.items;
+  for (const r of items) check(r.actor?.id === `person:${SAM}`, `Sam is given another's refusal: ${JSON.stringify(r).slice(0, 300)}`);
+  return null;
+}
+
+/** Asked of HIDDEN and of NOTHING, Sam is given the same, each id put back as itself. */
+async function alike(what: string, ask: (id: string) => Promise<unknown>) {
+  const [h, n] = [await ask(HIDDEN), await ask(NOTHING)];
+  const one = (v: unknown, id: string) => steady(JSON.stringify(v).split(id).join("<id>"));
+  clean(what, JSON.parse(JSON.stringify(h).split(HIDDEN).join("<id>")));
+  check(one(h, HIDDEN) === one(n, NOTHING), `${what} tells Sam ${HIDDEN} is there:
+  hidden:  ${one(h, HIDDEN).slice(0, 400)}
+  nothing: ${one(n, NOTHING).slice(0, 400)}`);
+}
+
+before(async () => {
+  const tree: Entry[] = serverTree({ data: join(home, "map"), port: 47000, write: false, vault: { keys: join(home, "keys"), root: "11".repeat(32) } }).map((e) => {
+    if (e.id === "share") return { ...e, config: { owners: [OLIVE] } };
+    if (e.id === "bridge") return { ...e, config: { ...(e.config as object), port: 0, personHeader: "X-Archipelago-Person", onListen: (n: number) => (port = n) } };
+    if (e.id === "claude-code") return { ...e, config: { ...(e.config as object), port: 0, onListen: () => {} } };
+    return e;
+  });
+  tree.push({ id: "probe", plugin: "mem:probe" });
+  rt = new Runtime();
+  rt.onError = (_f, e) => errors.push(e);
+  loader = new Loader(rt, { base: ROOT, import: async (url) => (url === "mem:probe" ? { default: probe } : import(url)) });
+  await loader.apply(tree);
+  await rt.settle();
+  for (let i = 0; i < 200 && !port; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(port, "the bridge listens");
+  await olive(NORTHWIND, "Northwind set up");
+  await olive([["-", "r_h_tess", "value", 25], ["+", "r_h_tess", "value", 20]], "secret: Tess sold some");
+  await olive([["-", "r_val", "value", 12_000_000], ["+", "r_val", "value", 13_000_000]], "Valuation, Jan 2027");
+  // Ari, an advisor, is refused a change to the books he sees: the refusal names them, and is his alone.
+  const r = await invokeAs(p("ari"), "items.set", { id: "w_books", fields: { status: "nonsense" } }, "Advisors: secret: Tess sold");
+  assert.ok(!r.ok, "Ari's call is refused, and recorded");
+});
+
+after(async () => {
+  await loader?.apply([]);
+  rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+/**
+ * Each served key's methods, and how Sam calls them: the calls that take an
+ * id go through `alike`. A watch is called on the stream (the next test).
+ */
+const PROBES: Record<string, Record<string, ((id: string) => unknown[]) | "watch" | "plain">> = {
+  "agent.tree": { nodes: "plain", watch: "watch" },
+  "exchange.read": { runs: "plain", events: (id) => [id], said: (id) => [id] },
+  "exchange.watch": { watch: "watch" },
+  "action.list": { list: "plain", watch: "watch" },
+  "action.invoke": { invoke: (id) => [{ action: "items.set", input: { id, field: "value", value: 1 }, authority: { of: "human", basis: "test" }, reason: "try" }] },
+  "action.refusals": { list: "plain", watch: "watch" },
+  "graph.read": { get: (id) => [[id, "r_val"]], of: "plain", links: (id) => [id, { dir: "both" }], since: "plain", now: "plain" },
+  "graph.all": { all: "plain" },
+  "graph.watch": { watch: "watch" },
+  "types.read": { all: "plain", get: "plain", watch: "watch" },
+  "types.mark": { mark: "plain", marks: "plain", watch: "watch" },
+  "docs.read": { plugins: "plain", origins: "plain", guide: "plain", chapter: "plain", watch: "watch" },
+  "claim.read": { plan: "plain", watch: "watch" },
+  "graph.reads": { list: "plain", watch: "watch" },
+  "graph-scope.state": { state: "plain" },
+};
+/** The plain calls' arguments, where they take any. */
+const PLAIN: Record<string, unknown[]> = {
+  "graph.read.of": ["record", { limit: 500 }],
+  "graph.read.since": [{ limit: 500 }],
+  "graph.all.all": [{ limit: 500 }],
+  "types.read.get": ["record"],
+  "types.mark.mark": ["record", "square"],
+  "docs.read.origins": [["share"]],
+  "docs.read.chapter": ["plugins/share/README.md"],
+};
+
+test("every key served is probed, each of its methods", async () => {
+  assert.deepEqual(errors, []);
+  const caps = (await (await fetch(`http://127.0.0.1:${port}/caps`, { headers })).json()) as { keys: string[] };
+  assert.deepEqual([...caps.keys].sort(), Object.keys(PROBES).sort(), "a key served that nothing here calls as Sam, or one gone");
+  for (const k of caps.keys) {
+    const cap = rt.root.get<Record<string, unknown>>(k);
+    const methods = new Set<string>();
+    for (let o: object | null = cap; o && o !== Object.prototype; o = Object.getPrototypeOf(o))
+      for (const m of Object.getOwnPropertyNames(o)) if (m !== "constructor" && typeof cap[m] === "function") methods.add(m);
+    assert.deepEqual([...methods].sort(), Object.keys(PROBES[k]!).sort(), `${k}: a method served that nothing here calls as Sam`);
+  }
+});
+
+test("each read and call, as Sam, gives nothing of what he can't see", async () => {
+  for (const [key, methods] of Object.entries(PROBES))
+    for (const [method, how] of Object.entries(methods)) {
+      if (how === "watch") continue;
+      const what = `${key}.${method}`;
+      if (how === "plain") clean(what, mine(what, await call(key, method, PLAIN[what] ?? [])));
+      else await alike(what, (id) => call(key, method, how(id)));
+    }
+  // What he does see, he sees: the room, the valuation and his own holding, and no more.
+  const records = (await call("graph.read", "of", ["record", { limit: 500 }])) as { value: { items: { id: string }[] } };
+  assert.deepEqual(records.value.items.map((i) => i.id).sort(), ["r_h_sam", "r_room", "r_val"]);
+  none();
+});
+
+test("every action, as Sam, aimed at an item he can't see, answers as for an item that isn't there", async () => {
+  const actions = loader.fiber("probe")!.ctx.intercept({ actor: { id: `person:${SAM}`, kind: "person" } }).get<ActionList>("action.list").list();
+  for (const a of actions) {
+    if (a.name === "probe.facts") continue;
+    const input = (id: string) => fill(a.input as Schema, id);
+    const run = (id: string) => call("action.invoke", "invoke", [{ action: a.name, input: input(id), authority: { of: "human", basis: "test" }, reason: "try" }]);
+    if (PLUGINS_NOT_ITEMS.has(a.name)) {
+      clean(`action ${a.name}`, JSON.parse(JSON.stringify(await run(HIDDEN)).split(HIDDEN).join("<id>")));
+      continue;
+    }
+    await alike(`action ${a.name}`, run);
+  }
+  none();
+});
+
+/** Each watch's arguments before its callback: a filter, where it takes one. */
+const WATCH_ARGS: Record<string, unknown[]> = { "exchange.watch": [{}], "action.refusals": [{}], "graph.watch": [{}], "graph.reads": [{}] };
+
+test("every watch, as Sam, hears nothing of what he can't see, and hears what he does", async () => {
+  const ac = new AbortController();
+  const res = await fetch(`http://127.0.0.1:${port}/events`, { headers, signal: ac.signal });
+  const reader = res.body!.getReader();
+  let text = "";
+  const pump = (async () => {
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        text += new TextDecoder().decode(value);
+      }
+    } catch {
+      // the stream closed at the end
+    }
+  })();
+  for (let i = 0; i < 100 && !/"stream":"/.test(text); i++) await new Promise((r) => setTimeout(r, 20));
+  const stream = /"stream":"([^"]+)"/.exec(text)![1];
+  let n = 0;
+  for (const [key, methods] of Object.entries(PROBES))
+    for (const [method, how] of Object.entries(methods)) {
+      if (how !== "watch") continue;
+      const r = (await (await fetch(`http://127.0.0.1:${port}/watch`, { method: "POST", headers, body: JSON.stringify({ stream, id: `w${++n}`, key, method, args: WATCH_ARGS[key] ?? [] }) })).json()) as { ok?: boolean };
+      assert.ok(r.ok, `${key}.${method}: ${JSON.stringify(r)}`);
+    }
+  const before = text.length;
+  // Olive changes what Sam can't see, then what he can; Ari is refused a change to the books.
+  await olive([["-", "r_h_tess", "value", 20], ["+", "r_h_tess", "value", 15], ["+", "w_plan", "note", "Sell to Tess's buyer"]], "secret: Tess sold more");
+  await olive([["-", "r_val", "value", 13_000_000], ["+", "r_val", "value", 14_000_000], ["+", "w_inv7", "status", "done"]], "Northwind set up, again");
+  await invokeAs(p("ari"), "items.set", { id: "w_inv7", fields: { status: "nonsense" } }, "Advisors: secret: Tess sold");
+  for (let i = 0; i < 100 && !text.slice(before).includes("14000000"); i++) await new Promise((r) => setTimeout(r, 20));
+  const heard = text.slice(before);
+  ac.abort();
+  await pump;
+  assert.ok(heard.includes("14000000"), "Sam hears the valuation change");
+  clean("the watches", JSON.parse(JSON.stringify(heard)));
+  for (const s of ["Sell to Tess's buyer", "15]", "secret: Tess sold more", "Northwind set up, again"]) check(!heard.includes(s), `the watches gave Sam ${s}`);
+  none();
+});
+
+/** Actions whose input names plugins, not items, and which keep what they are given: one call shows the last. Checked only for what they give. */
+const PLUGINS_NOT_ITEMS = new Set(["page.set", "switch.set"]);
+
+type Schema = { type?: string | string[]; properties?: Record<string, Schema>; required?: string[]; items?: Schema; enum?: unknown[] };
+/** An input for a schema with the id wherever a string goes. */
+function fill(s: Schema | undefined, id: string): unknown {
+  if (!s) return id;
+  if (s.enum?.length) return s.enum[0];
+  const t = Array.isArray(s.type) ? s.type[0] : s.type;
+  if (t === "object" || s.properties) return Object.fromEntries(Object.entries(s.properties ?? {}).map(([k, v]) => [k, fill(v, id)]));
+  if (t === "array") return [fill(s.items, id)];
+  if (t === "number" || t === "integer") return 1;
+  if (t === "boolean") return false;
+  return id;
+}

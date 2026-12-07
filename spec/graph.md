@@ -128,12 +128,15 @@ function in graph.ts). An item the set removes can't be read any more, so
 whether the caller saw it is told from the set itself: it is given when the
 set also takes away its `part_of` a whole the caller sees, or its
 `shared_with` someone the caller sees; a removed link, when both its ends
-are given. A watch is for the actor the call that began it was for.
+are given. A set given in part comes without its reason and its basis,
+which may name what the caller doesn't see (`headerSeen`, a pure function
+in graph.ts); who made it, when, and through which plugin and action stay.
+A watch is for the actor the call that began it was for.
 
 `graph.sight` is for a plugin that gives what it keeps of the map, as the
 journal does: `restricted()` says whether the caller sees less than the
-whole map, `visible(ids)` which of some ids it sees. With `factsSeen` it
-gives each caller the same as `since`.
+whole map, `visible(ids)` which of some ids it sees. With `factsSeen` and
+`headerSeen` it gives each caller the same as `since`.
 
 A caller keeps an item it no longer sees (a share taken away) until it
 reads it again: a read then gives nothing for it, and a watch gives no set
