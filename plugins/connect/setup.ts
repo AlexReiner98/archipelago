@@ -60,7 +60,7 @@ export function sends(mcpUrl: string): string {
   const u = new URL(mcpUrl);
   const local = ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname);
   return (
-    `A connected AI tool sends this map, ${local ? "on this computer" : `at ${u.host}`}, only its calls of the map's tools (recall, remember, forget) and what it put in them: ` +
+    `A connected AI tool sends this map, ${local ? "on this computer" : `at ${u.host}`}, only its calls of the map's tools (recall, remember, forget, do) and what it put in them: ` +
     "never your files, prompts or its other work. Undo takes back what it remembered, not what it was told."
   );
 }

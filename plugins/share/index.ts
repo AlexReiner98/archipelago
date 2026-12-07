@@ -533,6 +533,14 @@ const share: Plugin<ShareConfig> = {
       return parts.join(", ");
     };
 
+    /** Why a held action isn't the caller's, in words: the roles they are in, with what each needs; never a role, an item or a title they can't see. */
+    const heldWords = (title: string, mine: Held[]) => {
+      const yours = mine.map((h) => [h.title, grantWords(h.grant)].filter(Boolean).join(", "));
+      return yours.length
+        ? `“${title}” is for ${[...new Set(yours)].join("; or ")}.`
+        : `“${title}” is for the roles that are given it, and you are in none of them. Ask an admin of this map.`;
+    };
+
     // Before an action runs: one a grant names is held, run only by those a grant gives it, where it reaches and its
     // condition holds. Share's own actions check what their caller may share themselves. Owners and plugins run any.
     ctx.get<ActionGuard>("action.guard").guard(async (call) => {
@@ -548,14 +556,19 @@ const share: Plugin<ShareConfig> = {
         if (h.grant.when && !(await conditionHolds(h.grant.when, { who, action: call.action, input: call.input, ...(target ? { item: target } : {}) }))) continue;
         return;
       }
-      // In words: the roles the caller is in, with what each needs; never a role, an item or a title they can't see.
-      const yours = mine.map((h) => [h.title, grantWords(h.grant)].filter(Boolean).join(", "));
-      refuse(
-        "share.denied",
-        yours.length
-          ? `“${call.title}” is for ${[...new Set(yours)].join("; or ")}.`
-          : `“${call.title}” is for the roles that are given it, and you are in none of them. Ask an admin of this map.`,
-      );
+      refuse("share.denied", heldWords(call.title, mine));
+    }, async (call) => {
+      // Before any input (action.may, edition 22): held from the caller unless a grant of theirs names it; where one
+      // does only on some items or under a condition, where, in words.
+      if (!armed || call.action.startsWith("share.")) return undefined;
+      const who = call.caller.actor?.id ?? `plugin:${call.caller.plugin}`;
+      if (await open(who)) return undefined;
+      if (!(await actionGrants()).some((h) => names(String(h.grant.can), call.action))) return undefined;
+      const mine = (await grantsOf(who)).filter((h) => names(String(h.grant.can), call.action));
+      if (!mine.length) return { may: false, why: heldWords(call.title, mine) };
+      const wheres = mine.map((h) => [grantWords(h.grant), h.scope ? "on what you were lent" : ""].filter(Boolean).join(", "));
+      if (wheres.some((w) => !w)) return { may: true };
+      return { may: true, where: [...new Set(wheres)].join("; or ") };
     });
 
     // Each change set, checked before it is stored: what its actor may change, add to, link and share.

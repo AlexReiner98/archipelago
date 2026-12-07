@@ -126,7 +126,7 @@ desktop app, Codex, any MCP client) the relay, at user level, which reaches
 the maps served here ([relay](relay/README.md)); `archipelago disconnect`
 takes it out again. Then start a new session, in any folder.
 
-The session gets the map's tools, `recall`, `remember` and `forget`, and
+The session gets the map's tools, `recall`, `remember`, `forget` and `do`, and
 each call shows in Activity live (with the
 [learning loop](https://github.com/AlexReiner98/archipelago-loop) loaded,
 the Context interface shows what it was told too). Give it something to

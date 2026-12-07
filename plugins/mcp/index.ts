@@ -1,18 +1,21 @@
 /**
  * The mcp plugin: the tools every harness gives an agent to reach the map,
  * added to the adapter's MCP server through `mcp.host`: `recall`,
- * `remember` and `forget`, the memory surface (memory.ts,
+ * `remember`, `forget` and `do`, the memory surface (memory.ts,
  * [spec/memory.md](../../spec/memory.md)). Generic: they know bases and
  * field kinds, never a type's name.
  *
  * It holds an index of the map (every item and link of a type defined now)
- * that `recall` searches, and reads each answer again as the caller.
+ * that `recall` searches, and reads each answer again as the caller. The
+ * map's declared actions are recalled too (`action.list`), each with whether
+ * the caller may run it (`action.may`), and `do` runs one as the caller:
+ * four tools, whatever plugins the map has.
  *
  * The earlier tools (`hear`, `act`, `get`, `query`, `tell`, `run`) went in
  * #129. The nodes they left on a map (a tool's description, `tool_text`,
  * and a refusal's words) stay as they are, and are never recalled.
  */
-import type { ActionRegister } from "../../spec/action.ts";
+import type { ActionHintsRead, ActionList, ActionMay, ActionRegister } from "../../spec/action.ts";
 import type { Committed } from "../../spec/changeset.ts";
 import type { Authority, Dispose, Id, Json } from "../../spec/common.ts";
 import { META } from "../../spec/common.ts";
@@ -34,9 +37,9 @@ export interface McpConfig {
 
 const mcp: Plugin<McpConfig> = {
   id: "mcp",
-  about: "The tools an agent uses to recall, remember and forget on the map.",
+  about: "The tools an agent uses to recall, remember and forget on the map, and to run its actions.",
   category: "agents",
-  inject: [HOST, "graph.read", "graph.watch", "types.read", "action.register"],
+  inject: [HOST, "graph.read", "graph.watch", "types.read", "action.register", "action.list", "action.may", "action.hints"],
   async apply(ctx: Context, config: McpConfig = {}) {
     const host = ctx.get<McpHost>(HOST);
     const graph = ctx.get<GraphRead>("graph.read");
@@ -60,6 +63,21 @@ const mcp: Plugin<McpConfig> = {
       }
       return r;
     };
+    /** Whether the run may run each action: `action.may` as the run's actor, the same way. */
+    const may = ctx.get<ActionMay>("action.may");
+    const mays = new Map<string, ActionMay>();
+    const mayAs = (run: ToolRun | undefined): ActionMay => {
+      if (!run) return may;
+      let m = mays.get(run.run);
+      if (!m) {
+        if (mays.size >= 256) mays.clear();
+        m = ctx.intercept({ [META.actor]: run.actor, [META.run]: run.run }).get<ActionMay>("action.may");
+        mays.set(run.run, m);
+      }
+      return m;
+    };
+    const declared = ctx.get<ActionList>("action.list");
+    const hints = ctx.get<ActionHintsRead>("action.hints");
 
     // ---- The map, held for recall: every item and link of a type defined now.
     const items = new Map<Id, Row>();
@@ -166,7 +184,7 @@ const mcp: Plugin<McpConfig> = {
     // The harness's own nodes (an earlier tool's description, a refusal's words) are not memory.
     const internal = (r: Row) =>
       r.fields.kind === KIND || (typeof r.fields.when === "string" && r.fields.when.startsWith("Refused ("));
-    for (const t of memoryTools({ index: current, graph, readAs, type: typeInfo, internal, authority: asAgent, noRun: NO_RUN })) host.add(t);
+    for (const t of memoryTools({ index: current, graph, readAs, type: typeInfo, internal, authority: asAgent, actions: () => declared.list(), hints: (n) => hints.hints(n), mayAs, noRun: NO_RUN })) host.add(t);
   },
 };
 

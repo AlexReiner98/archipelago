@@ -94,16 +94,23 @@ const json = (v: unknown): unknown => {
 
 /**
  * A memory tool's call in plain words (spec/memory.md): "recalled 3 items about deploys", "remembered: Deploys on
- * Tuesday", "forgot: Old port". Its own words only: what the agent asked for, the title it gave, the count it got.
+ * Tuesday", "forgot: Old port", "did books.approve". Its own words only: what the agent asked for, the title it
+ * gave, the count it got.
  */
 export function memoryTitle(tool: string, input: unknown, output: unknown, ok = true): string | undefined {
-  if (tool !== "recall" && tool !== "remember" && tool !== "forget") return undefined;
+  if (tool !== "recall" && tool !== "remember" && tool !== "forget" && tool !== "do") return undefined;
+  if (tool === "do") {
+    const action = String(field(input, "action") ?? "").trim();
+    return ok ? `did ${cut(action)}` : `couldn't do ${cut(action)}`;
+  }
   if (tool === "recall") {
     const raw = typeof output === "string" ? output : JSON.stringify(output ?? "");
     const n = Number(/^\{"count":(\d+)/.exec(raw ?? "")?.[1] ?? NaN);
-    const find = String(field(input, "find") ?? "").replace(/\b(?:is|status|type|in|near|id|as_of):\S+/g, "").trim();
+    const asked = String(field(input, "find") ?? "");
+    const find = asked.replace(/\b(?:is|status|type|in|near|id|as_of):\S+/g, "").trim();
     const ids = field(input, "ids");
-    const what = Number.isNaN(n) ? "recalled" : `recalled ${n} item${n === 1 ? "" : "s"}`;
+    const unit = /\btype:action\b/.test(asked) ? "action" : "item";
+    const what = Number.isNaN(n) ? "recalled" : `recalled ${n} ${unit}${n === 1 ? "" : "s"}`;
     if (!ok) return find ? `couldn't recall ${cut(find)}` : "couldn't recall";
     if (find) return `${what} about ${cut(find)}`;
     if (Array.isArray(ids)) return `${what} by id`;

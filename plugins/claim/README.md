@@ -79,9 +79,10 @@ shows it on the run that was turned away.
 | `claim.release` | `run` | Marks a run's open intents done. The plugin calls it when a run's reply ends, or the run ends, goes quiet or stays unheard; a run may call it for itself, and for another run only when that one is not live (unheard or quiet), else `claim.not_yours` |
 
 They are declared actions; only a call from a run can claim. An agent
-called them through the MCP `act` tool until it went (#129): the memory
-tools that replaced it (`recall`, `remember`, `forget`) call no other
-action, so an agent can't take a claim over MCP now.
+calls them through the MCP `do` tool, as it called them through `act`
+until that went (#129): `do` runs in the run, so a claim is the run's, and
+`recall` with "claim files" finds them. The words a claim says point at
+`do claim.take`.
 
 Waiting matters. A refusal with no way to wait turns a collision into lost
 work: in the first live trial the turned-away agent reverted its half-done

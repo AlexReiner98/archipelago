@@ -2,15 +2,17 @@
  * `plugins try --firm <address>`: before a plugin is tried, its firm's
  * shared map is read the way a member may read it, through the host's
  * `/mcp` with the member's token (`Authorization: Bearer`, from the
- * account page). Only `initialize` and `tools/list` are sent: nothing is
- * written there, and the plugin itself still runs on a map of its own
+ * account page). Only `initialize`, `tools/list` and, on a map that serves
+ * `do`, `recall` of its actions (`type:action`, a page at a time) are sent:
+ * nothing is written there, and the plugin itself still runs on a map of its own
  * (guide/shared-maps.md). A member's plugin can't run on the firm's map
  * from their computer: it runs there only from the firm's box.
  *
  * What it says:
- * - which map answered, and how many actions it declares, when it says
- *   them: a map serves only `recall`, `remember` and `forget` since #129,
- *   and no longer lists its actions there, so then it says that it can't;
+ * - which map answered, and how many actions it declares: recalled, on a
+ *   map that serves `do`; from `act`'s description, on a map from before
+ *   #129; a map that serves only `recall`, `remember` and `forget` doesn't
+ *   say them, so then it says that it can't;
  * - the name the box will give the plugin, from its repository's name
  *   (`nameFromRepo`), when that isn't the folder's: its types and actions
  *   must start with the box's name;
@@ -26,6 +28,10 @@ export const TOKEN_ENV = "ARCHIPELAGO_TOKEN";
 
 /** How long the firm's map has to answer, in ms. */
 const WAIT_MS = 15_000;
+
+/** Actions recalled a page at a time, and pages at most: a bound on what is read. */
+const PAGE = 500;
+const PAGES_MAX = 20;
 
 /**
  * The name a firm's box gives the plugins of a repository: its name,
@@ -60,6 +66,14 @@ export function declaredOf(tools: { name: string; description?: string }[]): str
   if (!act) return undefined;
   const m = /Declared now: ([^\n]*?)\.?$/m.exec(act.description ?? "");
   return m ? m[1]!.split(",").map((s) => s.trim()).filter(Boolean) : [];
+}
+
+/** The actions a `recall` answer names (`actions[].action`), and its `next`; the JSON is the text's first line, before any words the map adds. */
+export function recalledActions(text: string): { names: string[]; next?: string } {
+  const line = text.slice(Math.max(0, text.indexOf("{"))).split("\n")[0] ?? "";
+  const json = JSON.parse(line) as { actions?: { action?: unknown }[]; next?: unknown };
+  const names = (json.actions ?? []).map((a) => a?.action).filter((a): a is string => typeof a === "string");
+  return { names, ...(typeof json.next === "string" ? { next: json.next } : {}) };
 }
 
 export interface Firm {
@@ -116,7 +130,23 @@ export async function readFirm(address: string, token: string, fetchFn: typeof f
   const list = await answerOf(await post({ jsonrpc: "2.0", id: 2, method: "tools/list" }));
   if (list?.error) throw new Error(`the firm's map at ${address} didn't list its tools: ${list.error.message ?? JSON.stringify(list.error)}`);
   const tools = (list?.result?.tools ?? []) as { name: string; description?: string }[];
-  const declared = declaredOf(tools);
+  let declared = declaredOf(tools);
+  // A map that serves do: its actions are recalled, a page at a time. Reading writes nothing.
+  if (tools.some((t) => t.name === "do") && tools.some((t) => t.name === "recall")) {
+    declared = [];
+    let cursor: string | undefined;
+    for (let page = 0, id = 3; page < PAGES_MAX; page++, id++) {
+      const args = { find: "type:action", limit: PAGE, ...(cursor ? { cursor } : {}) };
+      const got = await answerOf(await post({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "recall", arguments: args } }));
+      const result = got?.result as { content?: { type: string; text?: string }[]; isError?: boolean } | undefined;
+      const text = result?.content?.find((c) => c.type === "text")?.text ?? "";
+      if (got?.error || result?.isError) throw new Error(`the firm's map at ${address} didn't recall its actions: ${got?.error?.message ?? text}`);
+      const { names, next } = recalledActions(text);
+      declared.push(...names);
+      if (!next) break;
+      cursor = next;
+    }
+  }
   return { server: init?.result?.serverInfo, ...(declared ? { declared } : {}) };
 }
 

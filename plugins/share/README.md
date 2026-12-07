@@ -102,7 +102,10 @@ grants of actions included, and every rule binds it. Never more, since an
   input (`input.<name>`, `links.<type>`, `$check`). The refusal names the
   roles the caller is in and what each needs, never another role or an
   item. Share's own actions aren't held. What a granted action writes
-  isn't checked against levels.
+  isn't checked against levels. The guard also answers `action.may`
+  (edition 22), before any input: nothing for an action no grant holds,
+  yes with the grant's place and condition in words for one the caller is
+  granted, no in the refusal's words for one held from them.
 - **Conditions in code.** `share.condition` registers a kind of condition
   a plugin writes (`books.within_limit`), named in a `when` with
   `$check`; it is tested on acting and writing, never on seeing. `holds`

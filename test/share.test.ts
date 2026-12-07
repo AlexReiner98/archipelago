@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ActionInvoke, ActionRefusals, Outcome } from "../spec/action.ts";
+import type { ActionInvoke, ActionMay, ActionRefusals, Outcome } from "../spec/action.ts";
 import type { Committed, Fact } from "../spec/changeset.ts";
 import type { Actor, Json } from "../spec/common.ts";
 import type { GraphRead, GraphWatch, Item } from "../spec/graph.ts";
@@ -48,7 +48,7 @@ const person = (id: string): Actor => ({ id, kind: id.startsWith("person:") ? "p
 async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, string>) {
   const probe: Plugin = {
     id: "probe",
-    inject: ["action.invoke", "action.register", "action.refusals", "graph.read", "graph.watch", "types.define"],
+    inject: ["action.invoke", "action.register", "action.refusals", "action.may", "graph.read", "graph.watch", "types.define"],
     apply(ctx) {
       // Northwind's invoices: a kind of work with an amount and a client.
       ctx.get<{ flavour(d: unknown): void }>("types.define").flavour({ name: "invoice", base: "work", doc: "A bill.", fields: { amount: { kind: "number" }, client: { kind: "text" } } });
@@ -132,6 +132,8 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
     return r.ok ? "ok" : r.refused.code;
   };
   const read = (id: string) => as(id).get<GraphRead>("graph.read");
+  /** Whether a person may run actions, before any input (action.may). */
+  const may = (id: string, names: string[]) => as(id).get<ActionMay>("action.may").may(names);
   /** What a person's watch hears, from now on. */
   const hears = (id: string) => {
     const heard: Committed[] = [];
@@ -142,7 +144,7 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
   const can = (who: string, ids: string[]) => loader.fiber("asks")!.ctx.intercept({ actor: person(who) }).get<ShareCan>("share.can").can(ids);
   /** The same tree without share, and what asks it. */
   const unshare = () => loader.apply(tree.filter((e) => e.id !== "share" && e.id !== "role" && e.id !== "rule" && e.id !== "asks"));
-  return { as, invoke, ok, refused, read, hears, ids, can, unshare, errors, stop: () => loader.apply([]) };
+  return { as, invoke, ok, refused, read, may, hears, ids, can, unshare, errors, stop: () => loader.apply([]) };
 }
 
 const node = (id: string, type: string, title: string, more: Record<string, Json> = {}): Fact[] => [
@@ -654,6 +656,7 @@ test("grants on actions: Approvers approve under 10,000, refused over it in thei
     await invoices(m);
     // Before any grant names it, anyone who sees the invoice may run it.
     assert.equal(await m.refused(ARI, "probe.pay", { id: "w_inv7" }), "ok");
+    assert.deepEqual(await m.may(ARI, ["probe.approve", "probe.nothing"]), [{ may: true }, null], "no grant holds it yet; no such action");
     const approvers = (await m.ok(OLIVE, "role.make", {
       title: "Approvers",
       grants: [
@@ -667,6 +670,11 @@ test("grants on actions: Approvers approve under 10,000, refused over it in thei
     const big = await m.invoke(ARI, "probe.approve", { id: "i_big" });
     assert.ok(!big.ok && big.refused.code === "share.denied", JSON.stringify(big));
     assert.equal(big.refused.message, "“Approve an invoice” is for Approvers, on any invoice, when amount under 10,000.");
+    // Before any input: Ari may approve where the grant says, in its words; Sam may not, in the refusal's.
+    assert.deepEqual(await m.may(ARI, ["probe.approve", "probe.pay"]), [{ may: true, where: "on any invoice, when amount under 10,000" }, { may: true }]);
+    const [samMay] = await m.may(SAM, ["probe.approve"]);
+    assert.ok(samMay && !samMay.may && /you are in none of them/.test(samMay.why) && !/Approvers/.test(samMay.why), JSON.stringify(samMay));
+    assert.deepEqual(await m.may(OLIVE, ["probe.approve", "share.grant"]), [{ may: true }, { may: true }], "the owner, and share's own actions");
     // Held: Sam is in no role that grants it, and is told so without a role's name.
     const sam = await m.invoke(SAM, "probe.approve", { id: "r_h_sam" });
     assert.ok(!sam.ok && /you are in none of them/.test(sam.refused.message) && !/Approvers/.test(sam.refused.message), JSON.stringify(sam));
@@ -685,8 +693,10 @@ test("grants on actions: Approvers approve under 10,000, refused over it in thei
     await m.ok(OLIVE, "probe.facts", { facts: node(AGENT, "actor", "Ari's agent", { kind: "agent", status: "active" }) });
     await m.ok(ARI, "share.act_for", { agent: AGENT, can: "see" });
     assert.equal(await m.refused(AGENT, "probe.approve", { id: "i_small" }), "share.denied");
+    assert.equal((await m.may(AGENT, ["probe.approve"]))[0]?.may, false, "may says so before any input");
     await m.ok(ARI, "share.act_for", { agent: AGENT, can: "edit" });
     assert.equal(await m.refused(AGENT, "probe.approve", { id: "i_small" }), "ok");
+    assert.deepEqual(await m.may(AGENT, ["probe.approve"]), [{ may: true, where: "on any invoice, when amount under 10,000" }]);
     assert.deepEqual(m.errors, []);
   } finally {
     await m.stop();

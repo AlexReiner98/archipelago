@@ -82,12 +82,14 @@ npm run try -- --firm https://<the host>     # reads the firm's map first, with 
   `try` is always `--shared`.
 - **`try --firm <address>`** ([firm.ts](firm.ts)) reads the firm's map
   through `<address>/mcp` with the token in `ARCHIPELAGO_TOKEN` (or the
-  variable `--token-env` names): `initialize` and `tools/list` only. It
-  says the name the firm's box gives the plugin, from the repository the
-  folder pushes to (`origin`), when that isn't the folder's, and the
-  actions named after it the map declares already, when it says them: a
-  map that serves only `recall`, `remember` and `forget`
-  ([memory](../spec/memory.md)) doesn't, and `try` says it can't check. Then it tries the
+  variable `--token-env` names): `initialize`, `tools/list` and, on a map
+  that serves `do`, `recall` of its actions (`type:action`, a page at a
+  time), which writes nothing. It says the name the firm's box gives the
+  plugin, from the repository the folder pushes to (`origin`), when that
+  isn't the folder's, and the actions named after it the map declares
+  already. A map that serves only `recall`, `remember` and `forget`
+  ([memory](../spec/memory.md)) doesn't say its actions, and `try` says it
+  can't check. Then it tries the
   folder as `try --shared` does. A token reaches a host's `/mcp`, not
   its bridge, so the plugin never runs on the firm's map from
   here: only from the firm's box.

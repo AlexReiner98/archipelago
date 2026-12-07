@@ -1,6 +1,6 @@
 /**
  * The memory tools (spec/memory.md, edition 22, proposed): `recall`,
- * `remember` and `forget`, the small surface any client reaches a map
+ * `remember`, `forget` and `do`, the small surface any client reaches a map
  * through, and the standing note every client is given at `initialize`.
  * Served by the mcp plugin.
  *
@@ -8,22 +8,29 @@
  * `mcp.forget`, so each is one change set with its actor and reason, and
  * `history.undo` takes it back. `recall` reads the mcp plugin's copy of the
  * map to find, then reads what it found again as the run: what the run can't
- * read isn't answered.
+ * read isn't answered. It also finds the map's declared actions by words,
+ * each with whether the run may run it (`action.may`), and `do` runs one
+ * through the run's own `action.invoke`: every check a person's call passes,
+ * the agent's passes too.
  */
-import type { ActionContext, ActionDef } from "../../spec/action.ts";
-import type { Authority, Id, Json } from "../../spec/common.ts";
+import type { ActionContext, ActionDef, ActionHints, ActionInfo, ActionMay, InputRefusal, May } from "../../spec/action.ts";
+import type { Authority, Id, Json, Refusal } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
 import type { GraphRead, Item } from "../../spec/graph.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
 import {
   ABOUT_MAX,
+  ACTION_TYPE,
   ACTIONS,
+  ACTIONS_SHOWN,
   GONE,
   NEAR_MAX,
   RECALL_LIMIT,
   TEXT_MAX,
   TEXT_SHOWN,
   TITLE_MAX,
+  type ActionFound,
+  type Done,
   type Memory,
   type Near,
   type Recalled,
@@ -31,7 +38,7 @@ import {
 import type { TypeInfo } from "../../spec/types.ts";
 import { closed, parse, run as find, type Index, type Row } from "../find/query.ts";
 import type { ToolDef, ToolResult, ToolRun } from "./host.ts";
-import { FORGET_OUTPUT, RECALL_OUTPUT, REMEMBER_OUTPUT } from "./shapes.ts";
+import { DO_OUTPUT, FORGET_OUTPUT, RECALL_OUTPUT, REMEMBER_OUTPUT } from "./shapes.ts";
 
 /**
  * What a client is told at `initialize`, and with its first
@@ -39,21 +46,26 @@ import { FORGET_OUTPUT, RECALL_OUTPUT, REMEMBER_OUTPUT } from "./shapes.ts";
  */
 export const MEMORY_INSTRUCTIONS =
   "This server is a shared memory that a team and its agents keep: decisions, conventions, facts and corrections. " +
-  "Before you start on a task, recall what the memory holds about it (its subject, the files or systems it touches) " +
+  "Before a task, recall what it holds about it (the subject, the files or systems it touches) " +
   "and follow what you find unless the person says otherwise. " +
-  "When you learn something others will need (a decision and why, a fact, a correction, a convention), remember it, " +
-  "short, in your own words; replaces when it corrects an item. forget an item that is wrong. " +
+  "When you learn something others will need (a decision and why, a fact, a convention), remember it, " +
+  "short, in your own words; replaces when it corrects an item. forget what is wrong. " +
+  "The map also has actions, found by recall: then do one. " +
   "Never store secrets: keys, passwords, tokens, personal data.";
 
-/** Each memory tool's description: short, for an agent that has never heard of the map. */
-export const MEMORY_DESCRIPTIONS: Record<"recall" | "remember" | "forget", string> = {
+/** Each memory tool's description: short, for an agent that has never heard of the map. Never a map's own actions. */
+export const MEMORY_DESCRIPTIONS: Record<"recall" | "remember" | "forget" | "do", string> = {
   recall:
     "Search the team's shared memory (decisions, conventions, facts, open work) before you start on something that may have history. " +
-    "find: a few words about the task; or ids to read items. Answers items with their text and nearest links, a page at a time (next → cursor).",
+    "find: a few words about the task, or ids. Answers items with their text and nearest links, a page at a time (next → cursor), " +
+    "and actions the words match, with their input and whether you may.",
   remember:
     "Keep something the team and later agents will need: a decision and why, a fact, a convention, a correction. " +
     "title: one line; text: the whole of it. about: ids it concerns; replaces: an item it corrects. Never a secret (key, password, token).",
   forget: "Retire an item that is wrong or no longer holds, with the reason. It stops being recalled; the change can be undone.",
+  do:
+    "Do one of the map's actions, found by recall: action, its name; input, fitting its input schema; reason, why in one line. " +
+    "It acts as you, with your rights and the map's rules; a refusal says why. The change can be undone.",
 };
 
 const STOP = new Set("a an and are as at be by for from has have how i in is it its of on or our that the this to was we what when where which who why with you your".split(" "));
@@ -114,7 +126,47 @@ export interface MemoryDeps {
   internal(row: Row): boolean;
   /** The authority a run's call carries. */
   authority(run: ToolRun): Authority;
+  /** The actions declared now. */
+  actions(): ActionInfo[];
+  /** The hints each action was declared with (`action.hints`). */
+  hints(names: string[]): (ActionHints | null)[];
+  /** Whether the run may run actions, as `action.may` answers the run. */
+  mayAs(run: ToolRun | undefined): ActionMay;
   noRun: string;
+}
+
+/** A word, as an action's name holds it: `books.approve_invoice` → books approve invoice. */
+const nameWords = (name: string) => name.toLowerCase().replace(/[._-]+/g, " ");
+
+/** The actions some words match, best first: most words, then title before name before doc; no words, every action by name. */
+export function matchActions(all: ActionInfo[], words: string[]): ActionInfo[] {
+  const byName = [...all].sort((a, b) => a.name.localeCompare(b.name));
+  if (!words.length) return byName;
+  const scored: { a: ActionInfo; hits: number; score: number }[] = [];
+  for (const a of byName) {
+    const title = a.title.toLowerCase();
+    const name = nameWords(a.name);
+    const doc = (a.doc ?? "").toLowerCase();
+    let hits = 0;
+    let score = 0;
+    for (const w of words) {
+      const s = (title.includes(w) ? 3 : 0) + (name.includes(w) ? 2 : 0) + (doc.includes(w) ? 1 : 0);
+      if (s) (hits++, (score += s));
+    }
+    if (hits) scored.push({ a, hits, score });
+  }
+  // Stable: equal ones stay by name.
+  scored.sort((x, y) => y.hits - x.hits || y.score - x.score);
+  return scored.map((s) => s.a);
+}
+
+/** A refusal of `do`, in words: what stopped it, and for an input that didn't fit, the input fixed. */
+export function doRefusal(action: string, r: Refusal): string {
+  const lead = `Not done (${r.code}): ${r.message}`;
+  if (r.code === "action.unknown") return `${lead} Recall what you want to do, in a few words, to find an action's name.`;
+  const fixed = r.code === "action.input" ? (r.detail as unknown as InputRefusal | undefined)?.input : undefined;
+  if (fixed !== undefined) return `${lead} Send instead: {"action":${JSON.stringify(action)},"input":${JSON.stringify(fixed)}}, with real values for any <placeholder>.`;
+  return lead;
 }
 
 /** The actions `mcp.remember` and `mcp.forget`: one change set each. */
@@ -205,7 +257,7 @@ export function memoryActions(d: Pick<MemoryDeps, "graph" | "type">): ActionDef[
   ];
 }
 
-/** The three tools, `ToolDef`s without their descriptions' source (the constants above). */
+/** The four tools, `ToolDef`s without their descriptions' source (the constants above). */
 export function memoryTools(d: MemoryDeps): ToolDef[] {
   /** The items' memory form: their text cut, their nearest links with the item at the other end, read as the run. */
   const shape = async (found: Item[], run: ToolRun | undefined): Promise<Memory[]> => {
@@ -244,6 +296,29 @@ export function memoryTools(d: MemoryDeps): ToolDef[] {
         links,
         ...(more.has(it.id) ? { more_links: true } : {}),
       };
+    });
+  };
+
+  /** Actions as recall answers them: with whether the run may run each, as `action.may` tells the run. */
+  const foundActions = async (list: ActionInfo[], run: ToolRun | undefined): Promise<ActionFound[]> => {
+    if (!list.length) return [];
+    const may: (May | null)[] = [];
+    const hints = d.hints(list.map((a) => a.name));
+    for (let i = 0; i < list.length; i += LIMIT_MAX) may.push(...(await d.mayAs(run).may(list.slice(i, i + LIMIT_MAX).map((a) => a.name))));
+    return list.flatMap((a, i) => {
+      const m = may[i];
+      // Gone since it was listed.
+      if (!m) return [];
+      return [
+        {
+          action: a.name,
+          title: a.title,
+          ...(a.doc ? { doc: a.doc } : {}),
+          input: a.input,
+          ...(hints[i] ?? {}),
+          may: m,
+        },
+      ];
     });
   };
 
@@ -313,7 +388,23 @@ export function memoryTools(d: MemoryDeps): ToolDef[] {
           const out: Recalled = { count: items.length, items, ...(next ? { next } : {}), ...(missing.length ? { missing } : {}) };
           return ok(out);
         }
-        const { rows, unknown } = search(typeof args.find === "string" ? args.find : "");
+        const q = typeof args.find === "string" ? args.find : "";
+        const words = wordsOf(q);
+        if (parse(q).type === ACTION_TYPE) {
+          // Actions only, a page at a time.
+          const all = matchActions(d.actions(), words);
+          const page = all.slice(from, from + limit);
+          const actions = await foundActions(page, run);
+          const out: Recalled = {
+            count: actions.length,
+            items: [],
+            actions,
+            ...(from + limit < all.length ? { next: String(from + limit) } : {}),
+            ...(!all.length && words.length ? { unknown: pairsOf(q).map(([, given]) => given) } : {}),
+          };
+          return ok(out);
+        }
+        const { rows, unknown } = search(q);
         // Read again as the run a page at a time, past what it can't read, until the page is full or the rows end.
         const found: Item[] = [];
         let at = from;
@@ -324,7 +415,17 @@ export function memoryTools(d: MemoryDeps): ToolDef[] {
           at += part.length;
         }
         const items = await shape(found, run);
-        const out: Recalled = { count: items.length, items, ...(at < rows.length ? { next: String(at) } : {}), ...(unknown?.length ? { unknown } : {}) };
+        // The actions the words match, beside the items, on the first page only.
+        const matched = !from && words.length ? matchActions(d.actions(), words) : [];
+        const actions = await foundActions(matched.slice(0, ACTIONS_SHOWN), run);
+        const out: Recalled = {
+          count: items.length,
+          items,
+          ...(actions.length ? { actions } : {}),
+          ...(matched.length > ACTIONS_SHOWN ? { more_actions: true } : {}),
+          ...(at < rows.length ? { next: String(at) } : {}),
+          ...(unknown?.length && !actions.length ? { unknown } : {}),
+        };
         return ok(out);
       },
     },
@@ -392,6 +493,43 @@ export function memoryTools(d: MemoryDeps): ToolDef[] {
         });
         if (!out.ok) return no(`Not forgotten (${out.refused.code}): ${out.refused.message}`);
         return ok({ ...out.output, change: out.change ?? null });
+      },
+    },
+    {
+      name: "do",
+      // It may change or retire anything an action does, and an action may reach outside the map.
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+      outputSchema: DO_OUTPUT,
+      description: () => MEMORY_DESCRIPTIONS.do,
+      inputSchema: {
+        type: "object",
+        properties: {
+          action: { type: "string", description: "The action's name, as recall gives it." },
+          input: { type: "object", description: "Its input, fitting the input schema recall gives." },
+          reason: { type: "string", description: "Why, in one line." },
+        },
+        required: ["action"],
+      },
+      async call(args, run) {
+        if (!run) return no(d.noRun);
+        const action = typeof args.action === "string" ? args.action.trim() : "";
+        if (!action) return no("do takes action: an action's name, as recall gives it. Recall what you want to do, in a few words, to find one.");
+        let input: Json = args.input === undefined ? {} : args.input;
+        // A client that sends the input as JSON text: read it.
+        if (typeof input === "string") {
+          try {
+            input = JSON.parse(input) as Json;
+          } catch {
+            return no("do takes input as an object, fitting the action's input schema, not as text.");
+          }
+        }
+        const info = d.actions().find((a) => a.name === action);
+        const given = typeof args.reason === "string" ? args.reason.trim() : "";
+        const reason = (given || info?.title || action).slice(0, 200);
+        const out = await run.invoke.invoke({ action, input, authority: d.authority(run), reason });
+        if (!out.ok) return no(doRefusal(action, out.refused));
+        const done: Done = { action, output: out.output, ...(out.change ? { change: out.change } : {}) };
+        return ok(done);
       },
     },
   ];

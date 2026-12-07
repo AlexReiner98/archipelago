@@ -15,6 +15,8 @@ a plugin changing data does it through an action too. Types:
 | `action.attest` (11) | Run one on a test's word, at the version of its inputs |
 | `action.refusals` (13) | The record of refused calls |
 | `action.guard` (20) | A check every call passes before its action runs |
+| `action.hints` (22) | The hints each action was declared with: read-only, destructive |
+| `action.may` (22) | Whether the caller may run each named action, before its input is given |
 
 An `action.input` refusal says how to fix the input (11): see below.
 
@@ -42,6 +44,24 @@ ctx["action.register"].register({
   injected.
 - `input` and `output` are JSON Schema, so the same declaration gives a
   UI its form and an agent its tool.
+- Hints (edition 22), optional: `readOnly` (it changes nothing) and
+  `destructive` (it may change or retire what is there, rather than only
+  add), as MCP's tool annotations say them, so a client can ask the person
+  before a destructive `do` ([memory](memory.md)). An action declares them
+  beside its other fields, typed with `hinted` (`HintedActionDef`), and
+  `action.hints` reads them back: as declared, `{}` when unsaid, null for
+  no such action. `ActionDef` and `action.list` stay as edition 1 accepted
+  them, since an accepted type never widens. Through the
+  [bridge](../plugins/bridge/README.md) too, for an action of a plugin at a
+  distance. Hints, not checks: what the action does is still its own to
+  say. There is no hint that hides an action from agents: whether one may
+  run it is a question of rights, which the person's already decide
+  (guards, `action.may`). Optional, so every action declared before is
+  unaffected.
+
+```ts
+ctx["action.register"].register(hinted({ name: "books.pay", title: "Pay an invoice", input, destructive: true, run }));
+```
 - `register` returns a disposer; the action goes when its plugin unloads.
 
 ## Calling one
@@ -170,3 +190,28 @@ ctx["action.guard"].guard(async ({ action, title, input, caller }) => {
 
 The share plugin guards with what roles grant (spec [share](share.md),
 "Acting").
+
+## May (edition 22)
+
+`action.may` says, for each action named, whether the caller may run it
+before its input is given: for an agent choosing an action (`recall`,
+[memory](memory.md)), or a menu that leaves out what isn't yours. A guard
+answers it with a second function given to `guard`, called with the
+action, its title and the caller, and no input:
+
+- `undefined`: it doesn't hold that action from the caller;
+- `{ may: true, where }`: only where and when `where` says, in words
+  ("on any invoice, when amount under 10,000");
+- `{ may: false, why }`: not theirs, in the words its refusal would give.
+
+The answer is no if one guard says no, else yes with every `where` that
+narrows it; a guard that throws is a no, in its refusal's words. Null for
+a name no action has now; at most `LIMIT_MAX` names. A yes says only that
+no guard holds it: the input, the types, the rules and what the caller
+may change on each item are checked when it runs. A guard given no second
+function says nothing, as before.
+
+```ts
+ctx["action.guard"].guard(check, ({ action, title, caller }) =>
+  action === "books.pay" && !mayPay(caller) ? { may: false, why: `“${title}” needs an approver.` } : undefined);
+```

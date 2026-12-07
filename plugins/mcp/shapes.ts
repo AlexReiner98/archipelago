@@ -24,6 +24,23 @@ export const RECALL_OUTPUT: Schema = {
         required: ["id", "type", "title", "links"],
       },
     },
+    actions: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          action: text,
+          title: text,
+          doc: text,
+          input: { type: "object" },
+          readOnly: { type: "boolean" },
+          destructive: { type: "boolean" },
+          may: { type: "object", properties: { may: { type: "boolean" }, where: text, why: text }, required: ["may"] },
+        },
+        required: ["action", "title", "input", "may"],
+      },
+    },
+    more_actions: { type: "boolean" },
     next: text,
     missing: texts,
     unknown: texts,
@@ -36,3 +53,6 @@ export const REMEMBER_OUTPUT: Schema = { type: "object", properties: { id: text,
 
 /** What `forget` answers (`Forgot`). */
 export const FORGET_OUTPUT: Schema = { type: "object", properties: { id: text, title, status: text, change: text }, required: ["id", "title", "status", "change"] };
+
+/** What `do` answers (`Done`): the action's own output, whatever its shape. */
+export const DO_OUTPUT: Schema = { type: "object", properties: { action: text, output: {}, change: text }, required: ["action", "output"] };
