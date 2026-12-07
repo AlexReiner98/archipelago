@@ -34,6 +34,9 @@ export const KINDS = {
   group: "group",
 } as const;
 
+/** The admin role's id (edition 20): made with a map that names its owners. */
+export const ADMIN_ROLE = "role:admin";
+
 /** A test in a condition (edition 20): equal, not equal, the four comparisons, one of a list. */
 export type Op = "=" | "!=" | "<" | "<=" | ">" | ">=" | "in";
 export const OPS: readonly Op[] = ["=", "!=", "<", "<=", ">", ">=", "in"];

@@ -30,7 +30,7 @@ import type { FlavourDef, TypesDefine } from "../../spec/types.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { applyFacts } from "../graph/index.ts";
 import { newId } from "../items/index.ts";
-import { whenWrong } from "../share/when.ts";
+import { sayWhen, whenWrong } from "../share/when.ts";
 
 export const RULE: FlavourDef = {
   name: "rule",
@@ -226,6 +226,35 @@ const rule: Plugin = {
     });
 
     register.register({
+      name: "rule.list",
+      title: "The rules you can see",
+      doc: "The rules you can see, the ones in force first, each in words: what it applies to and when it refuses.",
+      input: { type: "object", properties: {} },
+      async run() {
+        const all = (await graph.of(RULE.name, { limit: LIMIT_MAX })).items;
+        const names = condition.titles();
+        const words = (r: Item) => {
+          const on = r.fields.on as { item?: Id; kind?: string } | undefined;
+          const applies = String(r.fields.applies ?? "*");
+          const what = applies === "*" ? "Any change" : applies.endsWith(".*") ? `Every ${applies.slice(0, -2)} action` : applies;
+          const where = on?.kind ? ` on any ${on.kind}` : on?.item ? " on one item and what is in it" : "";
+          const when = sayWhen(r.fields.when as When, names);
+          return `${what}${where}${when ? `, when ${when}` : ", always"}`;
+        };
+        const rows = all.map((r) => ({
+          id: r.id,
+          says: String(r.fields.says ?? r.fields.title ?? r.id),
+          applies: String(r.fields.applies ?? "*"),
+          ...(r.fields.on !== undefined ? { on: r.fields.on } : {}),
+          when: (r.fields.when ?? {}) as Json,
+          words: words(r),
+          stopped: r.fields.status === "superseded",
+        }));
+        return { rules: [...rows.filter((r) => !r.stopped), ...rows.filter((r) => r.stopped)], conditions: names } as unknown as Json;
+      },
+    });
+
+    register.register({
       name: "rule.stop",
       title: "Stop a rule",
       doc: "Stops a rule: it refuses nothing from then on. Undo it to have it again.",
@@ -233,6 +262,18 @@ const rule: Plugin = {
       async run(input: { rule: Id }, call) {
         const r = await ruleOf(input.rule);
         set(call, r, "status", "superseded");
+        return { rule: r.id };
+      },
+    });
+
+    register.register({
+      name: "rule.start",
+      title: "Start a rule again",
+      doc: "Starts a stopped rule: it refuses again from then on.",
+      input: { type: "object", properties: { rule: { type: "string" } }, required: ["rule"] },
+      async run(input: { rule: Id }, call) {
+        const r = await ruleOf(input.rule);
+        set(call, r, "status", "current");
         return { rule: r.id };
       },
     });

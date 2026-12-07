@@ -14,7 +14,7 @@
  * person, a list taken as each of its values).
  */
 import type { Id, Json } from "../../spec/common.ts";
-import { OPS, type Op, type When } from "../../spec/share.ts";
+import { OPS, type Grant, type Op, type When } from "../../spec/share.ts";
 
 /** Where a condition is tested: reading (SQL, fields only), acting (an action's input and its target), writing (a rule). */
 export type Where = "read" | "act" | "rule";
@@ -164,4 +164,19 @@ export function sayWhen(when: When | undefined, names: Record<string, string> = 
     }
   }
   return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+const CAN: Record<string, string> = { see: "can see", add: "can add to", edit: "can edit", share: "can share" };
+
+/**
+ * What one grant gives, in words: "can see any invoice when amount under
+ * 10,000", "may run books.approve on any invoice". `names` gives the words of
+ * conditions plugins wrote in code; `itemName` the name of the item it is on,
+ * where the reader may know it.
+ */
+export function sayGrant(g: Grant, names: Record<string, string> = {}, itemName?: string): string {
+  const on = g.on as { item?: string; kind?: string } | undefined;
+  const what = on?.kind ? `any ${on.kind}` : on?.item ? `${itemName ? `“${itemName}”` : "one item"} and what is in it` : "";
+  const head = CAN[g.can] ? `${CAN[g.can]} ${what}` : `may run ${g.can.endsWith(".*") ? `every ${g.can.slice(0, -2)} action` : g.can}${what ? ` on ${what}` : ""}`;
+  return g.when && Object.keys(g.when).length ? `${head} when ${sayWhen(g.when, names)}` : head;
 }

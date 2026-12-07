@@ -44,13 +44,15 @@ undone.
 
 Each is one change set, undone like any. Only the map's owners, and those a
 grant gives `rule.*` (the admin role), run them; a rule written any other
-way is refused by share's check.
+way is refused by share's check. `rule.list` too: under `rule.*`, it is held as the rest.
 
 | Action | Does |
 |---|---|
 | `rule.make {says, applies, on?, when, title?}` | Makes a rule, checked first |
 | `rule.set {rule, says?, applies?, on?, when?, title?}` | Changes it; `on: null` takes `on` away |
 | `rule.stop {rule}` | Stops it: it refuses nothing from then on |
+| `rule.start {rule}` | Starts a stopped rule again |
+| `rule.list {}` | The rules you see, each in words, those on first |
 
 Tested in `test/share.test.ts`: the two approvals, the owner bound,
 links counted as a set leaves them, a rule that refuses everything still

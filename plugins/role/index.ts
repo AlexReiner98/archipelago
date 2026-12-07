@@ -20,7 +20,7 @@ import type { Id, Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
 import type { GraphRead } from "../../spec/graph.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
-import { KINDS, LEVELS, LINKS, type Grant, type Level } from "../../spec/share.ts";
+import { ADMIN_ROLE, KINDS, LEVELS, LINKS, type Grant, type Level } from "../../spec/share.ts";
 import type { FlavourDef, TypesDefine } from "../../spec/types.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { newId } from "../items/index.ts";
@@ -72,7 +72,7 @@ export interface RoleConfig {
 }
 
 /** The admin role's id: one per map, made with it. */
-export const ADMIN = "role:admin";
+export const ADMIN = ADMIN_ROLE;
 
 /**
  * What admins may do (#118): share whatever they see, make and change roles

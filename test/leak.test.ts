@@ -329,8 +329,11 @@ test("every watch, as Sam, hears nothing of what he can't see, and hears what he
   none();
 });
 
-/** Actions whose input names plugins, not items, and which keep what they are given: one call shows the last. Checked only for what they give. */
-const PLUGINS_NOT_ITEMS = new Set(["page.set", "switch.set"]);
+/**
+ * Actions whose input names no item: plugins, kept as given (one call shows the last), or nothing at all, listing what
+ * Sam sees, the groups he made in this test among it. Checked only for what they give.
+ */
+const PLUGINS_NOT_ITEMS = new Set(["page.set", "switch.set", "share.roles", "rule.list"]);
 
 type Schema = { type?: string | string[]; properties?: Record<string, Schema>; required?: string[]; items?: Schema; enum?: unknown[] };
 /** An input for a schema with the id wherever a string goes. */

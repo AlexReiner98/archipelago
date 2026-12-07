@@ -33,6 +33,8 @@ export interface Who {
   owner: boolean;
   enforced: boolean;
   shared: { link: Id; to: Id; name: string; can: Level; through?: Id; through_name?: string }[];
+  /** The roles whose grants reach it and hold of it: every one with share on it, else the caller's own. */
+  roles?: { role: Id; name: string; can: Level; words: string; through?: Id; through_name?: string; yours: boolean }[];
   choices?: { id: Id; name: string; kind: string }[];
   /** What the item is, when it is a group, a role, or a person or agent. */
   kind?: string;
@@ -69,9 +71,20 @@ const LEVEL_CHOICES: readonly (readonly [Level, string])[] = [
 /** The panel's one line: who sees the item, in words. */
 export function sayWho(w: Who): string {
   if (!w.enforced) return "Everyone on this map sees everything. Shares made here count once the map is shared with sign-in.";
-  if (!w.shared.length) return w.you === "share" ? "Only the map's owners see this." : `You ${CAN[w.you ?? "see"]} this.`;
+  const roles = w.roles ?? [];
+  if (!w.shared.length && !roles.length) return w.you === "share" ? "Only the map's owners see this." : `You ${CAN[w.you ?? "see"]} this.`;
   const n = w.shared.length;
-  return `Shared with ${n === 1 ? "one" : n} ${n === 1 ? "person or group" : "people and groups"}${w.you === "share" ? "" : ` you can know of. You ${CAN[w.you ?? "see"]} this`}.`;
+  const r = roles.length;
+  const parts = [
+    n ? `${n === 1 ? "one" : n} ${n === 1 ? "person or group" : "people and groups"}` : "",
+    r ? `${r === 1 ? "one role" : `${r} roles`}` : "",
+  ].filter(Boolean);
+  return `Shared with ${parts.join(" and ")}${w.you === "share" ? "" : ` you can know of. You ${CAN[w.you ?? "see"]} this`}.`;
+}
+
+/** A role's line in "Who can see this": "Approvers, for invoices under 10,000. You're in it." */
+export function sayRole(r: NonNullable<Who["roles"]>[number]): string {
+  return `${r.name}: ${r.words}.${r.yours ? " You're in it." : ""}`;
 }
 
 const STYLE = sheet(`
@@ -171,7 +184,7 @@ const view: Plugin = {
       const isAgent = who.kind === "agent";
       const ready = !!to && (to !== NEW || !!title.trim());
       const remove = async (s: Who["shared"][number]) =>
-        done(await call("share.revoke", { link: s.link }, `Stop sharing it with ${s.name}`), `${s.name} no longer has it from here.`);
+        done(await call("share.revoke", { link: s.link }, `Stop sharing it with ${s.name}`), `The share with ${s.name} is gone: from now on they don't see it from here.`);
       const unjoin = async (x: NonNullable<Who["members"]>[number]) =>
         done(await call("share.revoke", { link: x.link }, `Take ${x.name} out of the group`), x.mine ? "You left the group." : `${x.name} is out of the group.`);
       const takeBack = async (x: NonNullable<Who["lent"]>[number]) =>
@@ -230,6 +243,17 @@ const view: Plugin = {
             </div>`,
           )}
         </div>`}
+        ${(who.roles ?? []).length > 0 &&
+        html`<div class="sh-part">Through roles</div>
+          <div class="sh-list">
+            ${who.roles!.map(
+              (r) => html`<div class="sh-row">
+                <span class="sh-name" title=${r.role}>${r.name}</span>
+                <span class="sh-dim">${r.words}${r.yours ? ". You're in it" : ""}</span>
+              </div>`,
+            )}
+          </div>
+          <div class="sh-dim">Roles are changed in Roles and rules.</div>`}
         ${mine && who.choices && !who.choices.length
           ? html`<div class="sh-dim">No people or groups on this map yet. People are added when they are invited to sign in.</div>`
           : mine && who.choices

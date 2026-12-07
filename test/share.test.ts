@@ -24,7 +24,8 @@ import role, { ADMIN } from "../plugins/role/index.ts";
 import rule from "../plugins/rule/index.ts";
 import share from "../plugins/share/index.ts";
 import { holds, sayWhen } from "../plugins/share/when.ts";
-import { sayWho } from "../plugins/share/view.ts";
+import { sayRole, sayWho } from "../plugins/share/view.ts";
+import { sayMembers, whenOf } from "../plugins/role/view.ts";
 import { sightOf } from "../plugins/share/sight-view.ts";
 import type { PluginDoc } from "../plugins/docs/read.ts";
 import types from "../plugins/types/index.ts";
@@ -848,4 +849,55 @@ test("a map with no owners has no admin role: it is open, as before", async () =
   } finally {
     await m.stop();
   }
+});
+
+// ---- What the page shows (issue #118, step 5).
+
+test("who can see this names the role and its condition; share.roles and rule.list say roles and rules in words", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    await invoices(m);
+    const approvers = (await m.ok(OLIVE, "role.make", { title: "Approvers", grants: [{ can: "see", on: { kind: "invoice" }, when: { amount: { "<": 10_000 } } }, { can: "probe.approve", on: { kind: "invoice" } }] })).role as string;
+    await m.ok(OLIVE, "role.join", { actor: ARI, role: approvers });
+    type Who = Parameters<typeof sayWho>[0];
+    const ari = (await m.ok(ARI, "share.who", { item: "i_small" })) as unknown as Who;
+    assert.deepEqual(ari.roles!.map((r) => sayRole(r)), ["Approvers: can see any invoice when amount under 10,000. You're in it."]);
+    assert.equal(sayWho(ari), "Shared with one role you can know of. You can see this.");
+    // Over 10,000 the grant doesn't hold, so it isn't named; Olive, who may share it, sees every role that reaches it.
+    assert.deepEqual(((await m.ok(OLIVE, "share.who", { item: "i_big" })) as unknown as Who).roles, []);
+    assert.equal(((await m.ok(OLIVE, "share.who", { item: "i_small" })) as unknown as Who).roles!.length, 1);
+    // Sam isn't in it, and may not share the room: he isn't told of roles he isn't in.
+    assert.deepEqual(((await m.ok(SAM, "share.who", { item: "r_val" })) as unknown as Who).roles, []);
+    // The Roles view: Ari sees his role and that he may not change it; Olive may.
+    const r = (await m.ok(ARI, "share.roles", {})) as unknown as { may: boolean; roles: { name: string; grants: { words: string }[]; members: { you: boolean }[] }[] };
+    assert.equal(r.may, false);
+    assert.deepEqual(r.roles.map((x) => [x.name, x.grants.map((g) => g.words), x.members.map((y) => y.you)]), [
+      ["Approvers", ["can see any invoice when amount under 10,000", "may run probe.approve on any invoice"], [true]],
+    ]);
+    assert.equal(((await m.ok(OLIVE, "share.roles", {})) as { may: boolean }).may, true);
+    // Rules in words, the ones on first; Ari, not an admin, may not list them.
+    await m.ok(OLIVE, "rule.make", { says: "An invoice over 10,000 needs two approvals.", applies: "probe.pay", on: { kind: "invoice" }, when: { amount: { ">=": 10_000 }, "links.approved_by": { "<": 2 } } });
+    const rules = (await m.ok(OLIVE, "rule.list", {})) as { rules: { words: string; stopped: boolean }[] };
+    assert.deepEqual(rules.rules.map((x) => x.words), ["probe.pay on any invoice, when amount at least 10,000 and fewer than 2 approved_by links"]);
+    assert.equal(await m.refused(ARI, "rule.list", {}), "share.denied");
+    // Taken back, the share is gone at once.
+    const given = await m.ok(OLIVE, "share.grant", { item: "w_plan", to: TESS, can: "see" });
+    await m.ok(OLIVE, "share.revoke", { link: given.link });
+    assert.equal((await m.read(TESS).get(["w_plan"]))[0], null);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("the Roles view's words: members, and a condition from its form", () => {
+  assert.equal(sayMembers([]), "No one yet");
+  assert.equal(sayMembers(["Ari"]), "Ari");
+  assert.equal(sayMembers(["Ari", "Lee"]), "Ari and Lee");
+  assert.equal(sayMembers(["Ari", "Lee", "Uma", "Sam"]), "Ari, Lee and 2 more");
+  assert.deepEqual(whenOf("amount", "<", "10000"), { amount: { "<": 10_000 } });
+  assert.deepEqual(whenOf("status", "=", "draft"), { status: "draft" });
+  assert.deepEqual(whenOf("client", "in", "c_acme, c_bolt"), { client: { in: ["c_acme", "c_bolt"] } });
+  assert.deepEqual(whenOf("client", "in", "$my.clients"), { client: { in: "$my.clients" } });
+  assert.equal(whenOf("", "<", "1"), undefined);
 });

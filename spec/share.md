@@ -152,6 +152,17 @@ A role is changed only through `role.*` actions (or undone), by those a
 grant gives `role.*`: an admin can't rewrite one by hand around their
 checks. The same holds of rules and `rule.*`.
 
+## Saying it (edition 20)
+
+`share.who {item}` also answers `roles`: each role whose grant reaches the
+item and whose condition holds of it, as `{role, name, can, words, yours}`
+(`words` such as "can see any invoice when amount under 10,000"). Those who
+may share the item get every such role; anyone else only their own. A
+refusal by a grant names only roles the caller is in, never an item.
+`share.roles {}` answers the roles the caller sees, each grant in words,
+their members, and `may`: whether the caller changes roles. It is not under
+`role.*`, so a member can read the roles they are in.
+
 ## Who sees what
 
 - **Owners**, named by the map's config, see and change everything. So do

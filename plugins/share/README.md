@@ -44,7 +44,8 @@ Each is one change set, undone like any (`history.undo`).
 | `share.group {title}` | Makes a group | (anyone; its maker may share it, and so add people) |
 | `share.join {actor, group}` | Adds someone to a group | `share` on the group |
 | `share.act_for {agent, can?, until?, on?}` | Lends your rights to an agent, on some items only with `on`; makes your own node when you have none (the person at a map without sign-in) | (your own rights only; `on`, what you see) |
-| `share.who {item}` | Who it is shared with, at what level, directly or `through` a whole it is part of; what you may do; with `share`, who it could be shared with; a group's `members`, an agent's `lent` | `see` on the item; others' shares, members and lendings only with `share` |
+| `share.who {item}` | Who it is shared with, at what level, directly or `through` a whole it is part of; what you may do; with `share`, who it could be shared with; a group's `members`, an agent's `lent`; the `roles` whose grants reach it and whose condition holds, each in words |  `see` on the item; others' shares, members, lendings and roles only with `share` (else only your own roles) |
+| `share.roles {}` | The roles, each grant in words, their members, who may join them, and the conditions plugins wrote in code; `may`, whether you change them | (what you see; roles are seen by their members, owners and admins) |
 
 ## How it is enforced
 
@@ -102,6 +103,12 @@ Each is one change set, undone like any (`history.undo`).
 (or a new group) to share it with. On a group: its members, and Add to
 group. On an agent: whom it works for, with Take back, and Lend my rights
 (a level, and a day it ends).
+
+Through roles: the roles that let people see or change the item, each
+named with its condition ("Approvers: can see any invoice when amount
+under 10,000. You're in it."). Roles are changed in the Roles and rules
+view (plugins/role). Taking a share back says it is gone: from then on
+they don't see the item from there. No record is kept of what was read.
 
 A person's open page follows what they see (plugins/find): a share, a
 membership or a lending given or taken away makes it read the map again,

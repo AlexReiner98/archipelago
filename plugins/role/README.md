@@ -8,6 +8,7 @@ grant; this plugin makes and changes them.
 | File | Runs | What it is |
 |---|---|---|
 | [index.ts](index.ts) | server | The flavour `role`, its actions, and the admin role. Injects `graph.read`, `action.register`, `action.invoke`, `action.list`, `types.define`, `share.can` |
+| [view.ts](view.ts) | page | The view Roles and rules: make and change roles, their grants and members, and rules. Injects `action.invoke`, `graph.watch`, `types.read`, `slot.fill` |
 
 ## On the map
 
@@ -37,6 +38,17 @@ gone. Its grants (`ADMIN_GRANTS`): `share.*`, `role.*`, `rule.*`,
 `sync.*`, `switch.set`, and `see` on the kinds role, rule, actor and
 group. `role.ungrant` leaves its grants as they are; only this plugin makes
 a role with that id. Owners in config stay the way in.
+
+## On the page
+
+**Roles and rules**, a view in the center, with two tabs. Roles: each role
+with how many are in it; opened, its grants in words with Remove, a form
+to grant a level or an action on a kind with one condition, and its
+members with Remove and Add someone; Make the role below. Rules: each rule
+in its own words, on or stopped, with Stop it and Start again; Make the
+rule below. What happened is said at the foot, with Undo. It reads through
+`share.roles` and `rule.list`, and only those who may change roles see the
+forms.
 
 ## Actions
 

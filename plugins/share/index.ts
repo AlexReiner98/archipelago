@@ -29,7 +29,7 @@ import { UNDO } from "../../spec/action.ts";
 import type { Fact } from "../../spec/changeset.ts";
 import type { Id, Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
-import type { GraphStage } from "../../spec/graph.ts";
+import type { GraphRead, GraphStage } from "../../spec/graph.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
 import type { ConditionDef, ConditionOn, Grant, Level, ShareCan, ShareCondition, When } from "../../spec/share.ts";
 import { KINDS, LEVELS, LINKS } from "../../spec/share.ts";
@@ -38,7 +38,7 @@ import type { Context, Plugin } from "../../runtime/core.ts";
 import { migrate, type Sql } from "../../runtime/store.ts";
 import { applyFacts, GRAPH_DB, type GraphDb } from "../graph/index.ts";
 import { newId } from "../items/index.ts";
-import { holds, sayWhen } from "./when.ts";
+import { holds, sayGrant, sayWhen } from "./when.ts";
 
 export interface ShareConfig {
   /** The actors who see and change everything (`person:<email>`). Given, sight is enforced for everyone else; none, the map is open. */
@@ -766,6 +766,49 @@ const share: Plugin<ShareConfig> = {
       },
     });
 
+    // What the Roles view shows: the roles the caller sees, each grant in words, their members, who could join, and
+    // whether the caller may change roles. A share action, so held from no one: each reads only what the caller sees.
+    const graph = ctx.get<GraphRead>("graph.read");
+    register.register({
+      name: "share.roles",
+      title: "The roles you can see",
+      doc: "The roles you can see, each grant in words and its members; the people, agents, groups and roles you could add to one; and whether you may change roles (the map's owners and admins).",
+      input: { type: "object", properties: {} },
+      async run(_input: Json, call) {
+        const who = whoCalls(call);
+        const roles = (await graph.of(KINDS.role, { limit: LIMIT_MAX })).items;
+        const members = await Promise.all(roles.map(async (r) => (await graph.links(r.id, { type: LINKS.memberOf, dir: "in" }, { limit: LIMIT_MAX })).items));
+        const on = roles.flatMap((r) => (Array.isArray(r.fields.grants) ? (r.fields.grants as unknown as Grant[]) : []).flatMap((g) => ((g.on as { item?: Id })?.item ? [(g.on as { item: Id }).item] : [])));
+        const seen = new Map<Id, string>();
+        const ids = [...new Set([...members.flat().map((l) => l.from), ...on])];
+        for (let i = 0; i < ids.length; i += LIMIT_MAX) for (const it of await graph.get(ids.slice(i, i + LIMIT_MAX))) if (it) seen.set(it.id, String(it.fields.title ?? it.id));
+        const people: { id: Id; name: string; kind: string }[] = [];
+        for (const kind of ["actor", KINDS.group, KINDS.role]) {
+          for (const it of (await graph.of(kind, { limit: LIMIT_MAX })).items) {
+            if (it.fields.status && it.fields.status !== "active") continue;
+            people.push({ id: it.id, name: String(it.fields.title ?? it.id), kind: kind === "actor" ? String(it.fields.kind ?? "person") : kind });
+          }
+        }
+        const may = !armed || (await open(who)) || (await grantsOf(who)).some((h) => String(h.grant.can).startsWith("role."));
+        const cond = titlesOf();
+        return {
+          may,
+          roles: roles.map((r, i) => ({
+            id: r.id,
+            name: String(r.fields.title ?? r.id),
+            admin: r.fields.admin === true,
+            grants: (Array.isArray(r.fields.grants) ? (r.fields.grants as unknown as Grant[]) : []).map((g) => {
+              const item = (g.on as { item?: Id })?.item;
+              return { ...g, words: sayGrant(g, cond, item ? seen.get(item) : undefined) };
+            }),
+            members: members[i]!.map((l) => ({ link: l.id, id: l.from, name: seen.get(l.from) ?? l.from, you: l.from === who })),
+          })),
+          people: people.slice(0, LIMIT_MAX),
+          conditions: cond,
+        } as unknown as Json;
+      },
+    });
+
     register.register({
       name: "share.who",
       title: "Who an item is shared with",
@@ -816,8 +859,33 @@ const share: Plugin<ShareConfig> = {
                 [input.item, all, who],
               )
             : [];
-        const t = await titles([...new Set([...rows.flatMap((r) => [r.dst, r.src]), ...members.map((x) => x.id), ...lent.map((x) => x.to)])]);
+        // The roles whose grants reach it, and whose condition holds of it: with share on it, every one; else yours.
+        // On an open map too, as its shares are: kept for when it is shared.
+        const roles = await sql.query<{ role: string; name: string; grant: Grant; yours: boolean }>(
+              `WITH RECURSIVE up(x, d) AS (SELECT $1::text, 0 UNION SELECT l.dst, up.d + 1 FROM ${T.items} l JOIN up ON l.src = up.x WHERE l.type = 'part_of' AND up.d < 64)
+               SELECT r.id AS role, COALESCE(r.fields->>'title', r.id) AS name, g AS grant, EXISTS (SELECT 1 FROM ${fn("me")}($3) m WHERE m.a = r.id) AS yours
+               FROM ${T.items} r ${grantRows}
+               WHERE r.type = 'role' AND g->>'can' = ANY($4)
+                 AND ((g->'on'->>'item') IN (SELECT x FROM up) OR (g->'on'->>'kind') = (SELECT i.type FROM ${T.items} i WHERE i.id = $1))
+                 AND ${fn("when")}(g->'when', (SELECT i.fields FROM ${T.items} i WHERE i.id = $1), $3)
+                 AND ($2 OR EXISTS (SELECT 1 FROM ${fn("me")}($3) m WHERE m.a = r.id))
+               ORDER BY r.n LIMIT ${LIMIT_MAX}`,
+              [input.item, all, who, LEVELS],
+            );
+        const t = await titles([...new Set([...rows.flatMap((r) => [r.dst, r.src]), ...members.map((x) => x.id), ...lent.map((x) => x.to), ...roles.flatMap((r) => ((r.grant.on as { item?: Id })?.item ? [(r.grant.on as { item: Id }).item] : []))])]);
+        const condTitles = titlesOf();
         return {
+          roles: roles.map((r) => {
+            const on = (r.grant.on as { item?: Id })?.item;
+            return {
+              role: r.role,
+              name: r.name,
+              can: levelIn(r.grant.can),
+              words: sayGrant(r.grant, condTitles, on ? t.get(on) : undefined),
+              ...(on && on !== input.item ? { through: on, through_name: t.get(on) ?? on } : {}),
+              yours: r.yours,
+            };
+          }),
           ...(kind ? { kind } : {}),
           ...(kind === KINDS.group || kind === KINDS.role ? { members: members.map((x) => ({ link: x.link, id: x.id, name: t.get(x.id) ?? x.id, mine: x.id === who })) } : {}),
           ...(kind === "agent"
