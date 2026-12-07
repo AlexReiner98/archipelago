@@ -87,4 +87,5 @@ already each person's own (`exchange.person`).
   an agent elsewhere) act for no one until a person lends them rights.
 
 Tested in `test/share.test.ts`: the Northwind example of issue #99, read
-and written as each person.
+and written as each person; and in `test/leak.test.ts`, the whole server
+called as Sam through the bridge, every key, watch and action.

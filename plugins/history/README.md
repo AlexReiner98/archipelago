@@ -94,7 +94,8 @@ the database's, keyed by the vault.
 - **Reads as the caller sees.** Where sight is enforced (plugins/share),
   `history.list`, `since` and `get` give a restricted caller only the facts
   on what it sees (`graph.sight`, spec `factsSeen`), each entry's inverse
-  made from them; `at` and `diff` only the items it sees now. Reads of the
+  made from them, and an entry given in part without its reason (spec
+  `headerSeen`); `at` and `diff` only the items it sees now. Reads of the
   whole map (`verify`, `checkpoint`, `state`, `snapshots`, `forget`,
   `forgetting`) are refused to it (`history.whole`). The journal's own
   reads of the graph run in its own context, whole, never as the caller.

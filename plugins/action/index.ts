@@ -18,8 +18,8 @@ import { Refused } from "../../spec/common.ts";
 import { UNDO } from "../../spec/action.ts";
 import { check, message } from "./input.ts";
 import { RefusalLog } from "./refusals.ts";
-import type { GraphCommit, GraphRead } from "../../spec/graph.ts";
-import type { Context, Plugin } from "../../runtime/core.ts";
+import type { GraphCommit, GraphRead, GraphSight } from "../../spec/graph.ts";
+import type { Called, Context, Plugin } from "../../runtime/core.ts";
 
 interface Registered {
   def: ActionDef<any, any>;
@@ -42,7 +42,7 @@ const action: Plugin<ActionConfig> = {
   id: "action",
   about: "Makes every change to the map, so each one can be undone.",
   category: "system",
-  inject: ["graph.commit", "graph.read"],
+  inject: ["graph.commit", "graph.read", "graph.sight"],
   apply(ctx: Context, config: ActionConfig = {}) {
     const keep = config.keep ?? 1000;
     if (!Number.isInteger(keep) || keep < 1) throw new Error("action: keep is a whole number of refusals, at least 1");
@@ -167,9 +167,16 @@ const action: Plugin<ActionConfig> = {
       invoke: async <O extends Json = Json>(call: { action: string; input: Json; authority: ActionContext["authority"]; reason: string }) => record(caller, call, await invoke<O>(caller, call)),
     }));
 
-    ctx.provide<ActionRefusals>("action.refusals", (_caller, from) => ({
-      list: async (filter, page) => refusals.list(filter, page),
-      watch: (filter, on) => from.effect(() => refusals.watch(filter, on)),
+    // A refusal holds what was asked, and its message may name and describe items: a reader who doesn't see the whole
+    // map (plugins/share) is given only their own, as they asked them.
+    const sight = ctx.get<GraphSight>("graph.sight");
+    const whose = (caller: Called) => (sight.restricted() ? caller.as : undefined);
+    ctx.provide<ActionRefusals>("action.refusals", (caller, from) => ({
+      list: async (filter, page) => refusals.list(filter, page, whose(caller)),
+      watch: (filter, on) => {
+        const who = whose(caller);
+        return from.effect(() => refusals.watch(filter, on, who));
+      },
     }));
 
     // A change on a test's word: the test is the actor, its version the basis (edition 11).

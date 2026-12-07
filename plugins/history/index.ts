@@ -24,7 +24,7 @@ import type { Id, Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
 import { inverse } from "../../spec/changeset.ts";
 import type { GraphAll, GraphForget, GraphRead, GraphSight, GraphStage } from "../../spec/graph.ts";
-import { factsSeen, idsToSee, LIMIT_MAX } from "../../spec/graph.ts";
+import { factsSeen, headerSeen, idsToSee, LIMIT_MAX } from "../../spec/graph.ts";
 import type { TypesRead } from "../../spec/types.ts";
 import type { ForgetInput, VaultForget, VaultForgotten, VaultSeal } from "../../spec/vault.ts";
 import { FORGET } from "../../spec/vault.ts";
@@ -99,7 +99,7 @@ const history: Plugin<HistoryConfig> = {
       const visible = await visibleIn(page.items.flatMap((e) => idsToSee(e.facts)));
       const items = page.items.flatMap((e) => {
         const facts = factsSeen(e.facts, visible);
-        return !facts.length ? [] : [facts.length === e.facts.length ? e : { ...e, facts, inverse: inverse(facts) }];
+        return !facts.length ? [] : [facts.length === e.facts.length ? e : { ...e, header: headerSeen(e.header), facts, inverse: inverse(facts) }];
       });
       return { ...page, items };
     };

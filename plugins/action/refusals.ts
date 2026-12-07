@@ -10,6 +10,10 @@ import { LIMIT_MAX } from "../../spec/graph.ts";
 const matches = (f: RefusalFilter | null | undefined, r: RefusalRecord) =>
   (f?.action === undefined || f.action === r.action) && (f?.by === undefined || f.by === r.refused.by?.plugin);
 
+/** Whose refusals a reader is given: every one, or only those made as `actor` (a reader who doesn't see the whole map). */
+export type Whose = string | undefined;
+const theirs = (whose: Whose, r: RefusalRecord) => whose === undefined || r.actor?.id === whose;
+
 /** A page's size: what is asked, from 1 to LIMIT_MAX, 100 when it isn't a number. */
 const sizeOf = (limit: unknown) => (typeof limit === "number" && Number.isFinite(limit) ? Math.max(1, Math.min(Math.floor(limit), LIMIT_MAX)) : 100);
 
@@ -20,7 +24,7 @@ export class RefusalLog {
   /** Oldest first; their numbers have no gaps. */
   private kept: { n: number; r: RefusalRecord }[] = [];
   private n = 0;
-  private watchers = new Set<{ filter: RefusalFilter | null | undefined; on: (r: RefusalRecord) => void }>();
+  private watchers = new Set<{ filter: RefusalFilter | null | undefined; whose: Whose; on: (r: RefusalRecord) => void }>();
 
   private readonly failed: (err: unknown) => void;
 
@@ -36,7 +40,7 @@ export class RefusalLog {
     this.kept.push({ n, r });
     if (this.kept.length > this.keep) this.kept.shift();
     for (const w of [...this.watchers]) {
-      if (!matches(w.filter, r)) continue;
+      if (!matches(w.filter, r) || !theirs(w.whose, r)) continue;
       try {
         w.on(r);
       } catch (err) {
@@ -45,8 +49,8 @@ export class RefusalLog {
     }
   }
 
-  /** Newest first. A cursor that isn't this record's gives an empty last page. */
-  list(filter?: RefusalFilter | null, page?: PageRequest | null): Page<RefusalRecord> {
+  /** Newest first. A cursor that isn't this record's gives an empty last page. `whose`: only the refusals made as that actor. */
+  list(filter?: RefusalFilter | null, page?: PageRequest | null, whose?: Whose): Page<RefusalRecord> {
     const size = sizeOf(page?.limit);
     let before = Infinity;
     if (page?.after !== undefined && page.after !== null) {
@@ -58,7 +62,7 @@ export class RefusalLog {
     const from = Math.min(this.kept.length - 1, before - (this.kept[0]?.n ?? 0) - 1);
     for (let i = from; i >= 0; i--) {
       const { n, r } = this.kept[i]!;
-      if (!matches(filter, r)) continue;
+      if (!matches(filter, r) || !theirs(whose, r)) continue;
       if (items.length === size) return { items, next: `${this.name}.${last}` };
       items.push(r);
       last = n;
@@ -66,8 +70,8 @@ export class RefusalLog {
     return { items };
   }
 
-  watch(filter: RefusalFilter | null | undefined, on: (r: RefusalRecord) => void): () => void {
-    const w = { filter, on };
+  watch(filter: RefusalFilter | null | undefined, on: (r: RefusalRecord) => void, whose?: Whose): () => void {
+    const w = { filter, whose, on };
     this.watchers.add(w);
     return () => void this.watchers.delete(w);
   }

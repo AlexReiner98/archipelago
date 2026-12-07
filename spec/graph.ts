@@ -1,7 +1,7 @@
 /**
  * graph: bounded reads, live watch, the write chain. See graph.md.
  */
-import type { ChangeSetId, Committed, Fact, Proposed } from "./changeset.ts";
+import type { ChangeSetId, Committed, Fact, Header, Proposed } from "./changeset.ts";
 import type { Actor, Capability, Cursor, Dispose, Id, Json, Page, PageRequest, PluginId, Time } from "./common.ts";
 import type { Digest } from "./vault.ts";
 
@@ -230,6 +230,17 @@ export function factsSeen(facts: readonly Fact[], visible: ReadonlySet<Id>): Fac
   const given = (id: Id) => visible.has(id) || saw.has(id);
   for (const [id, f] of gone) if (typeof f.from === "string" && typeof f.to === "string" && given(f.from) && given(f.to)) saw.add(id);
   return facts.filter((f) => given(f[1]));
+}
+
+/**
+ * A set's header as a reader given only some of its facts has it (edition
+ * 18): its reason and its basis say why, in words that may name what the
+ * reader doesn't see, so they are left out. Who, when, by which plugin and
+ * action stay. A pure function.
+ */
+export function headerSeen<H extends Header>(header: H): H {
+  const { basis: _, ...authority } = header.authority;
+  return { ...header, reason: "", authority };
 }
 
 /** The context keys this file defines, and what each one is. */

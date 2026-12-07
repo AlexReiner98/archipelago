@@ -3,7 +3,8 @@
 The one way anyone changes anything. Provides `action.register`,
 `action.list`, `action.invoke`, `action.attest` (edition 11) and
 `action.refusals` (edition 13) ([spec](../../spec/action.md)); injects `graph.commit`, and should be the
-only plugin given it, and `graph.read`, to find an attestation's test.
+only plugin given it, `graph.read`, to find an attestation's test, and
+`graph.sight` (edition 18), to tell whose refusals a reader is given.
 
 - A name must start with the registering plugin's id; a taken name is refused.
 - Who called is the calling context's: the actor and run interception set,
@@ -36,4 +37,7 @@ only plugin given it, and `graph.read`, to find an attestation's test.
   (1000), gone when the plugin reloads. Its page half,
   [view.ts](view.ts), shows them on each plugin's page in the Plugins view:
   the ones it refused, and on action's own page every one, with who called,
-  what, who refused and why.
+  what, who refused and why. Where sight is enforced (plugins/share), a
+  reader who doesn't see the whole map is given, listed or watched, only
+  the refusals of calls they made: another's may name and describe items
+  they can't see. An owner is given every one.

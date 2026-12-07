@@ -43,7 +43,8 @@ the tables inside stay plaintext, as the spec has them. Provides
   (`caller.as`), so the policies share put on the items table decide what it
   sees. A change set's transaction sets `app.actor` to its actor too.
   `since` and `watch` give such a caller only the facts on what it sees
-  (sight.ts, spec `factsSeen`); a watch filters each set in order, as the
+  (sight.ts, spec `factsSeen`), a set given in part without its reason (spec
+  `headerSeen`); a watch filters each set in order, as the
   actor that began it. `graph.sight` (edition 18) says whether a caller is
   restricted and which ids it sees, for the journal.
 - A watcher hears in its own context (`from.enter`), not in the context of

@@ -62,9 +62,18 @@ both ends, and sharing needs `share`. A refusal says, in words, what was
 needed.
 
 The change sets `since` and `watch` give, and the journal's, carry only
-the facts on what the caller sees (spec [graph](graph.md), "Who may
-read"); the journal's reads of the whole map (verify, checkpoints,
-snapshots, forgetting) are the owners'.
+the facts on what the caller sees, and a set given in part no reason
+(spec [graph](graph.md), "Who may read"); `action.refusals` gives each
+person only their own refusals (spec [action](action.md)); the journal's
+reads of the whole map (verify, checkpoints, snapshots, forgetting) are
+the owners'.
+
+The leak test (`test/leak.test.ts`) holds a server to this: the server as
+it runs, with the Northwind example on it, every key the bridge serves,
+every method of it, every watch and every action called as Sam. Nothing
+he is given names what he can't see, says its title or counts it, and an
+id of a hidden item answers as an id of nothing does. A key or method
+served that the test doesn't call fails it.
 
 ## Agents
 

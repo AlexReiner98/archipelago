@@ -10,15 +10,15 @@
  */
 import type { Id, Page } from "../../spec/common.ts";
 import type { Committed } from "../../spec/changeset.ts";
-import { factsSeen, idsToSee, LIMIT_MAX, type Item } from "../../spec/graph.ts";
+import { factsSeen, headerSeen, idsToSee, LIMIT_MAX, type Item } from "../../spec/graph.ts";
 
 /** The items of these ids as the reader sees them: null for one it can't. A sighted `graph.read.get`. */
 export type Seen = (ids: Id[]) => Promise<readonly (Item | null)[]>;
 
-/** One set, given only the facts on what the reader sees (`visible`) or saw just before it went (spec `factsSeen`). */
+/** One set, given only the facts on what the reader sees (`visible`) or saw just before it went (spec `factsSeen`); given in part, without its reason (spec `headerSeen`). */
 export function only(c: Committed, visible: ReadonlySet<Id>): Committed {
   const facts = factsSeen(c.facts, visible);
-  return facts.length === c.facts.length ? c : { ...c, facts };
+  return facts.length === c.facts.length ? c : { ...c, header: headerSeen(c.header), facts };
 }
 
 /** The ids of these that the reader sees, read a bounded page at a time. */

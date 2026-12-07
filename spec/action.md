@@ -146,3 +146,8 @@ ctx["action.refusals"].watch({ action: "items.set" }, (record) => …)
   action called, `by` to the plugin that refused.
 - The provider keeps the newest, up to a limit of its own; reading leaves
   no record.
+- Where sight is enforced (spec [share](share.md), edition 18, proposed),
+  a reader who doesn't see the whole map (`graph.sight`) is given, by
+  `list` and `watch`, only the records of calls made as them: a refusal's
+  words may name and describe items they can't see. An owner is given
+  every record.
