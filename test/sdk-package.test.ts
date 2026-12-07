@@ -3,6 +3,10 @@
  * checkout, then run as a member runs it, from an empty folder with no
  * clone: `new`, `check`, `test`. Its core is copied into a home of the
  * test's own; this checkout's node_modules stands in for its install.
+ *
+ * The package is the files Git tracks, so it is built only in a clone: where
+ * this tree is a copy with no Git (a container build that copies the tree
+ * in), those tests are skipped, and the rest still run.
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -20,7 +24,10 @@ const tmp = mkdtempSync(join(tmpdir(), "archipelago-sdk-package-"));
 const home = join(tmp, "home");
 const pkg = join(tmp, "pkg");
 const VERSION = "0.1.0-test.1";
-const files = buildPackage(pkg, VERSION, repo);
+/** Whether this tree is a Git checkout: the package is built from what Git tracks. */
+const clone = spawnSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd: repo, encoding: "utf8" }).stdout?.trim() === "true";
+const noClone = !clone && "not a Git checkout: the package is built from what Git tracks";
+const files = clone ? buildPackage(pkg, VERSION, repo) : [];
 
 after(async () => {
   // The core's node_modules is a link to this checkout's: taken away first, so nothing deletes through it.
@@ -43,7 +50,7 @@ function sdk(cwd: string, ...args: string[]): Promise<{ code: number | null; out
   return new Promise((ok) => child.on("close", (code) => ok({ code, out })));
 }
 
-test("the package holds the bin and the core Git tracks, and nothing else: no tests, no guide, no map data", () => {
+test("the package holds the bin and the core Git tracks, and nothing else: no tests, no guide, no map data", { skip: noClone }, () => {
   const manifest = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
   assert.equal(manifest.name, PACKAGE_NAME);
   assert.equal(manifest.version, VERSION);
@@ -62,12 +69,12 @@ test("the package holds the bin and the core Git tracks, and nothing else: no te
   assert.ok(!inCore.some((f) => /(^|\/)(\.gitignore|\.npmrc|package-lock\.json)$/.test(f)));
 });
 
-test("a version is refused unless it is one, and a folder with something in it isn't built over", () => {
+test("a version is refused unless it is one, and a folder with something in it isn't built over", { skip: noClone }, () => {
   assert.throws(() => buildPackage(join(tmp, "other"), "latest", repo), /isn't a version/);
   assert.throws(() => buildPackage(pkg, VERSION, repo), /has something in it/);
 });
 
-test("from an empty folder, with no clone: new makes a shared plugin pinned to this version, and it passes check and test", async () => {
+test("from an empty folder, with no clone: new makes a shared plugin pinned to this version, and it passes check and test", { skip: noClone }, async () => {
   const work = join(tmp, "work");
   mkdirSync(work);
   const made = await sdk(work, "new", "ferns");
@@ -105,7 +112,7 @@ test("from an empty folder, with no clone: new makes a shared plugin pinned to t
   assert.match(tested.out, /pass 4\b/);
 });
 
-test("it says what it takes, and new wants a folder", async () => {
+test("it says what it takes, and new wants a folder", { skip: noClone }, async () => {
   const usage = await sdk(tmp, "build");
   assert.equal(usage.code, 1);
   assert.match(usage.out, /new <dir> \| try \[dir\] \[--firm <address>\]/);
