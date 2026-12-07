@@ -54,7 +54,7 @@ client) the relay, in its user-level settings, never in a repository
 elsewhere shows its MCP address instead, with a token where it takes one.
 Start a new session, in any folder, and the first run shows as it begins.
 
-The session gets the map's tools, `recall`, `remember` and `forget`, and
+The session gets the map's tools, `recall`, `remember`, `forget` and `do`, and
 sends the map only those calls and what it put in them. Open **Activity**:
 the run appears live, with what it changed. With the learning loop
 (`archipelago-loop`) loaded, the **Context interface** shows what the map

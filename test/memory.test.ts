@@ -1,18 +1,20 @@
 /**
- * The memory surface (spec/memory.md): recall, remember and forget, served by
- * the mcp plugin. Input in; what is recorded, or answered, out.
+ * The memory surface (spec/memory.md): recall, remember, forget and do, served
+ * by the mcp plugin. Input in; what is recorded, or answered, out.
  */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { ActionInvoke } from "../spec/action.ts";
+import type { ActionGuard, ActionInvoke, ActionRegister } from "../spec/action.ts";
+import { hinted } from "../spec/action.ts";
 import type { AgentRun } from "../spec/agent.ts";
-import type { Dispose } from "../spec/common.ts";
+import type { Dispose, Json } from "../spec/common.ts";
+import { Refused } from "../spec/common.ts";
 import type { GraphRead } from "../spec/graph.ts";
 import { LIMIT_MAX } from "../spec/graph.ts";
-import { INSTRUCTIONS_MAX, NEAR_MAX, RECALL_LIMIT, TEXT_SHOWN, TOOLS } from "../spec/memory.ts";
+import { ACTIONS_SHOWN, INSTRUCTIONS_MAX, NEAR_MAX, RECALL_LIMIT, TEXT_SHOWN, TOOLS } from "../spec/memory.ts";
 import { Runtime, type Context, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
 import action from "../plugins/action/index.ts";
@@ -62,15 +64,59 @@ function hostPlugin(served: Map<string, ToolDef>): Plugin {
 
 const probe: Plugin = { id: "probe", inject: ["graph.read", "action.invoke"], apply() {} };
 
+/**
+ * A plugin's own actions, as Books would declare them: paying an invoice, and approving one, which a guard holds
+ * from the agent (as a role that doesn't grant it would).
+ */
+const shop: Plugin = {
+  id: "shop",
+  inject: ["action.register", "action.guard", "graph.read"],
+  apply(ctx: Context) {
+    const register = ctx.get<ActionRegister>("action.register");
+    register.register(hinted({
+      name: "shop.pay",
+      title: "Pay an invoice",
+      doc: "Marks a supplier's invoice paid.",
+      input: { type: "object", properties: { id: { type: "string" }, amount: { type: "number" } }, required: ["id", "amount"], additionalProperties: false },
+      // Hints (edition 22): it changes what is there.
+      readOnly: false,
+      destructive: true,
+      async run(input: { id: string; amount: number }, call) {
+        const [it] = await ctx.get<GraphRead>("graph.read").get([input.id]);
+        if (!it) throw new Refused({ code: "shop.missing", message: `There is no invoice ${input.id}.`, by: { plugin: "shop" } });
+        if (typeof it.fields.note === "string") call.write([["-", input.id, "note", it.fields.note]]);
+        call.write([["+", input.id, "note", `Paid ${input.amount}.`]]);
+        return { paid: input.amount };
+      },
+    }));
+    register.register({
+      name: "shop.approve",
+      title: "Approve an invoice",
+      input: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+      async run(input: { id: string }, call) {
+        call.write([["+", input.id, "note", "Approved."]]);
+        return null;
+      },
+    });
+    const held = (action: string, who?: string) => action === "shop.approve" && who === AGENT.id;
+    ctx.get<ActionGuard>("action.guard").guard(
+      (call) => {
+        if (held(call.action, call.caller.actor?.id)) throw new Refused({ code: "shop.denied", message: `“${call.title}” is for Approvers.`, by: { plugin: "shop" } });
+      },
+      (call) => (held(call.action, call.caller.actor?.id) ? { may: false, why: `“${call.title}” is for Approvers.` } : undefined),
+    );
+  },
+};
+
 async function setup() {
   const dir = await mkdtemp(join(tmpdir(), "memory-"));
   const served = new Map<string, ToolDef>();
-  const modules: Record<string, Plugin> = { graph, action, types, work, question, record, actor, links, items, schema, history, exchange, agent, host: hostPlugin(served), mcp, probe };
+  const modules: Record<string, Plugin> = { graph, action, types, work, question, record, actor, links, items, schema, history, exchange, agent, host: hostPlugin(served), mcp, probe, shop };
   const rt = new Runtime();
   const errors: unknown[] = [];
   rt.onError = (_f, e) => errors.push(e);
   const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length, -3)] }) });
-  const tree: Entry[] = ["graph", "action", "types", "work", "question", "record", "actor", "links", "items", "schema", "history", "exchange", "agent", "host", "mcp", "probe"].map((id) => ({
+  const tree: Entry[] = ["graph", "action", "types", "work", "question", "record", "actor", "links", "items", "schema", "history", "exchange", "agent", "host", "mcp", "probe", "shop"].map((id) => ({
     id,
     plugin: `${id}.ts`,
     ...(id === "history" ? { config: { store: { dir } } } : {}),
@@ -118,7 +164,7 @@ async function setup() {
   };
 }
 
-test("the three memory tools are all that is served, with short descriptions for a newcomer", async () => {
+test("the four memory tools are all that is served, whatever actions the map has, with short descriptions for a newcomer", async () => {
   const s = await setup();
   try {
     assert.deepEqual([...s.served.keys()].sort(), [...Object.values(TOOLS)].sort(), "the older tools are gone (#129)");
@@ -130,16 +176,19 @@ test("the three memory tools are all that is served, with short descriptions for
     }
     assert.match(MEMORY_DESCRIPTIONS.remember, /secret/);
     assert.match(MEMORY_DESCRIPTIONS.recall, /before you start/);
+    for (const t of Object.values(TOOLS)) assert.doesNotMatch(await s.served.get(t)!.description(), /shop\.|items\./, `${t} names no action of the map's`);
+    assert.deepEqual(s.served.get("do")!.annotations, { readOnlyHint: false, destructiveHint: true, openWorldHint: true });
     assert.deepEqual(s.errors, []);
   } finally {
     await s.close();
   }
 });
 
-test("the standing note is short, names the three tools, and says nothing of runs or places", () => {
+test("the standing note is short, names the four tools, says the map has actions to recall, and nothing of runs or places", () => {
   assert.ok(MEMORY_INSTRUCTIONS.length <= INSTRUCTIONS_MAX, `${MEMORY_INSTRUCTIONS.length} characters, at most ${INSTRUCTIONS_MAX}`);
   for (const t of Object.values(TOOLS)) assert.match(MEMORY_INSTRUCTIONS, new RegExp(`\\b${t}\\b`));
   assert.match(MEMORY_INSTRUCTIONS, /secrets/);
+  assert.match(MEMORY_INSTRUCTIONS, /actions, found by recall/);
   assert.doesNotMatch(MEMORY_INSTRUCTIONS, /\b(run|place|hook|harness|node|Archipelago)s?\b/i);
 });
 
@@ -319,6 +368,94 @@ test("recall is bounded: a default page, at most LIMIT_MAX, a cursor to the next
   }
 });
 
+test("recall finds the map's actions by words, with their input and whether this session may; type:action pages them all", async () => {
+  const s = await setup();
+  try {
+    await s.make("work", "Invoice run for March");
+    const out = await s.call("recall", { find: "pay the invoice" });
+    assert.ok(!out.isError, out.text);
+    assert.equal(out.json.count, 1, "the item, beside the actions");
+    const [pay, approve] = out.json.actions;
+    assert.deepEqual(pay, {
+      action: "shop.pay",
+      title: "Pay an invoice",
+      doc: "Marks a supplier's invoice paid.",
+      input: { type: "object", properties: { id: { type: "string" }, amount: { type: "number" } }, required: ["id", "amount"], additionalProperties: false },
+      readOnly: false,
+      destructive: true,
+      may: { may: true },
+    });
+    assert.ok(!("readOnly" in approve) && !("destructive" in approve), "an action without hints says none");
+    assert.equal(approve.action, "shop.approve", "fewer words matched, after");
+    assert.deepEqual(approve.may, { may: false, why: "“Approve an invoice” is for Approvers." }, "held from this session, in words");
+    // Words no action holds: no actions.
+    assert.equal((await s.call("recall", { find: "deploys" })).json.actions, undefined);
+    // At most ACTIONS_SHOWN beside the items; more are there to page through.
+    const many = (await s.call("recall", { find: "item" })).json;
+    const all = (await s.call("recall", { find: "type:action item", limit: LIMIT_MAX })).json;
+    assert.ok(all.count > ACTIONS_SHOWN, `${all.count} actions about items`);
+    assert.equal(many.actions.length, ACTIONS_SHOWN);
+    assert.equal(many.more_actions, true);
+    assert.deepEqual(all.items, []);
+    // type:action alone: every action, by name, a page at a time.
+    const first = (await s.call("recall", { find: "type:action", limit: 2 })).json;
+    assert.equal(first.count, 2);
+    assert.ok(first.next);
+    const second = (await s.call("recall", { find: "type:action", limit: 2, cursor: first.next })).json;
+    const names = [...first.actions, ...second.actions].map((a: any) => a.action);
+    assert.deepEqual(names, [...names].sort());
+    assert.ok(!names.slice(0, 2).some((n: string) => names.slice(2).includes(n)), "no action twice");
+    assert.deepEqual((await s.call("recall", { find: "type:action zebra" })).json.unknown, ["zebra"]);
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await s.close();
+  }
+});
+
+test("do runs a declared action as the session's agent, through action.invoke: one change set, undone like any; refusals in words", async () => {
+  const s = await setup();
+  try {
+    const inv = await s.make("work", "Invoice 7");
+    const done = await s.call("do", { action: "shop.pay", input: { id: inv, amount: 120 }, reason: "Due today." });
+    assert.ok(!done.isError, done.text);
+    assert.equal(done.json.action, "shop.pay");
+    assert.deepEqual(done.json.output, { paid: 120 });
+    assert.equal((await s.graph().get([inv]))[0]!.fields.note, "Paid 120.");
+    const listed = await s.invoke().invoke<any>({ action: "history.list", input: { limit: 5 }, authority: { of: "human", basis: "test" }, reason: "look" });
+    const set = listed.ok && listed.output.items.find((c: any) => c.id === done.json.change);
+    assert.equal(set.header.actor.id, AGENT.id, "the agent's change, not the plugin's");
+    assert.equal(set.header.action, "shop.pay");
+    assert.equal(set.header.reason, "Due today.");
+    assert.equal(set.header.authority.of, "agent");
+    // No reason: the action's title.
+    const again = await s.call("do", { action: "shop.pay", input: JSON.stringify({ id: inv, amount: 130 }) as unknown as Json });
+    assert.ok(!again.isError, again.text);
+    const sets = await s.invoke().invoke<any>({ action: "history.list", input: { limit: 5 }, authority: { of: "human", basis: "test" }, reason: "look" });
+    assert.equal(sets.ok && sets.output.items.find((c: any) => c.id === again.json.change).header.reason, "Pay an invoice");
+    // Undone like any.
+    const undone = await s.call("do", { action: "history.undo", input: { change: again.json.change } });
+    assert.ok(!undone.isError, undone.text);
+    assert.equal((await s.graph().get([inv]))[0]!.fields.note, "Paid 120.");
+
+    // Refusals, each as the tool's error, in words.
+    const held = await s.call("do", { action: "shop.approve", input: { id: inv } });
+    assert.equal(held.isError, true);
+    assert.equal(held.text, "Not done (shop.denied): “Approve an invoice” is for Approvers.");
+    assert.equal((await s.graph().get([inv]))[0]!.fields.note, "Paid 120.", "nothing written");
+    const wrong = await s.call("do", { action: "shop.pay", input: { id: inv, amount: "lots" } });
+    assert.match(wrong.text, /^Not done \(action\.input\): shop\.pay: \/amount wants a number\. Send instead: \{"action":"shop\.pay","input":\{"id":"[^"]+","amount":/);
+    assert.match((await s.call("do", { action: "shop.pay", input: { id: "w_none", amount: 1 } })).text, /^Not done \(shop\.missing\): There is no invoice w_none\.$/);
+    assert.match((await s.call("do", { action: "shop.refund", input: {} })).text, /^Not done \(action\.unknown\): .*Recall what you want to do/);
+    assert.match((await s.call("do", { input: {} })).text, /^do takes action/);
+    assert.match((await s.call("do", { action: "shop.pay", input: "{not json" })).text, /input as an object/);
+    assert.equal((await s.call("do", { action: "shop.pay", input: { id: inv, amount: 1 } }, null)).isError, true, "no run, nothing done");
+    assert.equal((await s.graph().get([inv]))[0]!.fields.note, "Paid 120.");
+    assert.deepEqual(s.errors, []);
+  } finally {
+    await s.close();
+  }
+});
+
 test("a memory call reads in plain words in a run's trail", () => {
   const recall = toolTitle("tool:mcp__archipelago__recall", { find: "deploys type:record" }, '{"count":3,"items":[]}');
   assert.equal(recall, "recalled 3 items about deploys");
@@ -332,6 +469,9 @@ test("a memory call reads in plain words in a run's trail", () => {
   assert.equal(memoryTitle("forget", { id: "i_a" }, '{"id":"i_a","title":"The old port","status":"superseded"}'), "forgot: The old port");
   assert.equal(toolTitle("tool:mcp__archipelago__act", { action: "items.set" }), "act items.set", "other tools as before");
   assert.equal(memoryTitle("remember", { title: "a".repeat(100) }, "{}")!.length, "remembered: ".length + 60);
+  assert.equal(toolTitle("tool:mcp__archipelago__do", { action: "shop.pay", input: { id: "w_a" } }, "{}"), "did shop.pay");
+  assert.equal(memoryTitle("do", { action: "shop.approve" }, "Not done", false), "couldn't do shop.approve");
+  assert.equal(memoryTitle("recall", { find: "type:action invoice" }, '{"count":2,"items":[]}'), "recalled 2 actions about invoice");
 });
 
 test("over MCP with hooks: false, Claude Code gets a session and the note, remembers and recalls, and a script does both in bulk", async () => {

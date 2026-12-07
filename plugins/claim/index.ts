@@ -343,7 +343,7 @@ const claim: Plugin<ClaimConfig> = {
     );
 
     const HOW =
-      'Another agent is working on this repository now. Agree the plan before you edit: claim the files you will write, with what you will do, act claim.take {"files": [...], "intent": "what you will do"} (a folder ends in /). The plan is kept on the map. A file you write is held for you on its first write anyway; a write to a file another agent holds is refused. When a file you need is held, wait for it with "wait_s" in claim.take rather than leaving your task half done.';
+      'Another agent is working on this repository now. Agree the plan before you edit: claim the files you will write, with what you will do, do claim.take {"files": [...], "intent": "what you will do"} (a folder ends in /). The plan is kept on the map. A file you write is held for you on its first write anyway; a write to a file another agent holds is refused. When a file you need is held, wait for it with "wait_s" in claim.take rather than leaving your task half done.';
     /** How to claim, said once to a run, and only while another agent works beside it. */
     const howFor = async (run: RunInfo): Promise<string> => {
       if ((await store.told(run.run)) || !(await peers(run)).length) return "";
@@ -390,7 +390,7 @@ const claim: Plugin<ClaimConfig> = {
           await store.turn({ scope, file, run: run.run, title: runName(run), holder: other.run, holder_title: other.title, intent: other.intent, tool, time: m.time });
           changed();
           return {
-            refuse: `${other.title} holds ${file}${other.intent ? ` (${other.intent})` : ""}.${unheardWords(other)} The shared plan gives it to them while they work. To wait for it, act claim.take {"files": ["${file}", …every other file you will change], "intent": "…", "wait_s": ${WAIT_MAX}}: it answers once they let go (call it again while it says they still hold it), then re-read the file, since it changed.${mergeWords(run, other)} Or pick work that doesn't touch it.`,
+            refuse: `${other.title} holds ${file}${other.intent ? ` (${other.intent})` : ""}.${unheardWords(other)} The shared plan gives it to them while they work. To wait for it, do claim.take {"files": ["${file}", …every other file you will change], "intent": "…", "wait_s": ${WAIT_MAX}}: it answers once they let go (call it again while it says they still hold it), then re-read the file, since it changed.${mergeWords(run, other)} Or pick work that doesn't touch it.`,
             code: "claim.held",
           };
         }

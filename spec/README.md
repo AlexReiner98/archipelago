@@ -10,7 +10,7 @@ This is **edition 22**. A capability that came after edition 1 shows the edition
 | Contract | Capabilities | What it is |
 |---|---|---|
 | [graph](graph.md) | `graph.read` `graph.watch` `graph.stage` `graph.commit` `graph.all` (12) `graph.scoped` (13) `graph.reads` (13) `graph.forget` (15) `graph.sight` (18) | The graph plugin stores items and links. |
-| [action](action.md) | `action.register` `action.list` `action.invoke` `action.attest` (11) `action.refusals` (13) `action.guard` (20) | Every change goes through a declared action, whether a person or an agent makes it. |
+| [action](action.md) | `action.register` `action.list` `action.invoke` `action.attest` (11) `action.refusals` (13) `action.guard` (20) `action.hints` (22) `action.may` (22) | Every change goes through a declared action, whether a person or an agent makes it. |
 | [agent](agent.md) | `agent.node` `agent.tree` `agent.run` `agent.facts` (5) `agent.gate` (5) | Everything the map says to an agent and everything the agent does passes through one service. |
 | [exchange](exchange.md) | `exchange.append` `exchange.read` `exchange.watch` `exchange.person` (17) | One event for each thing that passes between the map and an agent. |
 | [slot](slot.md) | `slot.declare` `slot.fill` `slot.read` `slot.arrange` (8) | How the UI is put together out of plugins. |
@@ -25,7 +25,7 @@ This is **edition 22**. A capability that came after edition 1 shows the edition
 | [changeset](changeset.md) | (a format) | A change, written in full. |
 | [effect](effect.md) | (a format) | What a plugin does outside the map, declared so it can be shown before it happens. |
 | [frame](frame.md) | (a format) | The page around the canvas. |
-| [memory](memory.md) | (a format) | The three tools any AI client reaches a map through. |
+| [memory](memory.md) | (a format) | The four tools any AI client reaches a map through. |
 | [plugins](plugins.md) | (a format) | The plugins a map was given from the map itself, in the Plugins view or by an agent. |
 | [style](style.md) | (a format) | The look every view shares. |
 
@@ -42,11 +42,19 @@ Edition 3 adds the place `compact` and the person's acts, `decision` and
 context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 ([agent](agent.md)), and the read side of profiles ([profile](profile.md)).
 Edition 22, proposed and not accepted yet (#129), adds the memory
-surface ([memory](memory.md)): three tools, `recall`, `remember` and
-`forget`, and one short standing note at `initialize`, the same in every
-client that speaks MCP. `remember` and `forget` write through the declared
-actions `mcp.remember` and `mcp.forget`, so undo takes each back; `recall`
-is bounded by `LIMIT_MAX` with a cursor. The mcp plugin's six earlier
+surface ([memory](memory.md)): four tools, `recall`, `remember`,
+`forget` and `do`, and one short standing note at `initialize`, the same in
+every client that speaks MCP. `remember` and `forget` write through the
+declared actions `mcp.remember` and `mcp.forget`, so undo takes each back;
+`recall` is bounded by `LIMIT_MAX` with a cursor, and finds the map's
+actions too, each with whether the session may run it; `do` runs one as
+the session's agent, through `action.invoke`, so rights, schemas, rules and
+roles hold as for a person. For that it adds `action.may`, whether the
+caller may run each action before its input is given, which a guard
+answers ([action](action.md)) and share answers from roles
+([share](share.md)), and `action.hints`, an action's optional `readOnly`
+and `destructive` hints, which `recall` returns so a client can ask the
+person before a destructive `do`. The mcp plugin's six earlier
 tools (`hear`, `act`, `get`, `query`, `tell`, `run`) are gone. The Claude Code adapter's hooks and
 connect's folder writing are gone too: every client reaches a map through
 MCP alone. The rest of #129 (the `agent` and `exchange` contracts made

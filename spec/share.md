@@ -95,6 +95,14 @@ A refusal says, in words, what the roles the caller is in would need:
 "“Approve an invoice” is for Approvers, on any invoice, when amount under
 10,000." It never names a role the caller is not in, or an item.
 
+Before any input (`action.may`, edition 22), the guard answers the same
+way: an action no grant holds, or a caller who runs any, nothing; one a
+grant of the caller's names, yes, with where and when in the grant's words
+("on any invoice, when amount under 10,000", "on what you were lent")
+unless one of their grants holds everywhere and always; one held from
+them, no, in the refusal's words. An agent lent less than `edit` has none
+of its person's grants of actions here either.
+
 What an action run under its grant writes is not checked against the
 caller's levels: its target and condition were checked before it ran, and
 the action writes as it says. Rules still apply. Share's own actions

@@ -36,7 +36,7 @@ Each line on the page is cut to fit; the copy is the whole text.
 
 Before anyone connects, the page says what a connected client sends and
 where (`sends` in [setup.ts](setup.ts)): only its calls of the map's tools
-(`recall`, `remember`, `forget`) and what it put in them, to this map, on
+(`recall`, `remember`, `forget`, `do`) and what it put in them, to this map, on
 this computer or at its host. Never the person's files, prompts or its
 other work. Undo takes back what it remembered, not what it was told. The
 client runs outside the map, not as a plugin, so no plugin declares what it

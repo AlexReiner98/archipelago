@@ -92,6 +92,35 @@ export interface ActionInfo {
   plugin: PluginId;
 }
 
+/**
+ * An action's hints, edition 22, both optional: it changes nothing
+ * (`readOnly`), or it may change or retire what is there rather than only
+ * add (`destructive`). For a client deciding whether to ask the person
+ * first, as MCP's tool annotations are; never a check, and never who may
+ * run it (rights say that). Absent: unsaid.
+ */
+export interface ActionHints {
+  readOnly?: boolean;
+  destructive?: boolean;
+}
+
+/**
+ * An action declared with its hints (edition 22): given to
+ * `action.register` as any `ActionDef` is; `hinted` types it so. An
+ * action declared without them is unaffected.
+ */
+export type HintedActionDef<I extends Json = Json, O extends Json = Json> = ActionDef<I, O> & ActionHints;
+export const hinted = <I extends Json = Json, O extends Json = Json>(def: HintedActionDef<I, O>): ActionDef<I, O> => def;
+
+/**
+ * `action.hints`, edition 22: the hints each named action was declared
+ * with, `{}` for one declared without, null for a name no action has now.
+ * At most LIMIT_MAX names.
+ */
+export interface ActionHintsRead {
+  hints(actions: string[]): (ActionHints | null)[];
+}
+
 /** `action.register`. */
 export interface ActionRegister {
   /**
@@ -220,7 +249,38 @@ export interface GuardCall {
  * share plugin guards with what roles grant (spec/share.md, "Acting").
  */
 export interface ActionGuard {
-  guard(check: (call: GuardCall) => void | Promise<void>): Dispose;
+  /**
+   * `may`, edition 22: what this guard would say of a call of an action
+   * before any input is given, for `action.may`. Undefined: it doesn't hold
+   * that action from the caller.
+   */
+  guard(check: (call: GuardCall) => void | Promise<void>, may?: (call: MayCall) => May | undefined | Promise<May | undefined>): Dispose;
+}
+
+/** What a guard is asked by `action.may` (edition 22): an action and who would call it, with no input yet. */
+export interface MayCall {
+  action: string;
+  title: string;
+  caller: Caller;
+}
+
+/**
+ * Whether a caller may run an action, before its input is known (edition
+ * 22). `may` true with `where`: only where and when that says, in words
+ * ("on any invoice, when amount under 10,000"). `may` false: `why`, the
+ * words its refusal would give.
+ */
+export type May = { may: true; where?: string } | { may: false; why: string };
+
+/**
+ * `action.may`, edition 22: for each action named, whether the caller may
+ * run it, from what every guard says: no if one says no, else yes, with
+ * each `where` that narrows it. Null for a name no action has now. At most
+ * LIMIT_MAX names. Rules, types and levels on items are still checked when
+ * it runs: a yes here says only that no guard holds it from the caller.
+ */
+export interface ActionMay {
+  may(actions: string[]): Promise<(May | null)[]>;
 }
 
 export interface Capabilities {
@@ -230,6 +290,8 @@ export interface Capabilities {
   "action.attest": ActionAttest;
   "action.refusals": ActionRefusals;
   "action.guard": ActionGuard;
+  "action.may": ActionMay;
+  "action.hints": ActionHintsRead;
 }
 
 export const capabilities: Capability[] = [
@@ -239,4 +301,6 @@ export const capabilities: Capability[] = [
   { key: "action.attest", since: 11, doc: "Runs an action on a test's word at a version: the change set's actor is the test, its authority the test's." },
   { key: "action.refusals", since: 13, doc: "The record of refused calls, newest first in bounded pages, and live: who called, what, and why it was refused." },
   { key: "action.guard", since: 20, doc: "A check every call passes before its action runs, which may refuse it." },
+  { key: "action.hints", since: 22, doc: "The hints each action was declared with: read-only, or destructive, for a client deciding whether to ask first." },
+  { key: "action.may", since: 22, doc: "Whether the caller may run each named action, before its input is given, from what every guard says." },
 ];

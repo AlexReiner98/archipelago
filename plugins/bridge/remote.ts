@@ -21,6 +21,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { ActionContext, ActionRegister } from "../../spec/action.ts";
+import { hinted } from "../../spec/action.ts";
 import type { Fact, Proposed } from "../../spec/changeset.ts";
 import type { Dispose, Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
@@ -140,12 +141,15 @@ export function remotes(bridge: Context, config: RemoteConfig, push: (stream: st
         dispose = ctx.get<TypesDefine>("types.define").link(def as LinkDef);
       } else if (kind === "action") {
         const name = String(def?.name);
-        dispose = ctx.get<ActionRegister>("action.register").register({
+        dispose = ctx.get<ActionRegister>("action.register").register(hinted({
           name,
           title: String(def?.title ?? name),
           ...(def?.doc ? { doc: String(def.doc) } : {}),
           input: def?.input ?? { type: "object" },
           ...(def?.output ? { output: def.output } : {}),
+          // Its hints (edition 22), only as booleans.
+          ...(typeof def?.readOnly === "boolean" ? { readOnly: def.readOnly } : {}),
+          ...(typeof def?.destructive === "boolean" ? { destructive: def.destructive } : {}),
           async run(input: Json, actx: ActionContext) {
             const a = await ask(stream, r, { kind: "action", name, input, actor: (actx.caller.actor ?? null) as Json, authority: actx.authority as unknown as Json, reason: actx.reason });
             if (!a) throw new Refused({ code: "bridge.no_answer", message: `${id} didn't answer ${name} within ${wait} ms.`, by: { plugin: id } });
@@ -156,7 +160,7 @@ export function remotes(bridge: Context, config: RemoteConfig, push: (stream: st
             }
             return (a.value ?? null) as Json;
           },
-        });
+        }));
       } else if (kind === "check") {
         const name = String(def?.name ?? "");
         const types: unknown = def?.types;

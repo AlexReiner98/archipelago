@@ -1,27 +1,35 @@
 # mcp
 
 The tools every harness gives an agent to reach the map: `recall`,
-`remember` and `forget`, the memory surface ([memory.ts](memory.ts),
+`remember`, `forget` and `do`, the memory surface ([memory.ts](memory.ts),
 [spec/memory.md](../../spec/memory.md), edition 22, #129). They are added
 to the adapter's MCP server through `mcp.host` ([host.ts](host.ts)), which
 the adapter provides, so they know no harness. They know bases and field
 kinds, never a type's name: a flavour needs no tool and no words.
 
-Injects `mcp.host`, `graph.read`, `graph.watch`, `types.read` and
-`action.register`.
+Injects `mcp.host`, `graph.read`, `graph.watch`, `types.read`,
+`action.register`, `action.list`, `action.may` and `action.hints`.
 
 | Tool | Takes | Does |
 |---|---|---|
 | `recall` | `find?`, `ids?`, `limit?`, `cursor?` | Items by words in their title or text, best first, or by id; each with its text and nearest links (≤ 5). `limit` 20, at most `LIMIT_MAX`; `next` for the next page. Forgotten items only when asked by status |
 | `remember` | `title`, `text`, `about?`, `replaces?`, `type?` | One item (a record unless `type` says) through `mcp.remember`, in one change set: `about` links, and `replaces` retires an item the new one supersedes. Refuses a secret |
 | `forget` | `id`, `reason` | The item given its base's gone status through `mcp.forget`: no longer recalled, and undo brings it back |
+| `do` | `action`, `input?`, `reason?` | Any declared action, by name, as the run's agent through the run's `action.invoke`: its output, and the change set. A refusal is the tool's error, in words |
 
-Writes go only through those two actions, in the run's context: the
+`recall` with words also answers the declared actions they match (at most
+5; `type:action` for all of them, a page at a time), each with its title,
+doc, input schema, its `readOnly` and `destructive` hints when it declares
+them, and whether the run's agent may run it (`action.may`,
+asked as the agent). No tool names an action: the list stays at four
+however many plugins the map has.
+
+Writes go only through declared actions, in the run's context: the
 journal's header names the agent and the run.
 
 ## The memory surface
 
-The same three tools in every client, written for an agent that has never
+The same four tools in every client, written for an agent that has never
 heard of the map. Their descriptions are fixed constants
 (`MEMORY_DESCRIPTIONS`), not nodes: they are part of the contract, the same
 on every map. A client is given `MEMORY_INSTRUCTIONS` at `initialize`, at
@@ -33,14 +41,20 @@ refusals' words) are never recalled. `remember` and `forget` write through
 the actions `mcp.remember` and `mcp.forget`, whose change sets say
 `Remembered: <title>` and `Forgot: <title>: <reason>`, so Activity shows
 them in words and the trail draws each call as a line
-([trail](../trail/README.md)). Tested in `test/memory.test.ts`.
+([trail](../trail/README.md)). `do` writes through whichever action it is
+given, with the reason the agent gave (else the action's title): the
+action's guards, its schema, the types, the rules and what the agent may
+see and change all hold, as for a person's call. Tested in
+`test/memory.test.ts`.
 
 ## Hints for the client
 
 Each tool says what a call does with MCP's `annotations` in the tool list
 (`ToolHints` in [host.ts](host.ts)): `recall` is read-only, so a client
 may run it without asking the person; `remember`
-adds and `forget` retires (`destructiveHint`). Hints, not guarantees: what
+adds and `forget` retires (`destructiveHint`); `do` may change anything
+an action does and reach outside the map (`destructiveHint`,
+`openWorldHint`). Hints, not guarantees: what
 a call may do is still the actions' to say.
 
 ## The recall test
@@ -48,7 +62,7 @@ a call may do is still the actions' to say.
 Pulled memory is only as good as the agent's habit of calling `recall` (the
 risk #129 names). [scripts/recall-test.ts](../../scripts/recall-test.ts)
 measures it: it serves a small fixture map (a made-up team's decisions and
-conventions) with only these three tools and the standing note, runs a
+conventions) with only the memory tools and the standing note, runs a
 handful of tasks that need what it holds through `claude -p` in a scratch
 folder, and reports per task whether the agent recalled unprompted, used
 what it found, and remembered what it should.

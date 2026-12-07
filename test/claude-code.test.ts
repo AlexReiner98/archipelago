@@ -96,7 +96,7 @@ test("MCP over HTTP reaches the agent plugin and lands on the exchange; there is
     const cc = (await post("/mcp", { jsonrpc: "2.0", id: 8, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" } } })).session!;
     assert.ok(cc);
     const listed = await post("/mcp", { jsonrpc: "2.0", id: 9, method: "tools/list" }, cc);
-    assert.deepEqual(listed.json.result.tools.map((t: any) => t.name), ["recall", "remember", "forget"]);
+    assert.deepEqual(listed.json.result.tools.map((t: any) => t.name), ["recall", "remember", "forget", "do"]);
     const mcp = await post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "recall", arguments: { find: "spec" } } }, cc);
     assert.equal(mcp.json.result.isError, undefined, JSON.stringify(mcp.json));
     const text = mcp.json.result.content[0].text as string;

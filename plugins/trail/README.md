@@ -23,7 +23,7 @@ picked in Activity). A click on a session's pentagon on the Landscape sets
 |---|---|
 | A turn | each `prompt` act, up to the next; what came before the first prompt is `start` |
 | A tool call | each `tool` act: the tool's short name (`Bash`, `docs read_page`, and `act items.set` from a run before #129), whether it was `ok`, and up to 20 ids its input and output name |
-| A memory call | `recall`, `remember` and `forget` ([memory](../../spec/memory.md)) in plain words: `recalled 3 items about deploys`, `remembered: Deploys on Tuesday`, `corrected: …` (with `replaces`), `forgot: Old port`, and `couldn't recall …` when it failed (`memoryTitle`) |
+| A memory call | `recall`, `remember`, `forget` and `do` ([memory](../../spec/memory.md)) in plain words: `recalled 3 items about deploys`, `recalled 4 actions about invoices` (`type:action`), `remembered: Deploys on Tuesday`, `corrected: …` (with `replaces`), `forgot: Old port`, `did books.approve`, and `couldn't recall …` or `couldn't do …` when it failed (`memoryTitle`) |
 | An inner call | a call a tool made to another tool ([claude-code](../claude-code/README.md), "A tool that calls other tools"): a tool call like any other, before the call it was made in. Nothing on the record ties the two, so it isn't drawn under it |
 | A decision | a person allowed or denied a tool call: drawn as an act (`denied Bash`), an approval, never a decision about the work |
 | A said node | each `say`, `refuse` and `gated` event in the turn, once per node and kind, with a count |

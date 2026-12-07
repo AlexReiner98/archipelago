@@ -94,7 +94,8 @@ a plugin adds, through the bridge, without running inside the server
    answers a number for `POST /plugin/drop { stream, n }`:
    - `flavour` or `link`: a `FlavourDef` or `LinkDef` named `<id>.…`
      ([types](../../spec/types.md)).
-   - `action`: `{ name, title, doc?, input, output? }`, named `<id>.…`. When
+   - `action`: `{ name, title, doc?, input, output?, readOnly?, destructive? }`,
+     named `<id>.…`; the hints (edition 22) are kept only as booleans. When
      it is called, the stream carries `{ ask, kind: "action", name, input,
      actor, authority, reason }`, and the remote answers
      `POST /answer { stream, ask, value?, facts?, refuse? }`: the output,
