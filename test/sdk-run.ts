@@ -70,7 +70,8 @@ async function answers(map: string, args: string[], env?: NodeJS.ProcessEnv): Pr
   maps.push(map);
   const { child, out } = start(args, env);
   // The server's own line, said once its page listens; its adapter and bridge have tried by then.
-  for (let i = 0; i < 150 && child.exitCode === null && !out().includes("EADDRINUSE"); i++) {
+  // Up to 60 s: a new map makes its Postgres database first, and on a busy Windows machine that alone can pass 15 s.
+  for (let i = 0; i < 600 && child.exitCode === null && !out().includes("EADDRINUSE"); i++) {
     const at = out().match(/: map on http:\/\/127\.0\.0\.1:(\d+)\/app\//);
     if (at) return Number(at[1]);
     await wait(100);

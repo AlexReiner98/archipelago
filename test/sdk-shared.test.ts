@@ -1,0 +1,207 @@
+/**
+ * A plugin at a distance, from its own side (sdk/remote.ts, sdk/shared.ts):
+ * the client against a real bridge, a test map holding a plugin as a team's
+ * map would, what `plugins check` says of a box view and the client, and
+ * what the runner says of a plugin that asks for more than it is given.
+ */
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import type { ActionContext, ActionInvoke, ActionList, ActionRegister } from "../spec/action.ts";
+import type { Fact } from "../spec/changeset.ts";
+import type { Json } from "../spec/common.ts";
+import type { GraphRead } from "../spec/graph.ts";
+import type { TypesDefine, TypesRead } from "../spec/types.ts";
+import { Runtime, type Context, type Plugin } from "../runtime/core.ts";
+import { Loader, type Entry } from "../runtime/loader.ts";
+import action from "../plugins/action/index.ts";
+import graph from "../plugins/graph/index.ts";
+import items from "../plugins/items/index.ts";
+import links from "../plugins/links/index.ts";
+import record from "../plugins/record/index.ts";
+import types from "../plugins/types/index.ts";
+import work from "../plugins/work/index.ts";
+import server from "../plugins/bridge/server.ts";
+import remote, { SHARED_KEYS, type BoxCheck } from "../sdk/remote.ts";
+import { entryLines } from "../sdk/shared.ts";
+import { checkFolder } from "../sdk/check.ts";
+import { testMap } from "../sdk/testing.ts";
+
+const core = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const tmp = mkdtempSync(join(tmpdir(), "archipelago-sdk-shared-"));
+after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+
+/** A plugin written to run at a distance: a type, an action that writes its own facts, one that tries to call another, and a check. */
+const ferns: Plugin = {
+  id: "ferns",
+  inject: ["types.define", "action.register", "box.check", "graph.read"],
+  apply(ctx: Context) {
+    ctx.get<TypesDefine>("types.define").flavour({ name: "ferns.fern", base: "record", doc: "A fern.", fields: {} });
+    const register = ctx.get<ActionRegister>("action.register");
+    register.register({
+      name: "ferns.add",
+      title: "Add a fern",
+      input: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
+      async run({ title }: { title: string }, call: ActionContext) {
+        const id = `i_fern${Math.random().toString(36).slice(2, 8)}`;
+        call.write([["+", id, "type", "ferns.fern"], ["+", id, "title", title], ["+", id, "status", "current"]]);
+        return { id };
+      },
+    });
+    register.register({
+      name: "ferns.call",
+      title: "Calls another action",
+      input: { type: "object" },
+      run: (_input: unknown, call: ActionContext) => call.call("items.create", { type: "ferns.fern", title: "Called" }),
+    });
+    ctx.get<BoxCheck>("box.check").check("short", ["ferns.fern"], (change: { facts: Fact[] }) =>
+      change.facts.some(([op, , field, value]) => op === "+" && field === "title" && String(value).length > 20) ? "a fern's title is 20 characters at most" : true,
+    );
+  },
+};
+
+// ---------------------------------------------------------------- the client, against a real bridge
+
+const BASE = "mem:/plugins/";
+const stub: Plugin = {
+  id: "stub",
+  apply(ctx: Context) {
+    for (const k of ["agent.tree", "exchange.read", "exchange.watch", "exchange.person", "docs.read", "claim.read"]) ctx.provide(k, () => ({}));
+  },
+};
+const probe: Plugin = { id: "probe", inject: ["action.invoke", "action.list", "graph.read", "types.read"], apply() {} };
+
+test("the client adds a plugin's type, action and check to a map through its bridge, and takes them away when it goes", async () => {
+  let port = 0;
+  let closed = 0;
+  const modules: Record<string, Plugin> = { graph, action, types, work, record, links, items, stub, probe, bridge: server as Plugin };
+  const rt = new Runtime();
+  const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length, -3)] }) });
+  const map: Entry[] = [
+    ...["graph", "action", "types", "work", "record", "links", "items", "stub", "probe"].map((id) => ({ id, plugin: `${id}.ts` })),
+    { id: "bridge", plugin: "bridge.ts", config: { port: 0, onListen: (p: number) => (port = p), plugins: { wait: 2000 } } },
+  ];
+  await loader.apply(map);
+  await rt.settle();
+  const url = `http://127.0.0.1:${port}/`;
+  // The plugin's side: a runtime of its own, as in a process of its own, reaching the map only over HTTP.
+  const away = new Runtime();
+  // Its reads through the bridge's /call: the bridge's own client, which sdk/shared.ts gives it, needs EventSource, behind a flag here.
+  const reads: Plugin = {
+    id: "reads",
+    apply(c: Context) {
+      c.provide("graph.read", () => new Proxy({}, { get: (_t, method) => (method === "then" ? undefined : async (...args: unknown[]) => (await (await fetch(url + "call", { method: "POST", body: JSON.stringify({ key: "graph.read", method, args }) })).json()).value) }));
+    },
+  };
+  const theirs: Record<string, Plugin> = { remote: remote as Plugin, ferns, reads };
+  const plugin = new Loader(away, { base: BASE, import: async (u) => ({ default: theirs[u.slice(BASE.length, -3)] }) });
+  await plugin.apply([{ id: "reads", plugin: "reads.ts" }, { id: "remote", plugin: "remote.ts", config: { url, name: "ferns", closed: () => closed++ } }, { id: "ferns", plugin: "ferns.ts" }]);
+  await away.settle();
+  assert.deepEqual(plugin.status().map((s) => s.state), ["active", "active", "active"], JSON.stringify(plugin.status()));
+
+  const ctx = loader.fiber("probe")!.ctx;
+  const invoke = ctx.get<ActionInvoke>("action.invoke");
+  const read = ctx.get<GraphRead>("graph.read");
+  const act = (name: string, input: Json) => invoke.invoke({ action: name, input, authority: { of: "human", basis: "a test" }, reason: "a test" });
+  // The bridge adds what the plugin registers in turn; wait until its action is there.
+  for (let i = 0; i < 50 && !ctx.get<ActionList>("action.list").list().some((a) => a.name === "ferns.add"); i++) await new Promise((r) => setTimeout(r, 20));
+
+  const added = await act("ferns.add", { title: "Hart's tongue" });
+  assert.ok(added.ok, JSON.stringify(added));
+  assert.equal((await read.get([(added.output as { id: string }).id]))[0]?.fields.title, "Hart's tongue");
+  assert.equal(added.committed?.header.plugin.id, "ferns");
+
+  const long = await act("items.create", { type: "ferns.fern", title: "A fern with a very long name" });
+  assert.equal(long.ok, false);
+  assert.match(long.ok ? "" : long.refused.message, /ferns's check short: a fern's title is 20 characters at most/);
+
+  const called = await act("ferns.call", {});
+  assert.equal(called.ok, false);
+  assert.match(called.ok ? "" : called.refused.message, /writes only its own facts/);
+
+  // Taken off: everything it added goes, and the stream's close isn't taken for the map going away.
+  await plugin.apply([]);
+  await away.settle();
+  for (let i = 0; i < 50 && ctx.get<ActionList>("action.list").list().some((a) => a.name === "ferns.add"); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(!ctx.get<ActionList>("action.list").list().some((a) => a.name.startsWith("ferns.")));
+  assert.ok(!ctx.get<TypesRead>("types.read").all().types.some((t) => t.name === "ferns.fern"));
+  assert.equal(closed, 0);
+  await loader.apply([]);
+});
+
+// ---------------------------------------------------------------- a test map, as a team's map holds a plugin
+
+test("a shared test map gives box.check, whose words refuse a change, and an undo is never asked", async () => {
+  const map = await testMap([ferns], { shared: true });
+  const added = await map.person.act("ferns.add", { title: "Polypody" });
+  assert.ok(added.ok, JSON.stringify(added));
+  const long = await map.person.act("items.create", { type: "ferns.fern", title: "A fern with a very long name" });
+  assert.match(long.ok ? "" : long.refused.message, /20 characters at most/);
+  assert.ok((await map.person.undo(added.change)).ok);
+  assert.deepEqual(await map.unload(), []);
+  await map.close();
+});
+
+test("a shared test map refuses a plugin that injects a key a team's map doesn't give at a distance", async () => {
+  const greedy: Plugin = { id: "greedy", inject: ["graph.read", "slot.fill", "exchange.read"], apply() {} };
+  await assert.rejects(testMap([greedy], { shared: true }), /greedy injects slot\.fill; greedy injects exchange\.read/);
+  assert.ok(SHARED_KEYS.includes("box.check") && SHARED_KEYS.includes("action.invoke") && !SHARED_KEYS.includes("graph.stage"));
+});
+
+// ---------------------------------------------------------------- what the runner says
+
+test("the runner says which keys keep a plugin from running at a distance", () => {
+  const lines = entryLines(
+    [
+      { id: "remote", state: "active" },
+      { id: "ferns", state: "active" },
+      { id: "greedy", state: "inactive", missing: ["slot.fill", "graph.read"] },
+      { id: "slow", state: "inactive", missing: ["box.check"] },
+    ],
+    ["ferns", "greedy", "slow"],
+  );
+  assert.equal(lines[0], "ferns: active");
+  assert.match(lines[1]!, /^greedy: not running: it injects slot\.fill, which a team's map doesn't give/);
+  assert.match(lines[1]!, /it injects slot\.fill, which/);
+  assert.equal(lines[2], "slow: inactive (waiting for box.check)");
+  assert.equal(lines.length, 3);
+});
+
+// ---------------------------------------------------------------- what plugins check says
+
+function folder(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmp, "f-"));
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  }
+  return dir;
+}
+
+test("a box view imports only its own files and /@box/frame.js; the client is imported for its types only", async () => {
+  const manifest = JSON.stringify({ name: "ferns", server: [{ id: "ferns", plugin: "server.ts" }], box: [{ name: "ferns", slot: "center", title: "Ferns", src: "box/ferns.html" }] });
+  const fine = folder({
+    "archipelago.json": manifest,
+    "server.ts": `import type { BoxCheck } from "archipelago/sdk/remote.ts";\nimport type { Plugin } from "archipelago/sdk/plugin.ts";`,
+    "box/ferns.html": "<script type=module src=ferns.js></script>",
+    "box/ferns.js": `import { call } from "/@box/frame.js";\nimport { more } from "./more.js";`,
+    "box/more.js": "export const more = 1;",
+  });
+  assert.deepEqual(await checkFolder(fine, core), []);
+
+  const bad = folder({
+    "archipelago.json": manifest,
+    "server.ts": `import remote from "archipelago/sdk/remote.ts";`,
+    "box/ferns.html": "",
+    "box/ferns.js": `import { html } from "archipelago/sdk/page.ts";\nimport "node:fs";\nimport "../server.ts";`,
+  });
+  const found = await checkFolder(bad, core);
+  assert.equal(found.length, 4, found.join("\n"));
+  assert.match(found[0]!, /^box\/ferns\.js:1: archipelago\/sdk\/page\.ts: a box view imports only its own files, in its box's folder, and \/@box\/frame\.js/);
+  assert.match(found[1]!, /^box\/ferns\.js:2: node:fs: a box view/);
+  assert.match(found[2]!, /^box\/ferns\.js:3: \.\.\/server\.ts: a box view/);
+  assert.match(found[3]!, /^server\.ts:1: archipelago\/sdk\/remote\.ts is the bridge's client.*import its types only/);
+});

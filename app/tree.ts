@@ -70,6 +70,8 @@ export interface TreeOptions {
   vault?: { keys?: string; root?: string };
   /** Sign-in for a shared map (plugins/signin): the host's identity provider, passkeys, owners. Absent, no one signs in: the person at the page is the owner. */
   signin?: Omit<SignInConfig, "store">;
+  /** Whether the bridge takes plugins at a distance (plugins/bridge, "Plugins at a distance"): code outside the map adding types, actions and checks, as a team's map takes a member's plugin. */
+  atDistance?: boolean;
 }
 
 /** What the page server is given, so that it answers the same as the adapter and the bridge. */
@@ -81,7 +83,7 @@ export function pageAccess({ port: PAGE, origins = [], hosts = [] }: Pick<TreeOp
  * The server's config tree. A host that runs the server its own way (more
  * plugins, another front) starts from this tree and adds to it.
  */
-export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], checkout, serving = {}, vault = {}, signin }: TreeOptions): Entry[] {
+export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], checkout, serving = {}, vault = {}, signin, atDistance }: TreeOptions): Entry[] {
   // The app's own origin is the page's: the adapter and the bridge answer it, and a host's in front.
   const access = pageAccess({ port: PAGE, origins, hosts });
   // A map served by name: the folders connected to it report by that name, so they follow it to any port (plugins/connect).
@@ -165,6 +167,7 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
         port: PAGE + 2,
         actor: { id: "person:owner", kind: "person" },
         ...access,
+        ...(atDistance ? { plugins: {} } : {}),
         onListen: (p: number) => console.log(`bridge on http://127.0.0.1:${p}`),
       },
     },
