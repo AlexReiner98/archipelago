@@ -3,11 +3,11 @@
  * each; numbered migrations; transactions all or nothing.
  */
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { map, migrate, openStore } from "../runtime/store.ts";
+import { LEAN, map, migrate, openStore } from "../runtime/store.ts";
 
 test("a store is a schema: its tables are its own, and two in-memory maps never meet", async () => {
   const a = map();
@@ -86,6 +86,25 @@ test("a map in a folder: its stores share one database, and it is there after ev
     const again = await openStore("graph", { dir });
     assert.deepEqual(await again.query(`SELECT v FROM ${again.t("notes")}`), [{ v: "kept" }]);
     await again.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a map's Postgres runs lean: its buffers sized for one map, set at start, its postgresql.conf left as initdb wrote it", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "store-"));
+  try {
+    const s = await openStore("graph", { dir });
+    const want = Object.fromEntries(LEAN.map((x) => x.split("=")));
+    const got = await s.query(`SELECT name, setting, unit, source FROM pg_settings WHERE name = ANY($1)`, [Object.keys(want)]);
+    assert.equal(got.length, Object.keys(want).length);
+    for (const r of got as { name: string; setting: string; unit: string; source: string }[]) {
+      assert.equal(r.source, "command line", r.name);
+      const kb = Number(r.setting) * (r.unit === "8kB" ? 8 : 1);
+      assert.equal(`${kb / 1024}MB`, want[r.name], r.name);
+    }
+    await s.close();
+    assert.match(await readFile(join(dir, "postgresql.conf"), "utf8"), /^shared_buffers = 128MB/m, "initdb's file, not rewritten");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
