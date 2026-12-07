@@ -229,6 +229,33 @@ every member reads, so the id alone proves nothing:
 
 Tested in `test/claude-code.test.ts`.
 
+### Who a run acts as
+
+A Claude Code run acts as the agent of its folder's connection, which acts
+for whoever connected the folder ([connect](../connect/README.md), "Whom
+its runs act for"). The adapter asks once a run, at the first hook it
+hears: `connect.runs_as { folder: <its cwd>, person? }`. Its hooks, and the
+calls of its own MCP server, then act as that agent, so they see and do
+what that person may and no more, and a lending taken away ends it at once.
+
+- With a person a host in front names (`personHeader`), only a connection
+  whose agent acts for that person alone. A run in a folder they didn't
+  connect, or one whose lending was taken away, acts as an agent of no one
+  (`claude-code:unconnected:<person>`): never as the adapter's own agent,
+  which config may lend the person at this machine.
+- With none (this machine), a folder connected before connections had an
+  agent, or not connected, acts as the adapter's own agent (`agent`,
+  default `claude-code`), which the server's tree lends the person at the
+  machine on a shared map.
+- Without the connect plugin, every run acts as the adapter's own agent.
+
+A client without hooks acts as itself (the name it gives at `initialize`),
+as before.
+
+Tested in `test/leak.test.ts`: Sam's run in a folder he connected reaches
+what he does; Tess's run in a folder of the same name, and his in one he
+never connected, reach nothing; and taking his lending away ends his run's.
+
 ### A tool that calls other tools
 
 Claude Code's hooks see only the call the agent makes, not the calls a tool

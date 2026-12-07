@@ -21,7 +21,7 @@ first run begins ─▶ ◐ First run · <its name>  open ─▶ Harness, on tha
 |---|---|---|
 | [setup.ts](setup.ts) | both | The MCP line and the hooks, from where the server is. Plain data |
 | [here.ts](here.ts) | server | The `connection` type, and what a connected folder's files hold: the repository's hooks for this adapter, the MCP server, git's exclude lines. Plain data |
-| [folders.ts](folders.ts) | server | `connect.here`, `connect.away`, `connect.folder`: a folder's connection on or off, as a change set (history shows it, undo takes it back). Refused where the server writes no files |
+| [folders.ts](folders.ts) | server | `connect.here`, `connect.away`, `connect.folder`: a folder's connection on or off, and whom its runs act for, as a change set (history shows it, undo takes it back); `connect.runs_as`, the adapter's question. Refused where the server writes no files, unless its folders are members' (`remote`) |
 | [write.ts](write.ts) | server | `connect-write`: each connection that is on written into its folder's files through [project-files](../project-files/README.md), beside what is there; taken out when it goes off, is undone, or the server shuts down (Ctrl+C; after a crash or a hard kill, at its next start, if the connection is off by then). Loaded only when the server writes and has no host in front |
 | [index.ts](index.ts) | server | `connect.setup`, `connect.token` when a token action is named, and the folder actions (folders.ts). Config `writes`, `home`, `folder`. Injects `action.register`, `types.define`, `graph.read` |
 | [view.ts](view.ts) | page | Fills Field's `field.empty`, `over`, and `top` on a guest map. Injects `action.invoke`, `exchange.read`, `exchange.watch`, `here.set`, `slot.fill` |
@@ -88,6 +88,44 @@ shows it as dots. With no token action, nothing asks for one.
 | `folder` | the checkout the server runs from | The checkout people work in: what the empty map offers to connect and `connect.here` connects when no folder is named. The live server runs from a worktree of its own, so `live:start` sets it to the checkout live was set up from (`--checkout`, `ARCHIPELAGO_CHECKOUT`) |
 | `map` | none | The map's name, when the server serves one by name (`app/server.ts --map`): a connected folder then reports to the map, not a port. Every hook runs `hook.ts --map <name>` and `.mcp.json` runs `proxy.ts <name>` ([claude-code](../claude-code/README.md)), which find the map's server in the registry on each call; the files stay when the server stops |
 | `maps` | `ARCHIPELAGO_HOME`, or `~/.archipelago` | Where maps by name are kept: to tell whether a folder already reports to another one |
+| `remote` | false | Behind a host: folders are on the members' machines. `connect.here` records a folder as the caller's computer names it, never writes it; each person's connections are their own |
+
+## Whom its runs act for
+
+A connected folder's runs act for whoever connected it, with their rights
+and no more (spec [share](../../spec/share.md), "Agents"). A connection has
+an agent of its own, `agent:<connection>`, made with it, and `connect.here`
+writes an `acts_for` from that agent to the caller in the same change set:
+history shows it, undo takes it back, and the person sees it, on the agent
+and in `share.who`. The Claude Code adapter asks `connect.runs_as` once a
+run which agent it acts as ([claude-code](../claude-code/README.md), "Who a
+run acts as").
+
+- **One person's lending only.** `connect.here` takes away any lending the
+  agent had from someone else (share lets only them and the map's owners do
+  that). For a run a host names a person for, `connect.runs_as` answers
+  only a connection whose agent acts for that person alone: one someone
+  lent more to is no one's.
+- **Taken away, it ends.** `connect.away` sets the connection off and takes
+  the lending away, so the agent sees nothing. So do `share.revoke` of the
+  `acts_for`, and `signin.remove` of the person. A run already going acts
+  for no one from then on.
+- **Behind a host** (config `remote`, set by app/tree.ts when a host is in
+  front), folders are on the members' machines: `connect.here { folder }`
+  takes a full path as their computer names it, never looks at it or writes
+  it, and the connection is the caller's own, so two people may each have
+  `C:\Users\me\project`. The page's card has a folder field for it, beside
+  the lines to copy.
+- **Asked by the adapter only.** `connect.runs_as` is refused to a person or
+  an agent; it answers the deepest connection that is on whose folder holds
+  the run's, case and slashes as that folder's machine has them.
+- A connection made before connections had an agent says nothing of whom:
+  its runs act as the adapter's own agent, as before.
+
+The connect line says whom: "Connected · Start a new Claude Code session in
+<folder> · acts for you", from `connect.folder`'s `acts_for`,
+`acts_for_name` and `acts_for_you`. Tested in `test/share.test.ts` (the
+Northwind members) and `test/leak.test.ts` (the adapter behind a host).
 
 ## One map per folder
 

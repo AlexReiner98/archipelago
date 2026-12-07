@@ -31,7 +31,9 @@ shared. On such a map the role plugin makes the admin role
 and rules, sync, and turn plugins on and off; owners stay the way in.
 `config.agents` names agents that act for a person without a link:
 the server's tree names Claude Code on its own machine for the person at
-it.
+it. A connected folder's runs act instead as the folder's own agent, which
+an `acts_for` on the map lends the rights of whoever connected it
+([connect](../connect/README.md), "Whom its runs act for").
 
 ## Actions
 
