@@ -180,7 +180,8 @@ the server serves to [app/boot.ts](app/boot.ts). A host that serves the page
 beside pages of its own gives the frame links to them in that tree
 ([frame](spec/frame.md), "The host's links").
 The [guide](guide/README.md) walks through the concepts and how to write a
-plugin.
+plugin. To write one for a map your team shares, with only Node and no
+clone, `npx archipelago-sdk new <dir>` ([Plugins for a shared map](guide/shared-maps.md)).
 
 ## Status
 

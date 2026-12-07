@@ -1,0 +1,113 @@
+/**
+ * The SDK package (scripts/sdk-package.ts, sdk/package): built from this
+ * checkout, then run as a member runs it, from an empty folder with no
+ * clone: `new`, `check`, `test`. Its core is copied into a home of the
+ * test's own; this checkout's node_modules stands in for its install.
+ */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { buildPackage, coreFiles, CORE, PACKAGE_NAME } from "../scripts/sdk-package.ts";
+import { coreDir, READY } from "../sdk/package/core.mjs";
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const tmp = mkdtempSync(join(tmpdir(), "archipelago-sdk-package-"));
+const home = join(tmp, "home");
+const pkg = join(tmp, "pkg");
+const VERSION = "0.1.0-test.1";
+const files = buildPackage(pkg, VERSION, repo);
+
+after(async () => {
+  // The core's node_modules is a link to this checkout's: taken away first, so nothing deletes through it.
+  const modules = join(coreDir(VERSION, home), "node_modules");
+  if (lstatSync(modules, { throwIfNoEntry: false })) unlinkSync(modules);
+  await rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+/** The package's bin, in a folder, with nothing of this test run or this computer's settings. */
+function sdk(cwd: string, ...args: string[]): Promise<{ code: number | null; out: string }> {
+  const { NODE_TEST_CONTEXT: _test, INIT_CWD: _cwd, ...env } = process.env;
+  const child = spawn(process.execPath, [join(pkg, "bin", "archipelago-sdk.mjs"), ...args], {
+    cwd,
+    env: { ...env, ARCHIPELAGO_HOME: home, ARCHIPELAGO_SDK_MODULES: join(repo, "node_modules"), ARCHIPELAGO_MAP: "", ARCHIPELAGO_PORT: "", ARCHIPELAGO_PLUGINS: "" },
+    windowsHide: true,
+  });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (out += d));
+  return new Promise((ok) => child.on("close", (code) => ok({ code, out })));
+}
+
+test("the package holds the bin and the core Git tracks, and nothing else: no tests, no guide, no map data", () => {
+  const manifest = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
+  assert.equal(manifest.name, PACKAGE_NAME);
+  assert.equal(manifest.version, VERSION);
+  assert.deepEqual(manifest.bin, { [PACKAGE_NAME]: "bin/archipelago-sdk.mjs" });
+  const top = new Set(files.map((f) => f.split("/")[0]));
+  assert.deepEqual([...top].sort(), ["LICENSE", "README.md", "bin", "core", "package.json"]);
+  const inCore = files.filter((f) => f.startsWith("core/")).map((f) => f.slice(5));
+  assert.ok(!inCore.some((f) => /^(test|guide|\.data|\.claude|\.github)\//.test(f)));
+  // Every core file Git tracks, and nothing else, under its own name or the one npm keeps.
+  const renamed = JSON.parse(readFileSync(join(pkg, "core", "renamed.json"), "utf8")) as [string, string][];
+  const back = new Map(renamed);
+  assert.deepEqual(inCore.filter((f) => f !== "renamed.json").map((f) => back.get(f) ?? f).sort(), coreFiles(repo));
+  assert.ok(coreFiles(repo).every((f) => CORE.some((c) => f === c || f.startsWith(`${c}/`))));
+  assert.ok(renamed.some(([kept, real]) => kept === "_package-lock.json" && real === "package-lock.json"));
+  assert.ok(renamed.some(([kept, real]) => kept === "sdk/template-shared/_gitignore" && real === "sdk/template-shared/.gitignore"));
+  assert.ok(!inCore.some((f) => /(^|\/)(\.gitignore|\.npmrc|package-lock\.json)$/.test(f)));
+});
+
+test("a version is refused unless it is one, and a folder with something in it isn't built over", () => {
+  assert.throws(() => buildPackage(join(tmp, "other"), "latest", repo), /isn't a version/);
+  assert.throws(() => buildPackage(pkg, VERSION, repo), /has something in it/);
+});
+
+test("from an empty folder, with no clone: new makes a shared plugin pinned to this version, and it passes check and test", async () => {
+  const work = join(tmp, "work");
+  mkdirSync(work);
+  const made = await sdk(work, "new", "ferns");
+  assert.equal(made.code, 0, made.out);
+  assert.match(made.out, /copying the core 0\.1\.0-test\.1/);
+  assert.match(made.out, /next, in .*ferns: npm run try/);
+
+  const core = coreDir(VERSION, home);
+  assert.ok(existsSync(join(core, READY)));
+  assert.ok(existsSync(join(core, "package-lock.json")) && existsSync(join(core, "sdk", "template-shared", ".gitignore")));
+  assert.ok(!existsSync(join(core, "renamed.json")));
+
+  const ferns = join(work, "ferns");
+  const scripts = JSON.parse(readFileSync(join(ferns, "package.json"), "utf8")).scripts;
+  assert.deepEqual(scripts, {
+    try: `npx -y ${PACKAGE_NAME}@${VERSION} try . --shared`,
+    check: `npx -y ${PACKAGE_NAME}@${VERSION} check .`,
+    test: `npx -y ${PACKAGE_NAME}@${VERSION} test .`,
+  });
+  assert.ok(existsSync(join(ferns, "box", "plants.html")) && existsSync(join(ferns, ".gitignore")));
+  // Its type check finds the core where this version keeps it.
+  const local = readFileSync(join(ferns, ".archipelago", "tsconfig.json"), "utf8");
+  assert.ok(local.includes(core.replaceAll("\\", "/")));
+
+  const checked = await sdk(ferns, "check");
+  assert.equal(checked.code, 0, checked.out);
+  assert.match(checked.out, /its imports and types are fine/);
+  assert.doesNotMatch(checked.out, /copying the core/);
+  const tested = await sdk(ferns, "plugins", "test", ".");
+  assert.equal(tested.code, 0, tested.out);
+  assert.match(tested.out, /pass 4\b/);
+});
+
+test("it says what it takes, and new wants a folder", async () => {
+  const usage = await sdk(tmp, "build");
+  assert.equal(usage.code, 1);
+  assert.match(usage.out, /new <dir> \| try \[dir\] \[--firm <address>\]/);
+  const noDir = await sdk(tmp, "new");
+  assert.equal(noDir.code, 1);
+  assert.match(noDir.out, /say where/);
+  const version = await sdk(tmp, "--version");
+  assert.equal(version.out.trim(), VERSION);
+});

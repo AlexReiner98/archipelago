@@ -26,6 +26,7 @@ been run here. Paths are from the folder you run it in.
 | `plugins test <dir>` | Runs its tests: each `*.test.ts` in `test/` or `tests/` |
 | `plugins new <dir> --shared` | The same sample, written for a map a team shares: a server side that runs at a distance and a `box` view ([below](#for-a-shared-map)) |
 | `plugins try <dir> --shared` | Opens it as a team's map runs a member's plugin: its server side in a process of its own, its views as boxes |
+| `plugins try <dir> --firm <address>` | First reads a firm's shared map through its `/mcp` with your token, and says what its box will name the plugin ([below](#without-a-clone)); then as `--shared` |
 
 - **`new`** never writes over anything: the folder is new or empty, and
   isn't a link or inside this checkout. A name the map uses itself is
@@ -51,6 +52,46 @@ To keep a plugin on a map, add its folder:
 runs at a distance there, with `box` views and a short list of keys: make
 it with `new --shared`, and see
 [Plugins for a shared map](../guide/shared-maps.md) before you write it.
+
+## Without a clone
+
+A firm's member who has only Node makes, tries, checks and tests a plugin
+for the firm's shared map with the SDK package, `archipelago-sdk`
+([package/README.md](package/README.md)):
+
+```
+npx archipelago-sdk new ferns
+cd ferns
+npm run try                                  # plugins try . --shared
+npm run check
+npm test
+npm run try -- --firm https://<the host>     # reads the firm's map first, with ARCHIPELAGO_TOKEN
+```
+
+- **The package** is built from this checkout by
+  [scripts/sdk-package.ts](../scripts/sdk-package.ts): its bin
+  ([package/bin.mjs](package/bin.mjs)) and the core's files that Git tracks
+  (`app`, `bin`, `plugins`, `runtime`, `scripts`, `sdk`, `spec` and the
+  lock file), no tests, guide or data. Node strips no types under
+  node_modules, so the first run of a version copies the core to
+  `~/.archipelago/core/<version>` and runs `npm ci --ignore-scripts`
+  there ([package/core.mjs](package/core.mjs)). The bin runs this core's
+  own `plugins new|try|check|test`.
+- **`new`** is `plugins new --shared --run "npx -y archipelago-sdk@<version>"`:
+  the folder's package.json scripts run that version, so it keeps its core.
+  `try` is always `--shared`.
+- **`try --firm <address>`** ([firm.ts](firm.ts)) reads the firm's map
+  through `<address>/mcp` with the token in `ARCHIPELAGO_TOKEN` (or the
+  variable `--token-env` names): `initialize` and `tools/list` only. It
+  says the name the firm's box gives the plugin, from the repository the
+  folder pushes to (`origin`), when that isn't the folder's, and the
+  actions named after it the map declares already. Then it tries the
+  folder as `try --shared` does. A token reaches a host's `/mcp` and
+  `/hook`, not its bridge, so the plugin never runs on the firm's map from
+  here: only from the firm's box.
+- **Publishing** it is the owner's step: `node scripts/sdk-package.ts <out>
+  --version <v> --pack` makes the tarball. Its name is a constant there
+  (`PACKAGE_NAME`).
 
 ## For a shared map
 
@@ -164,6 +205,9 @@ The SDK isn't part of the spec's editions, and may change until a second
 real plugin uses it. Each change to what a plugin imports is listed here.
 
 - **28 Nov 2026:** the first version.
+- **7 Dec 2026:** the SDK package (`archipelago-sdk`), for a member with no
+  clone; `try --firm`; `new --run`, and a shared plugin's package.json
+  scripts (`npm run try`, `npm run check`, `npm test`).
 - **6 Dec 2026:** a plugin for a shared map: `new` and `try` take
   `--shared`, `archipelago/sdk/remote.ts` gives its types (`BoxCheck`),
   `testMap` takes `{ shared: true }`, and a box view's scripts are checked.
