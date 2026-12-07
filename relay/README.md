@@ -33,7 +33,7 @@ so its worktrees count as it. A folder outside git takes the default map.
 
 ## The route
 
-1. The repository's own entry in `connections.json`: a map, or `off`.
+1. The repository's own entry in `<home>/connections.json`: a map, or `off`.
 2. Else the default map: the switch, `<home>/current`.
 3. Else none.
 

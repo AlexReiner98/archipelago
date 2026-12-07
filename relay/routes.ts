@@ -17,7 +17,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, join, posix, win32 } from "node:path";
 import { currentOf, homeOf, MAP_NAME } from "../plugins/claude-code/registry.ts";
 
 export const OFF = "off";
@@ -68,7 +68,9 @@ export function remoteKey(url: string): string {
 
 /** A folder's own key: `dir:` and its path, forward slashes, lower case on Windows. */
 export function folderKey(path: string, platform = process.platform): string {
-  const p = (isAbsolute(path) ? path : resolve(path)).replace(/\\/g, "/");
+  // The given platform's rules, not this machine's: a Windows path is absolute only to Windows.
+  const rules = platform === "win32" ? win32 : posix;
+  const p = (rules.isAbsolute(path) ? path : rules.resolve(path)).replace(/\\/g, "/");
   return `dir:${platform === "win32" ? p.toLowerCase() : p}`;
 }
 
