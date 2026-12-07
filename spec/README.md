@@ -10,7 +10,7 @@ This is **edition 20**. A capability that came after edition 1 shows the edition
 | Contract | Capabilities | What it is |
 |---|---|---|
 | [graph](graph.md) | `graph.read` `graph.watch` `graph.stage` `graph.commit` `graph.all` (12) `graph.scoped` (13) `graph.reads` (13) `graph.forget` (15) `graph.sight` (18) | The graph plugin stores items and links. |
-| [action](action.md) | `action.register` `action.list` `action.invoke` `action.attest` (11) `action.refusals` (13) | Every change goes through a declared action, whether a person or an agent makes it. |
+| [action](action.md) | `action.register` `action.list` `action.invoke` `action.attest` (11) `action.refusals` (13) `action.guard` (20) | Every change goes through a declared action, whether a person or an agent makes it. |
 | [agent](agent.md) | `agent.node` `agent.tree` `agent.run` `agent.facts` (5) `agent.gate` (5) | Everything the map says to an agent and everything the agent does passes through one service. |
 | [exchange](exchange.md) | `exchange.append` `exchange.read` `exchange.watch` `exchange.person` (17) | One event for each thing that passes between the map and an agent. |
 | [slot](slot.md) | `slot.declare` `slot.fill` `slot.read` `slot.arrange` (8) | How the UI is put together out of plugins. |
@@ -20,7 +20,7 @@ This is **edition 20**. A capability that came after edition 1 shows the edition
 | [profile](profile.md) | `profile.read` (5) `profile.hears` (11) | Not every node fits every run. |
 | [loader](loader.md) | `loader.tree` (7) `loader.entries` (13) | The config tree as a capability. |
 | [vault](vault.md) | `vault.seal` (15) `vault.forget` (15) `vault.forgotten` (15) `vault.store` (15) | Content is sealed per item, so an item can be forgotten while the change set log stays add-only, and every store of a map is encrypted at rest. |
-| [share](share.md) | `share.can` (18) | Who may see and change what on a map. |
+| [share](share.md) | `share.can` (18) `share.condition` (20) | Who may see and change what on a map. |
 | [box](box.md) | (a format) | A plugin's page code the map doesn't trust, in a sandboxed frame. |
 | [changeset](changeset.md) | (a format) | A change, written in full. |
 | [effect](effect.md) | (a format) | What a plugin does outside the map, declared so it can be shown before it happens. |
@@ -43,7 +43,10 @@ Edition 20, proposed and not accepted yet (#118), adds roles
 ([share](share.md), "Roles"): items on the map, actors of the flavour
 `role`, whose grants `{ can, on, when }` give their members a level on an
 item and its parts or on every item of a kind, under a condition on its
-fields that the database tests on every read.
+fields that the database tests on every read. A grant of an action holds
+it, so only those given it may run it, checked before it runs by a guard
+(`action.guard`, [action](action.md)); plugins add kinds of condition in
+code with `share.condition`, for acting and writing, never seeing.
 Edition 19, proposed and not accepted yet (#113), adds the host's links to the
 frame format: a host that serves the map's page beside pages of its own
 gives the frame a few links to them, as the config `links` of the entry

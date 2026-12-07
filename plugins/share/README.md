@@ -8,7 +8,7 @@ every person, agent and plugin.** It also enforces what roles grant
 
 | File | Runs | What it is |
 |---|---|---|
-| [index.ts](index.ts) | server | Three kinds of link, the flavour `group`, the database's functions and policy (roles' grants and their conditions included), a check on every change set, six actions, `share.can`. Injects `graph.db`, `graph.stage`, `graph.read`, `action.register`, `types.define` |
+| [index.ts](index.ts) | server | Three kinds of link, the flavour `group`, the database's functions and policy (roles' grants and their conditions included), a check on every change set, six actions, `share.can`. `share.condition`, a guard on every call. Injects `graph.db`, `graph.stage`, `graph.read`, `action.register`, `action.guard`, `types.define` |
 | [when.ts](when.ts) | both | Conditions on fields: checked, tested and said in words, the same on the server and the page |
 | [view.ts](view.ts) | page | **Share…** on the item page: who can see it and why (directly, or through what it is part of). Injects `here.read`, `slot.fill`, `action.invoke` |
 | [sight-view.ts](sight-view.ts) | page | On each plugin's page in Plugins, **Whose items it sees**: on the server, what the person asking sees, and every item when it works on its own; in the page, what you see; a box, what is shared with its agent `box:<folder>`. Injects `slot.fill` |
@@ -63,6 +63,18 @@ Each is one change set, undone like any (`history.undo`).
   `>=`, `in`, `$me`, `$my.<field>`, on the item's own fields only.
   `test/share.test.ts` reads each kind of test both in the database and
   in [when.ts](when.ts), and holds them alike.
+- **Acting.** A guard (`action.guard`) asks before each call runs: an
+  action a role's grant names, by name or prefix, is held, and runs only
+  for those a grant gives it, where its `on` reaches the target (the
+  input's `id`, else `item`) and its `when` holds of the target and the
+  input (`input.<name>`, `links.<type>`, `$check`). The refusal names the
+  roles the caller is in and what each needs, never another role or an
+  item. Share's own actions aren't held. What a granted action writes
+  isn't checked against levels.
+- **Conditions in code.** `share.condition` registers a kind of condition
+  a plugin writes (`books.within_limit`), named in a `when` with
+  `$check`; it is tested on acting and writing, never on seeing. `holds`
+  tests a whole condition as acting does, for the rule plugin.
 - **Links.** A link is seen when both its ends are. A `shared_with` is
   seen by those it names and those who may share its item; a `member_of`
   by the member and those who may share the group; an `acts_for` by the
@@ -72,7 +84,8 @@ Each is one change set, undone like any (`history.undo`).
   made), a new `part_of` needs `add` on the whole, any other new link sight
   of both ends, and an access link `share`. A refusal (`share.denied`)
   names the item and what was needed. A change to a role, or to a rule
-  (plugins/rule), is refused unless the map's owners make it. A trigger keeps who made each item
+  (plugins/rule), is refused unless the map's owners make it, or a grant
+  gives its actor `role.*` (or `rule.*`). A trigger keeps who made each item
   (a table beside the items), from the change set's actor.
 - **Change sets.** `since`, `watch` and the journal give a restricted
   caller only the facts on what it sees (spec/graph.md, "Who may read").

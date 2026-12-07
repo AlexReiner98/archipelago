@@ -11,6 +11,7 @@ conditions; admins make roles, and both can be undone.
 | Capability | What it is |
 |---|---|
 | `share.can` (18) | The highest level the caller has on each item, or none |
+| `share.condition` (20) | Kinds of condition written in code, for acting and writing; a condition tested |
 
 ## The links
 
@@ -78,6 +79,33 @@ A condition (`When` in share.ts) is an object every key of which must hold:
   `links.<type>`, how many links of that type lead from the item, and
   `$check`, a condition a plugin registered in code (`share.condition`).
   Conditions in code apply to acting and writing, never to seeing.
+
+## Acting (edition 20)
+
+An action a grant names, by its name or a prefix, is **held**: only those a
+grant gives it may run it, where the grant's `on` reaches the action's
+target (the item its input names as `id`, else `item`) and its `when` holds
+of the target and the input. The action layer asks before the action runs
+(`action.guard`, spec [action](action.md)). An action no grant names runs
+as before, for anyone, limited by what they may see and change. Owners and
+plugins working on their own run any. An agent acting for a person has the
+person's grants of actions only when it was lent `edit` or more.
+
+A refusal says, in words, what the roles the caller is in would need:
+"“Approve an invoice” is for Approvers, on any invoice, when amount under
+10,000." It never names a role the caller is not in, or an item.
+
+What an action run under its grant writes is not checked against the
+caller's levels: its target and condition were checked before it ran, and
+the action writes as it says. Rules still apply. Share's own actions
+(`share.*`) are never held: each checks what its caller may share. A grant
+of `share.*` lets its members share whatever they see.
+
+A plugin adds kinds of condition with `share.condition`: a name starting
+with its id, words that read after "when", and a test given who acts, who
+they are (`me`, `my`), the action and input, and the item. A grant or a
+rule names it with `$check`: `{ "$check": "books.within_limit" }`. A
+condition no plugin registers now never holds.
 
 ## Who sees what
 

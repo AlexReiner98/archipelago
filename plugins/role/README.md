@@ -21,6 +21,9 @@ agents, groups and other roles, so roles nest.
 | `{ can: "edit", on: { item: "w_books" } }` | Members edit the books and everything part of them |
 | `{ can: "edit", on: { kind: "invoice" }, when: { maker: "$me" } }` | Members edit the invoices whose `maker` is them |
 | `{ can: "see", on: { kind: "invoice" }, when: { client: { in: "$my.clients" } } }` | Members see the invoices of the clients on their own `clients` field |
+| `{ can: "books.approve", on: { kind: "invoice" }, when: { amount: { "<": 10000 } } }` | Only members approve invoices, and only under 10,000 |
+| `{ can: "books.pay", on: { kind: "invoice" }, when: { "links.approved_by": { ">=": 2 } } }` | Members pay an invoice once it has two approvals |
+| `{ can: "role.*" }` | Members make and change roles |
 
 Conditions are said in [spec/share.md](../../spec/share.md),
 "Conditions". A grant on seeing names the item's own fields only.
@@ -28,8 +31,8 @@ Conditions are said in [spec/share.md](../../spec/share.md),
 ## Actions
 
 Each is one change set, undone like any (`history.undo`). Only the map's
-owners run them; a change to a role written any other way is refused by
-share's check.
+owners, and those a grant gives `role.*`, run them; a change to a role
+written any other way is refused by share's check.
 
 | Action | Does |
 |---|---|

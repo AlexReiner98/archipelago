@@ -10,7 +10,7 @@ import type { ActionInvoke, ActionRefusals, Outcome } from "../spec/action.ts";
 import type { Committed, Fact } from "../spec/changeset.ts";
 import type { Actor, Json } from "../spec/common.ts";
 import type { GraphRead, GraphWatch, Item } from "../spec/graph.ts";
-import type { ShareCan } from "../spec/share.ts";
+import type { ShareCan, ShareCondition } from "../spec/share.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
 import action from "../plugins/action/index.ts";
@@ -48,6 +48,29 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
     apply(ctx) {
       // Northwind's invoices: a kind of work with an amount and a client.
       ctx.get<{ flavour(d: unknown): void }>("types.define").flavour({ name: "invoice", base: "work", doc: "A bill.", fields: { amount: { kind: "number" }, client: { kind: "text" } } });
+      // Books, as a plugin of its own would have them: approving an invoice and paying it, and a condition in code.
+      const register = ctx.get<{ register(d: unknown): void }>("action.register");
+      const graphRead = ctx.get<GraphRead>("graph.read");
+      register.register({
+        name: "probe.approve",
+        title: "Approve an invoice",
+        input: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        async run(input: { id: string }, call: { caller: { actor?: { id: string } }; write(f: Fact[]): void }) {
+          const [it] = await graphRead.get([input.id]);
+          if (!it) throw new Error(`${input.id} isn't there`);
+          call.write(link(`ap_${input.id}_${(call.caller.actor?.id ?? "x").replace(/\W/g, "")}`, "approved_by", input.id, call.caller.actor?.id ?? "plugin:probe"));
+          return null;
+        },
+      });
+      register.register({
+        name: "probe.pay",
+        title: "Pay an invoice",
+        input: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        async run(input: { id: string }, call: { write(f: Fact[]): void }) {
+          call.write([["+", input.id, "paid", true]]);
+          return null;
+        },
+      });
       ctx.get<{ register(d: unknown): void }>("action.register").register({
         name: "probe.facts",
         title: "Write facts",
@@ -59,7 +82,18 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
       });
     },
   };
-  const asks: Plugin = { id: "asks", inject: ["share.can"], apply() {} };
+  // Asks share what people may do, and registers a condition in code, as a plugin like Books would.
+  const asks: Plugin = {
+    id: "asks",
+    inject: ["share.can", "share.condition"],
+    apply(ctx) {
+      ctx.get<ShareCondition>("share.condition").register({
+        name: "asks.within_limit",
+        title: "within their approval limit",
+        test: ({ item, my }) => typeof item?.fields.amount === "number" && my.some((m) => typeof m.limit === "number" && (item.fields.amount as number) <= m.limit),
+      });
+    },
+  };
   const modules: Record<string, Plugin> = { graph, action, types, work, record, actor, links, items, share, role, history, probe, asks };
   const tree: Entry[] = ["graph", "action", "types", "work", "record", "actor", "links", "items", "share", "role", "history", "probe", "asks"].map((id) => ({
     id,
@@ -595,6 +629,93 @@ test("a condition means the same in the database as in code: each kind of test, 
     }
     assert.equal(sayWhen({ amount: { "<": 10_000 }, status: "draft", maker: "$me" }), "amount under 10,000, status is draft and maker is you");
     assert.equal(sayWhen({ "links.approved_by": { "<": 2 } }), "fewer than 2 approved_by links");
+  } finally {
+    await m.stop();
+  }
+});
+
+// ---- Grants on actions (issue #118, step 2).
+
+test("grants on actions: Approvers approve under 10,000, refused over it in their words; held from everyone else; owners run any", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    await invoices(m);
+    // Before any grant names it, anyone who sees the invoice may run it.
+    assert.equal(await m.refused(ARI, "probe.pay", { id: "w_inv7" }), "ok");
+    const approvers = (await m.ok(OLIVE, "role.make", {
+      title: "Approvers",
+      grants: [
+        { can: "see", on: { kind: "invoice" }, when: { amount: { "<": 10_000 } } },
+        { can: "probe.approve", on: { kind: "invoice" }, when: { amount: { "<": 10_000 } } },
+      ],
+    })).role as string;
+    await m.ok(OLIVE, "role.join", { actor: ARI, role: approvers });
+    assert.equal(await m.refused(ARI, "probe.approve", { id: "i_small" }), "ok");
+    assert.equal((await m.read(ARI).links("i_small", { type: "approved_by", dir: "out" })).items.length, 1);
+    const big = await m.invoke(ARI, "probe.approve", { id: "i_big" });
+    assert.ok(!big.ok && big.refused.code === "share.denied", JSON.stringify(big));
+    assert.equal(big.refused.message, "“Approve an invoice” is for Approvers, on any invoice, when amount under 10,000.");
+    // Held: Sam is in no role that grants it, and is told so without a role's name.
+    const sam = await m.invoke(SAM, "probe.approve", { id: "r_h_sam" });
+    assert.ok(!sam.ok && /you are in none of them/.test(sam.refused.message) && !/Approvers/.test(sam.refused.message), JSON.stringify(sam));
+    // An item he can't see and one that isn't there are refused alike.
+    const [a, b] = [await m.invoke(SAM, "probe.approve", { id: "r_h_tess" }), await m.invoke(SAM, "probe.approve", { id: "r_none" })];
+    assert.deepEqual(a.ok ? null : a.refused.message, b.ok ? null : b.refused.message);
+    // The owner runs any.
+    assert.equal(await m.refused(OLIVE, "probe.approve", { id: "i_big" }), "ok");
+    // A prefix grants a plugin's actions: probe.* to Shareholders lets Sam pay, and approve, wherever he may.
+    const payers = (await m.ok(OLIVE, "role.make", { title: "Payers", grants: [{ can: "probe.*", on: { item: "r_h_sam" } }] })).role as string;
+    await m.ok(OLIVE, "role.join", { actor: "g_sh", role: payers });
+    assert.equal(await m.refused(SAM, "probe.approve", { id: "r_h_sam" }), "ok");
+    assert.equal(await m.refused(SAM, "probe.pay", { id: "r_val" }), "share.denied", "on reaches his holding only");
+    // An agent lent only see doesn't act with its person's grants.
+    const AGENT = "agent:ari-helper";
+    await m.ok(OLIVE, "probe.facts", { facts: node(AGENT, "actor", "Ari's agent", { kind: "agent", status: "active" }) });
+    await m.ok(ARI, "share.act_for", { agent: AGENT, can: "see" });
+    assert.equal(await m.refused(AGENT, "probe.approve", { id: "i_small" }), "share.denied");
+    await m.ok(ARI, "share.act_for", { agent: AGENT, can: "edit" });
+    assert.equal(await m.refused(AGENT, "probe.approve", { id: "i_small" }), "ok");
+    assert.deepEqual(m.errors, []);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("grants on actions: input., links. and a condition a plugin wrote in code; role.* lets an admin change roles", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    await invoices(m);
+    await m.ok(OLIVE, "probe.facts", { facts: [["+", UMA, "limit", 5000], ["+", TESS, "limit", 3000]] });
+    const limited = (await m.ok(OLIVE, "role.make", {
+      title: "Limited approvers",
+      grants: [
+        { can: "see", on: { kind: "invoice" } },
+        { can: "probe.approve", on: { kind: "invoice" }, when: { $check: "asks.within_limit" } },
+        { can: "probe.pay", on: { kind: "invoice" }, when: { "links.approved_by": { ">=": 1 } } },
+      ],
+    })).role as string;
+    await m.ok(OLIVE, "role.join", { actor: UMA, role: limited });
+    await m.ok(OLIVE, "role.join", { actor: TESS, role: limited });
+    assert.equal(await m.refused(UMA, "probe.approve", { id: "i_small" }), "ok", "4,200 is within Uma's 5,000");
+    const tess = await m.invoke(TESS, "probe.approve", { id: "i_small" });
+    assert.ok(!tess.ok && tess.refused.message === "“Approve an invoice” is for Limited approvers, on any invoice, when within their approval limit.", JSON.stringify(tess));
+    // Paying needs an approval first: counted on the map.
+    assert.equal(await m.refused(TESS, "probe.pay", { id: "i_big" }), "share.denied");
+    assert.equal(await m.refused(TESS, "probe.pay", { id: "i_small" }), "ok");
+    // A grant of role.* lets its members change roles, which no one else may.
+    const keepers = (await m.ok(OLIVE, "role.make", { title: "Role keepers", grants: [{ can: "role.*" }] })).role as string;
+    await m.ok(OLIVE, "role.join", { actor: ARI, role: keepers });
+    const made = await m.invoke(ARI, "role.make", { title: "Clerks" });
+    assert.ok(made.ok, JSON.stringify(made));
+    const granted = await m.invoke(ARI, "role.grant", { role: (made as unknown as { output: { role: string } }).output.role, can: "see", on: { kind: "invoice" } });
+    assert.ok(granted.ok, JSON.stringify(granted));
+    assert.equal(await m.refused(SAM, "role.make", { title: "Mine" }), "share.denied");
+    // And undo what they did.
+    assert.equal(await m.refused(ARI, "history.undo", { change: (granted as { change: string }).change }), "ok");
+    assert.equal(await m.refused(ARI, "history.undo", { change: (made as { change: string }).change }), "ok");
+    assert.deepEqual(m.errors, []);
   } finally {
     await m.stop();
   }

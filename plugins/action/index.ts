@@ -1,8 +1,9 @@
 /**
  * The action plugin: the one way anyone changes anything. Provides
  * action.register, action.list, action.invoke, action.attest (edition
- * 11: a change on a test's word) and action.refusals (edition 13: the
- * record of every refused call) (spec/action.md), and is the only plugin
+ * 11: a change on a test's word), action.refusals (edition 13: the
+ * record of every refused call) and action.guard (edition 20: checks a
+ * call passes before it runs) (spec/action.md), and is the only plugin
  * given graph.commit. An input that doesn't fit its action's schema is
  * refused with how to fix it (input.ts, edition 11).
  *
@@ -11,7 +12,7 @@
  * writes, with the actions it calls, is one change set, committed when the
  * outermost action returns, or nothing at all.
  */
-import type { ActionAttest, ActionContext, ActionDef, ActionInfo, ActionInvoke, ActionList, ActionRefusals, ActionRegister, Outcome } from "../../spec/action.ts";
+import type { ActionAttest, ActionContext, ActionDef, ActionGuard, ActionInfo, ActionInvoke, ActionList, ActionRefusals, ActionRegister, GuardCall, Outcome } from "../../spec/action.ts";
 import type { Fact } from "../../spec/changeset.ts";
 import type { Actor, Authority, Caller, Dispose, Json, Refusal } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
@@ -65,6 +66,8 @@ const action: Plugin<ActionConfig> = {
     const commit = ctx.get<GraphCommit>("graph.commit");
     const graph = ctx.get<GraphRead>("graph.read");
     const actions = new Map<string, Registered>();
+    /** Checks every outermost call passes before its action runs (edition 20). */
+    const guards = new Set<(call: GuardCall) => void | Promise<void>>();
     const watchers = new Set<() => void>();
     const changed = () => {
       for (const on of [...watchers]) {
@@ -122,12 +125,16 @@ const action: Plugin<ActionConfig> = {
         const facts: Fact[] = [];
         /** The set the reserved undo action undid in this call, for the header's `undoes`. */
         let undoes: string | undefined;
+        let depth = 0;
         const run = async (name: string, input: Json): Promise<Json> => {
           const r = actions.get(name);
           if (!r) throw new Refused({ code: "action.unknown", message: `No action ${name} is registered now.`, by: { plugin: "action" } });
           // An input that doesn't fit the declared schema: what to fix, and the input fixed (edition 11).
           const wrong = check(r.def.input, input);
           if (wrong) throw new Refused({ code: "action.input", message: message(name, wrong), by: { plugin: "action" }, detail: wrong as unknown as Json });
+          // The outermost action only: what it calls is its own doing.
+          if (!depth) for (const g of [...guards]) await g({ action: name, title: r.def.title, input, caller });
+          depth++;
           const actx: ActionContext = {
             caller,
             authority: call.authority,
@@ -162,6 +169,15 @@ const action: Plugin<ActionConfig> = {
           return { ok: false, refused: refusalOf(err, call.action) };
         }
     };
+
+    ctx.provide<ActionGuard>("action.guard", (_caller, from) => ({
+      guard(check): Dispose {
+        return from.effect(() => {
+          guards.add(check);
+          return () => guards.delete(check);
+        });
+      },
+    }));
 
     ctx.provide<ActionInvoke>("action.invoke", (caller: Caller) => ({
       invoke: async <O extends Json = Json>(call: { action: string; input: Json; authority: ActionContext["authority"]; reason: string }) => record(caller, call, await invoke<O>(caller, call)),

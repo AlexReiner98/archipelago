@@ -201,12 +201,35 @@ export interface ActionRefusals {
   watch(filter: RefusalFilter, on: (record: RefusalRecord) => void): Dispose;
 }
 
+/** What a guard is told of a call before its action runs (edition 20). */
+export interface GuardCall {
+  /** The action called, and its title, for words. */
+  action: string;
+  title: string;
+  /** The input, already checked against the action's schema. */
+  input: Json;
+  /** Who called, from the calling context. */
+  caller: Caller;
+}
+
+/**
+ * `action.guard`, edition 20: a check every call passes before its action
+ * runs. Only the outermost action of a call is guarded: the actions it
+ * calls are its own doing. A guard says no by throwing `Refused`; the call
+ * is then answered `{ ok: false }` and recorded, and nothing runs. The
+ * share plugin guards with what roles grant (spec/share.md, "Acting").
+ */
+export interface ActionGuard {
+  guard(check: (call: GuardCall) => void | Promise<void>): Dispose;
+}
+
 export interface Capabilities {
   "action.register": ActionRegister;
   "action.list": ActionList;
   "action.invoke": ActionInvoke;
   "action.attest": ActionAttest;
   "action.refusals": ActionRefusals;
+  "action.guard": ActionGuard;
 }
 
 export const capabilities: Capability[] = [
@@ -215,4 +238,5 @@ export const capabilities: Capability[] = [
   { key: "action.invoke", since: 1, doc: "Runs an action; everything it writes becomes one change set, applied or refused whole." },
   { key: "action.attest", since: 11, doc: "Runs an action on a test's word at a version: the change set's actor is the test, its authority the test's." },
   { key: "action.refusals", since: 13, doc: "The record of refused calls, newest first in bounded pages, and live: who called, what, and why it was refused." },
+  { key: "action.guard", since: 20, doc: "A check every call passes before its action runs, which may refuse it." },
 ];
