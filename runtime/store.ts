@@ -37,6 +37,11 @@
  *   query on a store (not on the transaction's `q`) made while that
  *   transaction awaits it waits forever. Inside `tx`, read and write only
  *   through `q`, or a store made `inTx(sql, q)`.
+ * - **Lean.** A map's PGlite runs with small buffers (`LEAN`): Postgres's
+ *   defaults are a server's, 128 MB of shared buffers for one, and a
+ *   process keeps wasm memory once it has touched it. Measured on Linux
+ *   (7 Dec 2026), a map with some content, working, used about 335 MB with
+ *   the defaults and about 210 MB with these, its writes as fast.
  */
 import { closeSync, existsSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -103,6 +108,16 @@ export interface Sql extends Query {
 
 /** How many times a transaction a concurrent writer conflicted with is run again. */
 export const RETRIES = 5;
+
+/**
+ * Postgres's settings for a map in PGlite: buffers sized for one map, not
+ * a server. Given as start parameters, after PGlite's own, so the folder's
+ * postgresql.conf is never rewritten.
+ */
+export const LEAN = ["shared_buffers=16MB", "wal_buffers=1MB", "work_mem=1MB", "maintenance_work_mem=8MB", "temp_buffers=1MB"];
+
+/** PGlite's options for a map: its start parameters with `LEAN`. */
+export const leanStart = (): { startParams: string[] } => ({ startParams: [...PGlite.defaultStartParams, ...LEAN.flatMap((s) => ["-c", s])] });
 
 const NAME = /^[a-z][a-z0-9_]{0,47}$/;
 
@@ -324,7 +339,7 @@ let memoryMaps = 0;
 async function dbAt(where: Where): Promise<{ db: Db; key?: string }> {
   if (where.url && where.dir) throw new Error("store: a map's database is at a url or in a folder, not both");
   if (!where.url && !where.dir) {
-    memory ??= PGlite.create().then(liteDb);
+    memory ??= PGlite.create(leanStart()).then(liteDb);
     return { db: await memory };
   }
   const key = where.url ? `url:${where.url}` : `dir:${resolve(where.dir!)}`;
@@ -338,7 +353,7 @@ async function dbAt(where: Where): Promise<{ db: Db; key?: string }> {
         throw new Error(`store: ${where.dir} is encrypted at rest: it opens only with its map's key, which the vault gives (spec/vault.md, Stores). Load the vault first, or open it with npm run vault.`);
       }
       const release = claimFolder(where.dir!, "runtime/store.ts");
-      db = (fs ? PGlite.create({ fs: fs() }) : PGlite.create(where.dir!)).then(
+      db = (fs ? PGlite.create({ fs: fs(), ...leanStart() }) : PGlite.create(where.dir!, leanStart())).then(
         (lite) => {
           const d = liteDb(lite);
           const end = d.end;
