@@ -23,6 +23,7 @@ import record from "../plugins/record/index.ts";
 import role, { ADMIN } from "../plugins/role/index.ts";
 import rule from "../plugins/rule/index.ts";
 import share from "../plugins/share/index.ts";
+import connect from "../plugins/connect/index.ts";
 import { holds, sayWhen } from "../plugins/share/when.ts";
 import { sayRole, sayWho } from "../plugins/share/view.ts";
 import { sayMembers, whenOf } from "../plugins/role/view.ts";
@@ -43,7 +44,7 @@ const HELPER = "agent:sam-helper";
 const person = (id: string): Actor => ({ id, kind: id.startsWith("agent:") ? "agent" : "person" });
 
 /** The plugins, with share's owners as given; a probe that writes raw facts as whoever it is told. */
-async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, string>) {
+async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, string>, more: { connect?: boolean } = {}) {
   const probe: Plugin = {
     id: "probe",
     inject: ["action.invoke", "action.register", "action.refusals", "graph.read", "graph.watch", "types.define"],
@@ -101,12 +102,15 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
       });
     },
   };
-  const modules: Record<string, Plugin> = { graph, action, types, work, record, actor, links, items, share, role, rule, history, probe, asks };
-  const tree: Entry[] = ["graph", "action", "types", "work", "record", "actor", "links", "items", "share", "role", "rule", "history", "probe", "asks"].map((id) => ({
+  const modules: Record<string, Plugin> = { graph, action, types, work, record, actor, links, items, share, role, rule, history, probe, asks, connect };
+  const ids0 = ["graph", "action", "types", "work", "record", "actor", "links", "items", "share", "role", "rule", "history", "probe", "asks", ...(more.connect ? ["connect"] : [])];
+  const tree: Entry[] = ids0.map((id) => ({
     id,
     plugin: `${id}.ts`,
     ...(id === "share" && owners ? { config: { owners, ...(agents ? { agents } : {}) } } : {}),
     ...(id === "role" && owners ? { config: { admin: true } } : {}),
+    // Behind a host: each member's folders are on their own machine, recorded, never written here.
+    ...(id === "connect" ? { config: { remote: true } } : {}),
   }));
   const rt = new Runtime();
   const errors: unknown[] = [];
@@ -139,7 +143,13 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
   const can = (who: string, ids: string[]) => loader.fiber("asks")!.ctx.intercept({ actor: person(who) }).get<ShareCan>("share.can").can(ids);
   /** The same tree without share, and what asks it. */
   const unshare = () => loader.apply(tree.filter((e) => e.id !== "share" && e.id !== "role" && e.id !== "rule" && e.id !== "asks"));
-  return { as, invoke, ok, refused, read, hears, ids, can, unshare, errors, stop: () => loader.apply([]) };
+  /** What the adapter asks, as a plugin: which agent a run in this folder, for this person, acts as. */
+  const runsAs = async (folder: string, person?: string): Promise<string | undefined> => {
+    const r = await loader.fiber("probe")!.ctx.get<ActionInvoke>("action.invoke").invoke({ action: "connect.runs_as", input: { folder, ...(person ? { person } : {}) }, authority: { of: "agent", basis: "test" }, reason: "test" });
+    assert.ok(r.ok, JSON.stringify(r));
+    return ((r as Extract<Outcome, { ok: true }>).output as { agent?: string }).agent;
+  };
+  return { as, invoke, ok, refused, read, hears, ids, can, unshare, runsAs, errors, stop: () => loader.apply([]) };
 }
 
 const node = (id: string, type: string, title: string, more: Record<string, Json> = {}): Fact[] => [
@@ -450,6 +460,60 @@ test("agents the config names act for their person: an agent on the machine has 
     await northwind(m);
     assert.deepEqual(m.ids(await m.read("agent:machine").get(FOUR)), m.ids(await m.read(SAM).get(FOUR)));
     assert.deepEqual(m.ids(await m.read("agent:other").get(FOUR)), [null, null, null, null]);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("a member's connected folder: its runs act for them, see and do what they may and no more; another's, or a lent one, never", async () => {
+  const m = await setup([OLIVE], undefined, { connect: true });
+  try {
+    await northwind(m);
+    const FOLDER = String.raw`C:\Users\me\northwind`;
+    // Sam connects a folder on his own computer: the connection, its agent, and the agent acting for him, in one set.
+    const out = (await m.ok(SAM, "connect.here", { folder: FOLDER })) as { connection: string; agent: string };
+    const agent = out.agent;
+    assert.equal(agent, `agent:${out.connection}`);
+    const [lent] = (await m.read(SAM).links(agent, { type: "acts_for", dir: "out" })).items;
+    assert.equal(lent?.to, SAM, "Sam sees whom his folder's runs act for");
+    assert.deepEqual(await m.ok(SAM, "connect.folder", { folder: FOLDER }), { folder: FOLDER, connected: true, writes: true, connection: out.connection, acts_for: SAM, acts_for_name: "sam", acts_for_you: true });
+    // The adapter's question: a run of Sam's in that folder, or below it, acts as the agent; Tess's there, as no one.
+    assert.equal(await m.runsAs("c:/users/me/northwind/src", SAM), agent);
+    assert.equal(await m.runsAs(FOLDER, TESS), undefined);
+    assert.equal(await m.runsAs(String.raw`C:\Users\me\elsewhere`, SAM), undefined);
+    assert.equal(await m.refused(SAM, "connect.runs_as", { folder: FOLDER }), "connect.plugins_only", "only the adapter asks");
+    // What it sees and may do is Sam's, no more.
+    assert.deepEqual(m.ids(await m.read(agent).get(FOUR)), m.ids(await m.read(SAM).get(FOUR)));
+    assert.deepEqual(await m.can(agent, ["r_val", "r_h_sam", "w_books", "w_plan"]), ["see", "see", null, null]);
+    assert.equal(await m.refused(agent, "items.set", { id: "r_val", fields: { value: 1 } }), "share.denied");
+    assert.equal(await m.refused(agent, "share.grant", { item: "r_h_sam", to: TESS, can: "see" }), "share.denied");
+    // Tess connects a folder of the same name on her machine: hers, apart. Her run there acts for her.
+    const tess = (await m.ok(TESS, "connect.here", { folder: FOLDER })) as { agent: string };
+    assert.notEqual(tess.agent, agent);
+    assert.equal(await m.runsAs(FOLDER, TESS), tess.agent);
+    assert.deepEqual(m.ids(await m.read(tess.agent).get(FOUR)), ["r_val", null, "r_h_tess", null]);
+    // Someone lends the agent more (Olive, the owner, her own rights): it no longer acts for Sam alone, so his runs act for no one.
+    const { link: more } = (await m.ok(OLIVE, "share.act_for", { agent })) as { link: string };
+    assert.equal(await m.runsAs(FOLDER, SAM), undefined, "a run never gains more than its person has");
+    await m.ok(OLIVE, "share.revoke", { link: more });
+    assert.equal(await m.runsAs(FOLDER, SAM), agent);
+    // Disconnected: the lending goes with it, and the agent sees nothing. Undone, it is back.
+    const away = await m.invoke(SAM, "connect.away", { folder: FOLDER });
+    assert.ok(away.ok, JSON.stringify(away));
+    assert.equal(await m.runsAs(FOLDER, SAM), undefined);
+    assert.deepEqual(m.ids(await m.read(agent).get(FOUR)), [null, null, null, null]);
+    await m.ok(SAM, "history.undo", { change: (away as { change: string }).change });
+    assert.equal(await m.runsAs(FOLDER, SAM), agent);
+    assert.deepEqual(m.ids(await m.read(agent).get(FOUR)), m.ids(await m.read(SAM).get(FOUR)));
+    // Sam takes the lending away himself (share.revoke): its runs act for no one, at once.
+    const [again] = (await m.read(SAM).links(agent, { type: "acts_for", dir: "out" })).items;
+    await m.ok(SAM, "share.revoke", { link: again!.id });
+    assert.equal(await m.runsAs(FOLDER, SAM), undefined);
+    assert.deepEqual(m.ids(await m.read(agent).get(FOUR)), [null, null, null, null]);
+    // A folder named as no full path is refused, in words.
+    assert.equal(await m.refused(SAM, "connect.here", { folder: "northwind" }), "connect.folder");
+    assert.equal(await m.refused(SAM, "connect.here", { folder: "C:\\" }), "connect.folder");
+    assert.deepEqual(m.errors, []);
   } finally {
     await m.stop();
   }

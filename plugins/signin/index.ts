@@ -13,7 +13,8 @@
  * A session stands only while its account does: each request checks the
  * account is current and its person active, so a removal (or an undone
  * invite) ends every session of theirs, and the bridge closes their streams
- * at once. Owners, named by email in config, may invite and remove, as may
+ * at once. A removal also takes away every `acts_for` that leads to them, so
+ * no agent, a connected folder's runs included, keeps acting for them. Owners, named by email in config, may invite and remove, as may
  * the person at a machine's own page (`person:owner`) and plugins themselves;
  * an owner without an account is invited when the plugin loads.
  *
@@ -26,6 +27,8 @@ import type { Fact } from "../../spec/changeset.ts";
 import type { Actor, Caller, Id, Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
 import type { GraphRead, GraphWatch, Item } from "../../spec/graph.ts";
+import { LIMIT_MAX } from "../../spec/graph.ts";
+import { LINKS } from "../../spec/share.ts";
 import type { FlavourDef, LinkDef, TypesDefine } from "../../spec/types.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import type { Where } from "../../runtime/store.ts";
@@ -37,6 +40,7 @@ import { secret, SignInStore } from "./store.ts";
 
 export const ACCOUNT = "account";
 export const ACCOUNT_OF = "account_of";
+const ACTS_FOR = LINKS.actsFor;
 
 export const ACCOUNT_DEF: FlavourDef = {
   name: ACCOUNT,
@@ -193,7 +197,7 @@ const signin: Plugin<SignInConfig> = {
     register.register({
       name: "signin.remove",
       title: "Remove someone from this map",
-      doc: "Takes away their account and its link and makes their person inactive, in one change set: every session of theirs ends at once. Their person and what they made stay. Undone like any change, which lets them sign in again. Owners only; not yourself.",
+      doc: "Takes away their account and its link, and every lending of their rights to an agent (acts_for), and makes their person inactive, in one change set: every session of theirs ends at once, and their connected folders' runs act for no one. Their person and what they made stay. Undone like any change, which lets them sign in again. Owners only; not yourself.",
       input: { type: "object", properties: { person: { type: "string", description: "person:<email>" } }, required: ["person"] },
       async run(input, actx) {
         mustManage(actx);
@@ -201,8 +205,10 @@ const signin: Plugin<SignInConfig> = {
         if (actx.caller.actor?.id === personOf(email)) throw new Refused({ code: "signin.self", message: "You can't remove yourself: ask another owner.", by: { plugin: "signin" } });
         const [person, account, link] = await graph.get([personOf(email), accountOf(email), linkOf(email)]);
         if (!person || !account) throw new Refused({ code: "signin.not_invited", message: `${email} has no account on this map.`, by: { plugin: "signin" } });
+        // The agents that act for them stop with them: their connected folders' runs among them. Undo gives them back.
+        const lent = (await graph.links(person.id, { type: ACTS_FOR, dir: "in" }, { limit: LIMIT_MAX })).items;
         const facts: Fact[] = [];
-        for (const it of [account, link]) {
+        for (const it of [account, link, ...lent]) {
           if (!it) continue;
           facts.push(["-", it.id, "type", it.type]);
           for (const [k, v] of Object.entries(it.fields)) facts.push(["-", it.id, k, v]);

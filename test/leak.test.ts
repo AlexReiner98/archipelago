@@ -106,6 +106,7 @@ const probe: Plugin = {
 let loader: Loader;
 let rt: Runtime;
 let port = 0;
+let adapter = 0;
 const errors: unknown[] = [];
 
 /** An action called in the server as a person, as the bridge would. */
@@ -174,7 +175,10 @@ before(async () => {
     if (e.id === "share") return { ...e, config: { owners: [OLIVE] } };
     if (e.id === "role") return { ...e, config: { admin: true } };
     if (e.id === "bridge") return { ...e, config: { ...(e.config as object), port: 0, personHeader: "X-Archipelago-Person", onListen: (n: number) => (port = n) } };
-    if (e.id === "claude-code") return { ...e, config: { ...(e.config as object), port: 0, onListen: () => {} } };
+    // Claude Code's adapter behind the same host: the person on each request, as the bridge has it.
+    if (e.id === "claude-code") return { ...e, config: { ...(e.config as object), port: 0, personHeader: "X-Archipelago-Person", onListen: (n: number) => (adapter = n) } };
+    // Behind a host, a member's folders are on their own machine: connecting one records whom its runs act for.
+    if (e.id === "connect") return { ...e, config: { ...(e.config as object), remote: true } };
     return e;
   });
   tree.push({ id: "probe", plugin: "mem:probe" });
@@ -185,6 +189,8 @@ before(async () => {
   await rt.settle();
   for (let i = 0; i < 200 && !port; i++) await new Promise((r) => setTimeout(r, 50));
   assert.ok(port, "the bridge listens");
+  for (let i = 0; i < 200 && !adapter; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(adapter, "the adapter listens");
   await olive(NORTHWIND, "Northwind set up");
   await olive([["-", "r_h_tess", "value", 25], ["+", "r_h_tess", "value", 20]], "secret: Tess sold some");
   await olive([["-", "r_val", "value", 12_000_000], ["+", "r_val", "value", 13_000_000]], "Valuation, Jan 2027");
@@ -326,6 +332,68 @@ test("every watch, as Sam, hears nothing of what he can't see, and hears what he
   assert.ok(heard.includes("14000000"), "Sam hears the valuation change");
   clean("the watches", JSON.parse(JSON.stringify(heard)));
   for (const s of ["Sell to Tess's buyer", "15]", "secret: Tess sold more", "Northwind set up, again"]) check(!heard.includes(s), `the watches gave Sam ${s}`);
+  none();
+});
+
+/** A Claude Code run, as its hooks and its own MCP server reach the adapter, for a person a host in front names. */
+function runOf(who: string, session: string, cwd: string) {
+  const as = { "x-archipelago-person": who, "content-type": "application/json" };
+  const hook = async (input: Record<string, unknown>) => {
+    const r = await fetch(`http://127.0.0.1:${adapter}/hook`, { method: "POST", headers: as, body: JSON.stringify({ session_id: session, cwd, ...input }) });
+    assert.equal(r.status, 200, await r.clone().text());
+    return r.json();
+  };
+  let n = 0;
+  return {
+    start: () => hook({ hook_event_name: "SessionStart", source: "startup" }),
+    /** The map's get tool, as the run calls it: the ids it is given. */
+    async get(ids: string[]): Promise<string[]> {
+      const use = `tu_${session}_${++n}`;
+      await hook({ hook_event_name: "PreToolUse", tool_name: "mcp__archipelago__get", tool_input: { ids }, tool_use_id: use });
+      const r = await fetch(`http://127.0.0.1:${adapter}/mcp`, {
+        method: "POST",
+        headers: { ...as, accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: n, method: "tools/call", params: { name: "get", arguments: { ids, links: false }, _meta: { "claudecode/toolUseId": use } } }),
+      });
+      const out = (await r.json()) as { result?: { content?: { text: string }[] } };
+      const text = out.result?.content?.[0]?.text ?? "{}";
+      const got = JSON.parse(text) as { items: { id: string }[]; missing?: string[] };
+      // Nothing it can't reach is told apart from nothing at all: each id it doesn't get is missing.
+      assert.equal(got.items.length + (got.missing?.length ?? 0), ids.length, text);
+      return got.items.map((i) => i.id);
+    },
+  };
+}
+
+/** An action called at the bridge as Sam: its outcome. */
+const act = async (action: string, input: unknown): Promise<Outcome> =>
+  ((await call("action.invoke", "invoke", [{ action, input, authority: { of: "human", basis: "test" }, reason: "try" }])) as { value: Outcome }).value;
+
+test("a run in a folder Sam connected reaches only what Sam can; Tess's there, or his in a folder he never connected, nothing; revoking ends it", async () => {
+  const FOLDER = String.raw`C:\Users\me\northwind`;
+  const WANT = ["r_val", "r_h_sam", HIDDEN, "w_plan"];
+  // Sam connects the folder on his own computer, from the page, as the bridge carries it.
+  const made = await act("connect.here", { folder: FOLDER });
+  assert.ok(made.ok, JSON.stringify(made));
+  const { agent } = made.output as { agent: string };
+  const sams = runOf(SAM, "leak-run-sam", `${FOLDER}\\src`);
+  await sams.start();
+  assert.deepEqual((await sams.get(WANT)).sort(), ["r_h_sam", "r_val"], "Sam's run sees what Sam sees, no more");
+  // Tess's run in a folder of the same name on her computer, and Sam's in one he never connected, act for no one.
+  const tess = runOf("tess@example.org", "leak-run-tess", FOLDER);
+  await tess.start();
+  assert.deepEqual(await tess.get(WANT), [], "Tess connected no folder: her run reaches nothing");
+  const stray = runOf(SAM, "leak-run-stray", String.raw`C:\Users\me\elsewhere`);
+  await stray.start();
+  assert.deepEqual(await stray.get(WANT), [], "a folder no one connected acts for no one, never as this machine's agent");
+  // Sam takes his lending away: his run, still going, reaches nothing from then on.
+  const who = await act("share.who", { item: agent });
+  assert.ok(who.ok, JSON.stringify(who));
+  const lent = (who.output as { lent: { link: string; to: string }[] }).lent;
+  assert.deepEqual(lent.map((l) => l.to), [`person:${SAM}`]);
+  const revoked = await act("share.revoke", { link: lent[0]!.link });
+  assert.ok(revoked.ok, JSON.stringify(revoked));
+  assert.deepEqual(await sams.get(WANT), [], "revoked, the run reaches nothing");
   none();
 });
 

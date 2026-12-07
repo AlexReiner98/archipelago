@@ -22,6 +22,8 @@ import signin, { type SignInConfig } from "../plugins/signin/index.ts";
 import { checkAsserted, checkMade } from "../plugins/signin/passkey.ts";
 import { lineOf } from "../plugins/signin/view.ts";
 import types from "../plugins/types/index.ts";
+import share from "../plugins/share/index.ts";
+import connect from "../plugins/connect/index.ts";
 
 const ISSUER = "https://id.example.org";
 const RP = { rpId: "localhost", origin: "http://localhost:5280" };
@@ -109,7 +111,7 @@ test("an owner signs in through the host, invites someone who signs in with a pa
     insecure: true,
     onInvite: (email, link) => invited.push({ email, link }),
   };
-  const modules: Record<string, Plugin> = { graph, action, types, record, actor, schema, history, rest, signin: signin as Plugin, bridge: bridge as Plugin };
+  const modules: Record<string, Plugin> = { graph, action, types, record, actor, schema, history, rest, share, connect, signin: signin as Plugin, bridge: bridge as Plugin };
   let port = 0;
   const rt = new Runtime();
   const errors: unknown[] = [];
@@ -131,7 +133,9 @@ test("an owner signs in through the host, invites someone who signs in with a pa
   };
   try {
     await loader.apply([
-      ...["graph", "action", "types", "record", "actor", "schema", "history", "rest"].map((id) => ({ id, plugin: `${id}.ts` })),
+      ...["graph", "action", "types", "record", "actor", "schema", "history", "rest", "share"].map((id) => ({ id, plugin: `${id}.ts` })),
+      // A member's folder, on their own computer: its runs act for whoever connected it (plugins/connect).
+      { id: "connect", plugin: "connect.ts", config: { remote: true } },
       { id: "bridge", plugin: "bridge.ts", config: { port: 0, actor: { id: "person:owner", kind: "person" }, personHeader: "X-Archipelago-Person", onListen: (p: number) => (port = p) } },
       { id: "signin", plugin: "signin.ts", config },
     ]);
@@ -207,6 +211,16 @@ test("an owner signs in through the host, invites someone who signs in with a pa
     // The host's header still names people, and wins over a session.
     assert.equal((await call("", "signin.me", {}, { "x-archipelago-person": "lee@example.org" })).value.output.signed_in, false);
 
+    // Pat connects a folder on her computer: its agent acts for her.
+    const folder = await call(pat, "connect.here", { folder: "/home/me/project" });
+    assert.ok(folder.value.ok, JSON.stringify(folder));
+    const agent = folder.value.output.agent as string;
+    const lentTo = async () => {
+      const r = await fetch(url("/call"), { method: "POST", headers: { cookie: olive }, body: JSON.stringify({ key: "graph.read", method: "links", args: [agent, { type: "acts_for", dir: "out" }] }) });
+      return ((await r.json()) as { value: { items: { to: string }[] } }).value.items.map((l) => l.to);
+    };
+    assert.deepEqual(await lentTo(), ["person:pat@example.org"]);
+
     // Pat watches with a stream open; Olive removes Pat: one change set; Pat's session and stream end.
     const ac = new AbortController();
     const stream = await fetch(url("/events"), { headers: { cookie: pat }, signal: ac.signal });
@@ -222,6 +236,8 @@ test("an owner signs in through the host, invites someone who signs in with a pa
     const o3 = (await post("/signin/passkey/options", {})).json;
     assert.match((await post("/signin/passkey/verify", { hold: o3.hold, ...key.use(o3.challenge) })).json.error, /may no longer sign in/);
     assert.equal((await call(olive, "signin.remove", { person: "person:olive@example.org" })).value.refused.code, "signin.self");
+    // No agent acts for Pat now: her folder's runs act for no one.
+    assert.deepEqual(await lentTo(), []);
 
     // Undone, Pat may sign in again with the same passkey.
     const undo = await call(olive, "history.undo", { change: removed.value.change });
@@ -232,6 +248,8 @@ test("an owner signs in through the host, invites someone who signs in with a pa
     const again = await post("/signin/passkey/verify", { hold: o5.hold, ...key.use(o5.challenge) });
     assert.ok(again.json.ok, JSON.stringify(again.json));
     assert.equal((await call(again.cookie, "signin.me", {})).value.output.person, "person:pat@example.org");
+    // And her folder's agent acts for her again.
+    assert.deepEqual(await lentTo(), ["person:pat@example.org"]);
 
     // Signing out ends the session.
     await post("/signin/out", {}, again.cookie);
