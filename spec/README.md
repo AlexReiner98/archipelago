@@ -39,7 +39,7 @@ Edition 3 adds the place `compact` and the person's acts, `decision` and
 `notice` ([agent](agent.md)). Edition 4 says a node's same words once per
 context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 ([agent](agent.md)), and the read side of profiles ([profile](profile.md)).
-Edition 19, proposed and not accepted yet, adds the host's links to the
+Edition 19, proposed and not accepted yet (#113), adds the host's links to the
 frame format: a host that serves the map's page beside pages of its own
 gives the frame a few links to them, as the config `links` of the entry
 that fills `root`, and the frame shows them, or nothing when there are

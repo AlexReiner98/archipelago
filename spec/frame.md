@@ -53,7 +53,7 @@ while it shows ([views](../plugins/views/README.md)).
 
 ## The host's links
 
-Edition 19, proposed and not accepted yet. A host that serves the map's
+Edition 19, proposed and not accepted yet (#113). A host that serves the map's
 page beside pages of its own (an account, a list of maps, a page about
 the map that is open) gives the frame links to them, so a person on the
 map's page has a way back. They are the config `links` of the entry that
