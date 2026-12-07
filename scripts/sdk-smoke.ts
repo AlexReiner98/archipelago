@@ -64,35 +64,55 @@ if (core.length !== 1 || !existsSync(join(home, "core", core[0]!, ".ready"))) fa
 sdk("check", ferns, /its imports and types are fine/, "check");
 sdk("test", ferns, /pass 4\b/, "test");
 
-// try: until its plugin says running, then stopped.
+// try: until its plugin says running, then stopped, with everything it started: the map's server too.
 await new Promise<void>((done) => {
   const t = Date.now();
-  const child = spawn(process.execPath, [bin, "try"], { cwd: ferns, env, stdio: ["ignore", "pipe", "pipe"] });
+  // Its own process group off Windows, so one signal reaches the whole tree.
+  const child = spawn(process.execPath, [bin, "try"], { cwd: ferns, env, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
   let out = "";
+  let stopped = false;
+  const stop = () => {
+    if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/t", "/f"]);
+    else {
+      try {
+        process.kill(-child.pid!, "SIGINT");
+      } catch {}
+      // What a SIGINT leaves is ended after a moment.
+      setTimeout(() => {
+        try {
+          process.kill(-child.pid!, "SIGKILL");
+        } catch {}
+      }, 5000).unref();
+    }
+    child.stdout.destroy();
+    child.stderr.destroy();
+  };
   const timer = setTimeout(() => {
-    child.kill();
+    stop();
     fail("try (no `running` in 180 s)", out);
   }, 180_000);
   const seen = (d: Buffer) => {
+    if (stopped) return;
     out += d;
     if (/^running/m.test(out) && /ferns ferns: active/.test(out)) {
+      stopped = true;
       clearTimeout(timer);
       console.log(`sdk smoke: try (${Math.round((Date.now() - t) / 1000)} s)`);
-      // The whole tree: on Windows a kill reaches only the process named.
-      if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/t", "/f"]);
-      else child.kill("SIGINT");
+      stop();
       done();
     }
   };
   child.stdout.on("data", seen);
   child.stderr.on("data", seen);
   child.on("exit", (code) => {
-    if (!/^running/m.test(out)) fail(`try (ended with ${code})`, out);
+    if (!stopped) fail(`try (ended with ${code})`, out);
   });
 });
 
-await new Promise((r) => setTimeout(r, 2000));
+await new Promise((r) => setTimeout(r, 6000));
 try {
   rmSync(at, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 } catch {}
 console.log("sdk smoke: ok");
+// Nothing it started is waited for: each was stopped above.
+process.exit(0);

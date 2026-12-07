@@ -5,13 +5,13 @@
  * test's own; this checkout's node_modules stands in for its install.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildPackage, coreFiles, CORE, PACKAGE_NAME } from "../scripts/sdk-package.ts";
 import { coreDir, READY } from "../sdk/package/core.mjs";
 
@@ -97,7 +97,11 @@ test("from an empty folder, with no clone: new makes a shared plugin pinned to t
   assert.match(checked.out, /its imports and types are fine/);
   assert.doesNotMatch(checked.out, /copying the core/);
   const tested = await sdk(ferns, "plugins", "test", ".");
-  assert.equal(tested.code, 0, tested.out);
+  if (tested.code !== 0) {
+    // The test runner says only that the file failed: its own output says why.
+    const again = spawnSync(process.execPath, ["--import", pathToFileURL(join(core, "sdk", "resolve.ts")).href, join(ferns, "test", "plugin.test.ts")], { cwd: ferns, encoding: "utf8" });
+    assert.fail(`${tested.out}\n--- the file alone (exit ${again.status}):\n${again.stdout}${again.stderr}`);
+  }
   assert.match(tested.out, /pass 4\b/);
 });
 
