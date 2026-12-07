@@ -1,8 +1,10 @@
 /**
  * Sign-in, page side: who is signed in, as a fact at the end of the top
- * bar: "Signed in as Pat", ticked; its title says the email, and a click
- * opens the sign-in page, where they sign out. Asks `signin.me` once, and
- * again when the page comes back into view.
+ * bar: "Signed in as Pat", ticked, and to someone who isn't an owner of a
+ * map with owners, "Signed in as Pat: you see what's shared with you";
+ * its title says the email, and a click opens the sign-in page, where they
+ * sign out. Asks `signin.me` once, and again when the page comes back into
+ * view.
  *
  * On a shared map nobody signed in on this browser is sent to the sign-in
  * page at once: every call would be refused. On a map no one signs in to
@@ -25,13 +27,14 @@ export interface SignInViewConfig {
 }
 
 /** What `signin.me` answers. */
-export type Me = { signed_in: true; person: string; name: string; email: string; owner?: boolean } | { signed_in: false; ways?: string[] };
+export type Me = { signed_in: true; person: string; name: string; email: string; owner?: boolean; sees?: "all" | "shared" } | { signed_in: false; ways?: string[] };
 
 /** The top bar's fact, or nothing to show. Pure. */
 export function lineOf(me: Me | undefined): { text: string; title: string } | undefined {
   if (!me?.signed_in) return undefined;
-  const role = me.owner ? "an owner of this map" : "on this map";
-  return { text: `Signed in as ${me.name}`, title: `You are signed in as ${me.email}, ${role}. Everything you change is recorded as yours.\nClick to sign out.` };
+  const shared = me.sees === "shared";
+  const role = me.owner ? "an owner of this map: you see everything on it" : shared ? "on this map: you see what is shared with you, and everything in it" : "on this map";
+  return { text: shared ? `Signed in as ${me.name}: you see what's shared with you` : `Signed in as ${me.name}`, title: `You are signed in as ${me.email}, ${role}. Everything you change is recorded as yours.\nClick to sign out.` };
 }
 
 const signinView: Plugin<SignInViewConfig> = {

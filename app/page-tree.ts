@@ -55,6 +55,8 @@ export function pageTree(): Entry[] {
     { id: "guide", plugin: "plugins/docs/guide.ts" },
     // How each plugin reads the map, on its page in Plugins, and a run's scoped reads in the harness view (plugins/graph-scope).
     { id: "graph-scope", plugin: "plugins/graph-scope/view.ts" },
+    // On each plugin's page in Plugins: whose items it sees, by where it runs (plugins/share).
+    { id: "share-sight", plugin: "plugins/share/sight-view.ts" },
     // On each plugin's page in Plugins: the changes it refused; on action's own, every refusal (plugins/action).
     { id: "action", plugin: "plugins/action/view.ts" },
     { id: "switch", plugin: "plugins/switch/view.ts" },
