@@ -13,9 +13,12 @@
  *   node relay/relay.ts
  *
  * Plain Node, no imports from the repository but the registry and the proxy.
+ * Its main also reads transcripts for analysis, where it was turned on
+ * (analysis.ts).
  */
 import { proxy } from "../plugins/claude-code/proxy.ts";
 import { homeOf } from "../plugins/claude-code/registry.ts";
+import { watch } from "./analysis.ts";
 import { repoOf, routeOf, routeWords, type Repo } from "./routes.ts";
 import { forget, markSeen, record, sessionOf, type Session } from "./sessions.ts";
 
@@ -73,8 +76,11 @@ export function relay({ send, folder = process.cwd(), repo, home = homeOf(), pid
 
 if (import.meta.main) {
   const r = relay({ send: (m) => process.stdout.write(`${JSON.stringify(m)}\n`) });
+  // Analysis, only for the repositories turned on (analysis.ts): one relay on the computer reads, the others wait.
+  const stopReading = watch();
   let rest = "";
   const done = () => {
+    stopReading();
     r.close();
     process.exit(0);
   };

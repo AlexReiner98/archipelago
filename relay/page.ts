@@ -21,6 +21,7 @@ import { css, FACES } from "../plugins/style/tokens.ts";
 import { hasMap, remotes, useMap } from "../scripts/maps.ts";
 import { OFF, readConnections, routeOf, routeWords, setRepo, type Route } from "./routes.ts";
 import { seen, sessions, setSessionMap } from "./sessions.ts";
+import { lastSent, sentLog, setAnalysis, settings, type Level } from "./analysis.ts";
 import { install, ledger, type Command, type Env, type Outcome } from "./tools.ts";
 
 export interface MapRow {
@@ -37,10 +38,13 @@ export interface MapRow {
 export interface State {
   default?: string;
   maps: MapRow[];
-  repos: { key: string; own?: string; seen?: string; route: Route; words: string }[];
+  repos: { key: string; own?: string; seen?: string; route: Route; words: string; analysis?: Level }[];
   sessions: { pid: number; client?: string; folder: string; repo?: string; own?: string; route: Route; words: string; started: string }[];
   tools: { tool: string; where: string; at: string }[];
   accounts: { url: string; account: string; maps: number }[];
+  /** What analysis sent lately, newest last, and where all of it is written. */
+  sent: { at: string; map: string; runs: number; events: number }[];
+  sentLog: string;
 }
 
 /** The maps this computer can reach: kept here, remote ones named by hand, and the linked accounts'. */
@@ -61,11 +65,12 @@ export function stateOf(home = homeOf()): State {
   const own = readConnections(home).repos;
   const when = seen(home);
   const now = sessions(home);
-  const keys = [...new Set([...Object.keys(own), ...now.map((s) => s.repo).filter((k): k is string => !!k), ...Object.keys(when)])];
+  const on = settings(home);
+  const keys = [...new Set([...Object.keys(own), ...Object.keys(on), ...now.map((s) => s.repo).filter((k): k is string => !!k), ...Object.keys(when)])];
   const repos = keys
     .map((key) => {
       const route = routeOf(key, home);
-      return { key, ...(own[key] ? { own: own[key] } : {}), ...(when[key] ? { seen: when[key] } : {}), route, words: routeWords(route, key) };
+      return { key, ...(own[key] ? { own: own[key] } : {}), ...(when[key] ? { seen: when[key] } : {}), route, words: routeWords(route, key), ...(on[key] ? { analysis: on[key].level } : {}) };
     })
     .sort((a, b) => (b.seen ?? "").localeCompare(a.seen ?? "") || a.key.localeCompare(b.key));
   const d = currentOf(home);
@@ -79,6 +84,8 @@ export function stateOf(home = homeOf()): State {
     }),
     tools: Object.entries(ledger(home).tools).map(([tool, t]) => ({ tool, where: t!.where, at: t!.at })),
     accounts: accounts(home).map((a) => ({ url: a.url, account: a.account, maps: a.maps.length })),
+    sent: lastSent(8, home),
+    sentLog: sentLog(home),
   };
 }
 
@@ -121,6 +128,15 @@ export function change(kind: string, body: Record<string, unknown>, home = homeO
       if (c && typeof c === "object") return { ok: false, why: c.why };
       if (!setSessionMap(pid, c, home)) return { ok: false, why: "that session has ended" };
       return { ok: true, said: c === undefined ? "the session follows its repository again" : c === OFF ? "the session reaches no map" : `the session reaches map ${c}` };
+    }
+    case "analysis": {
+      const key = body.key;
+      if (typeof key !== "string" || !key || key.length > 300) return { ok: false, why: "which repository?" };
+      if (!key.startsWith("dir:") && !/^[a-z0-9.-]+(:\d+)?\/[^\s]+$/i.test(key)) return { ok: false, why: "which repository?" };
+      const level = body.level === "off" ? undefined : body.level === "filtered" || body.level === "full" ? body.level : null;
+      if (level === null) return { ok: false, why: "analysis is off, filtered or full" };
+      setAnalysis(key, level, home);
+      return { ok: true, said: level === undefined ? `analysis off for ${key}` : `analysis ${level === "full" ? "on with inputs and results" : "on, filtered"} for ${key}, from now on` };
     }
     case "tools": {
       if (!tools) return { ok: false, why: "this page can't connect AI tools" };
@@ -264,6 +280,7 @@ tr.flash td { animation: flash 1.4s cubic-bezier(0.16, 1, 0.3, 1); }
 
 /* Controls: the platform's own, in the tokens. */
 select, button { font: inherit; font-size: var(--text-m); color: var(--control-fg); background: var(--control); border: 1px solid var(--control-line); border-radius: 8px; padding: 5px 10px; min-height: 32px; transition: border-color 150ms ease-out, background-color 150ms ease-out; }
+select.narrow { min-width: 100px; }
 select { min-width: 210px; max-width: 100%; cursor: pointer; }
 select:hover, button:hover { border-color: var(--dim); }
 select:disabled, button:disabled { opacity: 0.55; cursor: progress; }
@@ -343,14 +360,15 @@ function reposHtml(s) {
   const listed = new Set(s.repos.map((r) => r.key));
   const repos = s.repos.concat([...touched].filter((k) => !listed.has(k)).map((key) => ({ key, route: s.default ? { map: s.default, why: "default" } : { why: "none" }, words: "" })));
   let h = '<section><h2>Repositories <span class="count">' + repos.length + "</span></h2>";
-  h += '<p class="note">Known by their git remote, so every clone, worktree and app workspace of one repository reaches the same map.</p>';
+  h += '<p class="note">Known by their git remote, so every clone, worktree and app workspace of one repository reaches the same map. Analysis reads a repository&rsquo;s transcripts on this computer and sends its map the prompts, replies, tool names and paths, timings and token counts; <b>Full</b> adds each call&rsquo;s input and result. File contents and command output never leave on Filtered.</p>';
   if (!repos.length) return h + '<div class="empty"><b>None yet.</b> A repository shows here once a session runs in it; then you can give it a map of its own, or turn it off.</div></section>';
-  h += "<table><tr><th>Repository</th><th>Last session</th><th>Reaches</th><th>Its map</th></tr>";
+  h += "<table><tr><th>Repository</th><th>Last session</th><th>Reaches</th><th>Its map</th><th>Analysis</th></tr>";
   for (const r of repos) {
     const name = r.key.startsWith("dir:") ? r.key.slice(4) : r.key;
     h += '<tr data-row="r' + esc(r.key) + '"' + (flash === "r" + r.key ? ' class="flash"' : "") + '><td><div class="who">' + esc(leaf(name)) + '</div><div class="sub mono path">' + esc(name) + "</div></td>";
     h += '<td class="sub">' + esc(ago(r.seen) || "not yet") + "</td><td>" + route(r.route, r.words) + "</td>";
-    h += '<td><select aria-label="Map for ' + esc(name) + '" data-change="repo" data-key="' + esc(r.key) + '">' + options(r.own ?? "default", [["default", "The default" + (s.default ? " (" + mapLabel(s.default) + ")" : "")], ["off", "Off: no map"]]) + "</select></td></tr>";
+    h += '<td><select aria-label="Map for ' + esc(name) + '" data-change="repo" data-key="' + esc(r.key) + '">' + options(r.own ?? "default", [["default", "The default" + (s.default ? " (" + mapLabel(s.default) + ")" : "")], ["off", "Off: no map"]]) + "</select></td>";
+    h += '<td><select class="narrow" aria-label="Analysis for ' + esc(name) + '" data-change="analysis" data-key="' + esc(r.key) + '">' + [["off", "Off"], ["filtered", "Filtered"], ["full", "Full"]].map(([v, l]) => '<option value="' + v + '"' + ((r.analysis ?? "off") === v ? " selected" : "") + ">" + l + "</option>").join("") + "</select></td></tr>";
   }
   return h + "</table></section>";
 }
@@ -373,6 +391,10 @@ function sideHtml(s) {
     h += "<ul>" + shown.map((m) => mapLi(m, s)).join("") + "</ul>";
     if (folded.length) h += '<details' + (openFold ? " open" : "") + '><summary>' + folded.length + (folded.length === 1 ? " more map" : " more maps") + " on this computer, not running</summary><ul>" + folded.map((m) => mapLi(m, s)).join("") + "</ul></details>";
   }
+  h += "</section>";
+  h += '<section><h2>Sent lately</h2><p class="note">Everything analysis sends is written first to <span class="mono">' + esc(s.sentLog) + "</span>.</p>";
+  if (!s.sent.length) h += '<div class="empty"><b>Nothing sent.</b> Turn analysis on for a repository to have its sessions recorded on its map.</div>';
+  else { h += "<ul>"; for (const x of s.sent.slice().reverse()) h += '<li><span class="map">' + dot(x.map) + esc(mapLabel(x.map)) + '</span><div class="sub">' + esc(ago(x.at)) + " · " + x.events + (x.events === 1 ? " event" : " events") + " of " + x.runs + (x.runs === 1 ? " run" : " runs") + "</div></li>"; h += "</ul>"; }
   h += "</section>";
   if (s.accounts.length) { h += "<section><h2>Linked accounts</h2><ul>"; for (const a of s.accounts) h += '<li><span class="who">' + esc(a.account) + '</span><div class="sub" style="margin-left:0">' + esc(new URL(a.url).host) + " · " + a.maps + (a.maps === 1 ? " map" : " maps") + "</div></li>"; h += '</ul><p class="sub">Unlink this computer from your account page.</p></section>'; }
   return h;
@@ -399,10 +421,10 @@ document.addEventListener("change", async (e) => {
   const el = e.target.closest("[data-change]"); if (!el) return;
   busy = true; el.disabled = true;
   const kind = el.dataset.change;
-  const body = kind === "default" ? { map: el.value } : kind === "repo" ? { key: el.dataset.key, map: el.value } : { pid: Number(el.dataset.pid), map: el.value };
-  try { const r = await api("change/" + kind, body); if (r.ok && kind === "repo") touched.add(body.key); say(r.ok ? r.said.replace(/^the /, "The ") + "." : r.why, !r.ok); }
+  const body = kind === "default" ? { map: el.value } : kind === "repo" ? { key: el.dataset.key, map: el.value } : kind === "analysis" ? { key: el.dataset.key, level: el.value } : { pid: Number(el.dataset.pid), map: el.value };
+  try { const r = await api("change/" + kind, body); if (r.ok && (kind === "repo" || kind === "analysis")) touched.add(body.key); say(r.ok ? r.said.replace(/^the /, "The ") + "." : r.why, !r.ok); }
   catch { say("That change didn't reach the server: run archipelago connections again.", true); }
-  flash = kind === "session" ? "s" + body.pid : kind === "repo" ? "r" + body.key : "";
+  flash = kind === "session" ? "s" + body.pid : kind === "repo" || kind === "analysis" ? "r" + body.key : "";
   busy = false; el.blur(); await load(true); setTimeout(() => (flash = ""), 1500);
 });
 document.addEventListener("click", async (e) => {

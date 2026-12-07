@@ -63,5 +63,7 @@ Provides `exchange.append`, `exchange.read`, `exchange.watch` and
   no person. `said` pages over the person's own events. The bridge serves
   it in place of `exchange.read` and `exchange.watch` when the map is
   shared.
-- `exchange.append` should be given only to the agent plugin. Nothing here
+- `exchange.append` should be given only to the agent plugin and, edition 22
+  (proposed), the claude-code adapter, which records runs the relay read from
+  transcripts ([exchange](../../spec/exchange.md)). Nothing here
   enforces it; narrowing it is the config tree's job.
