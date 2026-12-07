@@ -89,8 +89,19 @@ npm run try -- --firm https://<the host>     # reads the firm's map first, with 
   folder as `try --shared` does. A token reaches a host's `/mcp` and
   `/hook`, not its bridge, so the plugin never runs on the firm's map from
   here: only from the firm's box.
-- **Publishing** it is the owner's step: `node scripts/sdk-package.ts <out>
-  --version <v> --pack` makes the tarball. Its name is a constant there
+- **Tried as a member tries it**: `node scripts/sdk-smoke.ts <the .tgz>`
+  ([sdk-smoke.ts](../scripts/sdk-smoke.ts)) installs the tarball in an
+  empty folder with a home of its own, lets its first run install the core
+  for real, then runs `new`, `check`, `test` and `try`. CI does it on
+  Windows, macOS and Linux, on the oldest Node and the newest
+  ([sdk-package.yml](../.github/workflows/sdk-package.yml)).
+- **Publishing** is the owner's step: a tag `sdk-v<version>` on a commit of
+  main starts [sdk-publish.yml](../.github/workflows/sdk-publish.yml),
+  which builds that version, tries it, and publishes it with provenance, in
+  the GitHub environment `npm` (required reviewers there make it wait for a
+  yes). npm takes it by trusted publishing, or by an NPM_TOKEN secret of
+  that environment. `node scripts/sdk-package.ts <out> --version <v> --pack`
+  makes the same tarball by hand. Its name is a constant there
   (`PACKAGE_NAME`).
 
 ## For a shared map

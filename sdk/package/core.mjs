@@ -48,7 +48,8 @@ export function ensureCore({ pkg, version, home = homeOf(), modules, say = (line
     if (modules) symlinkSync(modules, join(part, "node_modules"), "junction");
     else {
       say("archipelago-sdk: installing its packages (no install scripts run)");
-      const npm = spawnSync("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: part, stdio: ["ignore", "inherit", "inherit"], shell: process.platform === "win32" });
+      // One command line, no arguments: Windows runs npm (npm.cmd) only through a shell.
+      const npm = spawnSync("npm ci --ignore-scripts --no-audit --no-fund --loglevel=error", { cwd: part, stdio: ["ignore", "inherit", "inherit"], shell: true });
       if (npm.status !== 0) throw new Error(`npm ci in ${part} ended with ${npm.status ?? npm.error?.message}: is npm on the PATH, and the network there?`);
     }
     rmSync(dir, { recursive: true, force: true });
