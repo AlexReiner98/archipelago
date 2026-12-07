@@ -208,7 +208,7 @@ const view: Plugin = {
                   ${joinable.map((p) => html`<option value=${p.id}>${p.name}${p.kind === "person" ? "" : ` (${p.kind})`}</option>`)}
                 </select>`}</${Field}>
                 <div class="ui-actions"><${Button} disabled=${!who} onClick=${() => join(r)}>Add to the role</${Button}>${!who && html`<span class="rr-dim">Choose who first.</span>`}</div>`
-            : html`<div class="rr-dim">Everyone you can see is in it.</div>`)}
+            : html`<div class="rr-dim">${r.members.length ? "Everyone you can see is in it." : "No one else is on the map yet: a person is, once something is shared with them or they sign in."}</div>`)}
         </div>`;
       };
 
@@ -238,6 +238,8 @@ const view: Plugin = {
         done(out, `The rule is on: “${says.trim()}”`);
         if (out.ok) {
           setSays("");
+          setApplies("");
+          setRuleKind("");
           setRw({ field: "", op: ">=", value: "" });
         }
       };
