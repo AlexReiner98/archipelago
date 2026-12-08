@@ -69,7 +69,7 @@ const SHEET = sheet(`
 .pg-acts { display:inline-flex; flex-wrap:wrap; gap:var(--space-2); align-items:center; }
 @media (max-width: 40rem) {
   .pg .ui-row.wide > .ui-row-head { grid-template-columns:7.5rem minmax(0, 1fr) 1rem; }
-  .pg .ui-row-aside { grid-column:2; grid-row:2; text-align:left; }
+  .pg .ui-row-aside { grid-column:1 / -1; grid-row:2; text-align:left; }
   .pg .ui-row-fold { grid-column:3; grid-row:1; }
 }
 .pg a { color:var(--pick); }
