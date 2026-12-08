@@ -10,17 +10,23 @@
  * While it runs, the session is listed (sessions.ts), so `archipelago status`
  * says which sessions reach which map.
  *
+ * Every message that leaves for a map, and every answer back, is written
+ * whole to the traffic log, `<home>/traffic.log` (traffic.ts), with the
+ * session, the tool and the map: the person can read exactly what their AI
+ * tools sent and got back.
+ *
  *   node relay/relay.ts
  *
  * Plain Node, no imports from the repository but the registry and the proxy.
  * Its main also reads transcripts for analysis, where it was turned on
  * (analysis.ts).
  */
-import { proxy } from "../plugins/claude-code/proxy.ts";
+import { proxy, type Wire } from "../plugins/claude-code/proxy.ts";
 import { homeOf } from "../plugins/claude-code/registry.ts";
 import { watch } from "./analysis.ts";
 import { repoOf, routeOf, routeWords, type Repo } from "./routes.ts";
 import { forget, markSeen, record, sessionOf, type Session } from "./sessions.ts";
+import { append, type McpLine } from "./traffic.ts";
 
 type Msg = { jsonrpc: "2.0"; id?: string | number | null; method?: string; params?: any };
 
@@ -34,9 +40,22 @@ export interface RelayOptions {
   home?: string;
   pid?: number;
   poll?: number;
+  /** Whether each message to and from the map is written to the traffic log (default true). */
+  log?: boolean;
+  now?: () => string;
 }
 
-export function relay({ send, folder = process.cwd(), repo, home = homeOf(), pid = process.pid, poll }: RelayOptions) {
+/** What a message is, for the log: its method, the tool it calls, its id. A batch is named by its first. */
+export function aboutOf(msg: unknown): Pick<McpLine, "method" | "tool" | "id"> {
+  const m = (Array.isArray(msg) ? msg[0] : msg) as { method?: unknown; id?: unknown; params?: { name?: unknown } } | undefined;
+  if (!m || typeof m !== "object") return {};
+  const method = typeof m.method === "string" ? m.method.slice(0, 120) : undefined;
+  const tool = method === "tools/call" && typeof m.params?.name === "string" ? m.params.name.slice(0, 120) : undefined;
+  const id = typeof m.id === "string" || typeof m.id === "number" || m.id === null ? m.id : undefined;
+  return { ...(method ? { method } : {}), ...(tool ? { tool } : {}), ...(id !== undefined ? { id } : {}) };
+}
+
+export function relay({ send, folder = process.cwd(), repo, home = homeOf(), pid = process.pid, poll, log = true, now = () => new Date().toISOString() }: RelayOptions) {
   const r = repo === undefined ? repoOf(folder) : (repo ?? undefined);
   const key = r?.key;
   const session: Session = { pid, folder: r?.root ?? folder, ...(key ? { repo: key } : {}), started: new Date().toISOString() };
@@ -44,10 +63,25 @@ export function relay({ send, folder = process.cwd(), repo, home = homeOf(), pid
   if (key) markSeen(key, home);
   /** This session's own choice, read again at each call (the Connections page sets it). */
   const own = () => sessionOf(pid, home)?.map;
+  /** Each message as it crossed, whole, with who sent it and where it went. */
+  const wire = (w: Wire) => {
+    const who = { at: now(), kind: "mcp" as const, pid, ...(session.client ? { client: session.client } : {}), ...(key ? { repo: key } : {}), ...(w.map ? { map: w.map } : {}), to: w.to };
+    if (w.dir === "out") return append({ ...who, dir: "out", ...aboutOf(w.msg), msg: w.msg }, home);
+    let body: { msg?: unknown; text?: string } = {};
+    if (w.body) {
+      try {
+        body = { msg: JSON.parse(w.body) };
+      } catch {
+        body = { text: w.body };
+      }
+    }
+    append({ ...who, dir: "in", ...aboutOf(w.of), ...(w.status !== undefined ? { status: w.status } : {}), ms: w.ms, ...body, ...(w.error ? { error: w.error } : {}) }, home);
+  };
   const p = proxy({
     home,
     send,
     ...(poll ? { poll } : {}),
+    ...(log ? { wire } : {}),
     map: () => routeOf(key, home, own()).map,
     missing: () => {
       const route = routeOf(key, home, own());
