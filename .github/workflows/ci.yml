@@ -13,11 +13,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    # The check names a ruleset can require:
-    # test (ubuntu, node 22.18.0), test (ubuntu, node latest),
-    # test (windows, node 22.18.0), test (windows, node latest)
-    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+  shard:
+    # The tests in three sets a machine, balanced by each file's time
+    # (test/times.json). On a pull request only the files the change reaches
+    # (test/covers.json), and every file when that is unsure; on main all.
+    name: ${{ matrix.os }}, node ${{ matrix.node }}, ${{ matrix.shard }}/3
     runs-on: ${{ matrix.os }}-latest
     timeout-minutes: 20
     strategy:
@@ -29,15 +29,38 @@ jobs:
         # a pre-release. `*` never is, and check-latest looks past the Node
         # versions already on the runner, which can be older.
         node: ["22.18.0", "latest"]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A pull request's merge commit and its first parent, the base: what changed.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node == 'latest' && '*' || matrix.node }}
           check-latest: ${{ matrix.node == 'latest' }}
           cache: npm
       - run: npm ci
-      - run: npm run check
-      - run: npm test
+      - if: matrix.shard == 1
+        run: npm run check
+      - run: npm test -- --shard=${{ matrix.shard }}/3 ${{ github.event_name == 'pull_request' && '--changed=HEAD^1' || '' }}
+
+  test:
+    # The check names the ruleset requires, one for each system and Node:
+    # test (ubuntu, node 22.18.0), test (ubuntu, node latest),
+    # test (windows, node 22.18.0), test (windows, node latest).
+    # Each passes when every set above passed.
+    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+    needs: shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    strategy:
+      matrix:
+        os: [ubuntu, windows]
+        node: ["22.18.0", "latest"]
+    steps:
+      - env:
+          RESULT: ${{ needs.shard.result }}
+        run: test "$RESULT" = success || { echo "the test sets: $RESULT"; exit 1; }

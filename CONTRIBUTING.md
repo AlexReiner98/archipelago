@@ -32,8 +32,14 @@ npm run check
 npm test
 ```
 
-Both must pass; CI runs them on Ubuntu and Windows. Keep a pull request to
-one change, and say in it what it changes and why.
+Both must pass; CI runs them on Ubuntu and Windows, in three sets a
+machine. On a pull request it runs only the test files the change reaches
+(`npm test -- --changed=origin/main --list` says which, and why), and
+every file when that is unsure; on main, every file. After adding a test
+file or moving code between files, `npm test -- --map` measures again
+what each file reaches and how long it takes (`test/covers.json`,
+`test/times.json`). Keep a pull request to one change, and say in it what
+it changes and why.
 
 ## Reporting
 

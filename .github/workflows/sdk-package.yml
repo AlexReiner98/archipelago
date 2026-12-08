@@ -4,7 +4,8 @@ name: SDK package
 # tarball as a firm's member runs it, with only Node: its first run installs
 # the core's packages for real, with no install scripts and no build tools,
 # then new, check, test and try (scripts/sdk-smoke.ts). On each system a
-# member may have.
+# member may have: macOS on main only, as its runners can wait in GitHub's
+# queue for many minutes. The publish workflow tries it on its own.
 
 on:
   push:
@@ -26,7 +27,9 @@ permissions:
 
 concurrency:
   group: sdk-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # On main each run finishes, so the macOS jobs, often queued, aren't
+  # cancelled by the next merge.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   smoke:
@@ -36,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu, macos, windows]
+        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu", "macos", "windows"]') || fromJSON('["ubuntu", "windows"]') }}
         node: ["22.18.0", "latest"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
