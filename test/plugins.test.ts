@@ -15,7 +15,7 @@ import work from "../plugins/work/index.ts";
 import links from "../plugins/links/index.ts";
 import types from "../plugins/types/index.ts";
 import plugins, { sourceOf, type PluginsConfig } from "../plugins/plugins/index.ts";
-import { askFor, stateOf } from "../plugins/plugins/view.ts";
+import { askFor, goWordsOf, stateOf } from "../plugins/plugins/view.ts";
 
 async function boot(config?: PluginsConfig) {
   const rt = new Runtime();
@@ -89,9 +89,11 @@ test("plugins.reload, remove and add again: each a generation on; state for the 
   const st = await call(ACTIONS.state, { name: "hello-plugin", generation: 1, state: "failed", detail: "npm ci failed", go: "/box/github" });
   assert.ok(st.ok);
   let g = (await one("hello-plugin"))!;
-  assert.deepEqual([g.state, g.detail, g.go], ["failed", "npm ci failed", "/box/github"]);
+  assert.deepEqual([g.state, g.detail, g.go, g.goWords], ["failed", "npm ci failed", "/box/github", undefined]);
+  assert.ok((await call(ACTIONS.state, { name: "hello-plugin", generation: 1, state: "failed", go: "/box/github", goWords: "Give access on GitHub" })).ok);
+  assert.equal((await one("hello-plugin"))!.goWords, "Give access on GitHub", "the way on's words, kept with it");
   assert.match(refusal(await call(ACTIONS.state, { name: "hello-plugin", generation: 1, state: "running", go: "javascript:alert(1)" })), /^$/, "a go that isn't a link is dropped");
-  assert.equal((await one("hello-plugin"))!.go, undefined);
+  assert.deepEqual([(await one("hello-plugin"))!.go, (await one("hello-plugin"))!.goWords], [undefined, undefined], "no way on, no words for it");
 
   assert.ok((await call(ACTIONS.reload, { name: "hello-plugin" })).ok);
   assert.equal((await one("hello-plugin"))!.generation, 2);
@@ -136,6 +138,8 @@ test("view: each state in a word, and what the Add line asks for", () => {
   assert.deepEqual(stateOf(g({ state: "installing" })), { tone: "todo", words: "Installing" });
   assert.deepEqual(stateOf(g({ state: "running" })), { tone: "done", words: "Running" });
   assert.deepEqual(stateOf(g({ state: "failed" })), { tone: "bad", words: "Failed" });
+  assert.deepEqual(stateOf(g({ state: "failed", go: "/box/github" })), { tone: "todo", words: "Waiting on you" }, "waiting on a person, not broken");
+  assert.deepEqual([goWordsOf(g({ go: "/x" })), goWordsOf(g({ go: "/x", goWords: "Give access on GitHub" }))], ["Let it go on", "Give access on GitHub"]);
   assert.deepEqual(stateOf(g({ on: false, state: "running" })), { tone: "off", words: "Taken off" });
   assert.match(askFor(["repository"]), /repository's address/);
   assert.match(askFor(["folder"]), /folder/);

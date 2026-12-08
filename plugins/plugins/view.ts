@@ -3,13 +3,16 @@
  * view (spec/plugins.md). A fill of the docs plugin's `docs.top`, before the
  * cards: one line to give a repository's address or a folder, and each
  * plugin given with how it is going ("Installing", "Running", "Failed: …"),
- * a link where a person must let it go on, and Reload and Remove; one taken
- * off, Add again. What was said of it (its detail) shows until it runs.
+ * and Reload and Remove; one taken off, Add again. What was said of it (its
+ * detail) shows until it runs. One that waits on a person (a `go`) says so
+ * calmly, "Waiting on you", with the way on as the card's one button
+ * (`goWords`), opened beside the map; coming back to the map's tab reads
+ * again at once, so the card moves on by itself.
  *
  * Every change is an action (`plugins.add`, `plugins.reload`,
  * `plugins.remove`), and the foot says what happened, with Undo
  * (`history.undo`). It reads `plugins.list` when it opens and every few
- * seconds while it shows, as what runs the map says how each is going. A
+ * seconds while it shows, and when the tab is shown again, as what runs the map says how each is going. A
  * map that takes none (no `kinds`, or no plugins plugin on the server)
  * shows nothing.
  */
@@ -35,9 +38,15 @@ export const EVERY_MS = 3000;
 export function stateOf(g: Given): { tone: Tone; words: string } {
   if (!g.on) return { tone: "off", words: "Taken off" };
   if (g.state === "running") return { tone: "done", words: "Running" };
+  if (g.state === "failed" && g.go) return { tone: "todo", words: "Waiting on you" };
   if (g.state === "failed") return { tone: "bad", words: "Failed" };
   if (g.state === "stopped") return { tone: "off", words: "Stopped" };
   return { tone: "todo", words: g.state === "installing" ? "Installing" : "Waiting" };
+}
+
+/** What the button of a plugin that waits on a person says. */
+export function goWordsOf(g: Given): string {
+  return g.goWords?.trim() || "Let it go on";
 }
 
 /** What the Add line asks for, by the kinds the map takes. */
@@ -59,6 +68,8 @@ const SHEET = sheet(`
 .pg-detail.bad { color:var(--failed); }
 .pg-acts { display:inline-flex; gap:var(--space-2); align-items:center; }
 .pg a { color:var(--pick); }
+.pg a.pg-go { color:var(--pick); border-color:var(--pick); text-decoration:none; white-space:nowrap; font-weight:var(--bold); }
+.pg a.pg-go:hover { background:color-mix(in srgb, var(--pick) 10%, var(--bg)); }
 `);
 
 export interface PluginsViewConfig {
@@ -92,9 +103,15 @@ const view: Plugin<PluginsViewConfig> = {
             .catch(() => {});
         void read();
         const timer = setInterval(() => document.visibilityState === "visible" && void read(), every);
+        // Back from where a card's button led (another tab): read at once, not at the next tick.
+        const back = () => document.visibilityState === "visible" && void read();
+        document.addEventListener("visibilitychange", back);
+        window.addEventListener("focus", back);
         return () => {
           gone = true;
           clearInterval(timer);
+          document.removeEventListener("visibilitychange", back);
+          window.removeEventListener("focus", back);
         };
       }, [n]);
       if (!page?.kinds.length) return null;
@@ -124,14 +141,15 @@ const view: Plugin<PluginsViewConfig> = {
 
       const row = (g: Given) => {
         const st = stateOf(g);
-        const failed = g.on && g.state === "failed";
+        const waits = g.on && g.state === "failed" && !!g.go;
+        const failed = g.on && g.state === "failed" && !waits;
         return html`<div key=${g.id} data-given=${g.name}><${Row}
           wide
           status=${html`<${Status} tone=${st.tone}>${st.words}</${Status}>`}
           title=${g.name}
           detail=${html`<span class="pg-from">${g.from}</span>${g.on && g.detail && g.state !== "running" ? html`<div class=${`pg-detail${failed ? " bad" : ""}`}>${g.detail}</div>` : null}`}
           aside=${html`<span class="pg-acts">
-            ${g.on && g.go ? html`<a href=${g.go}>Let it go on</a>` : null}
+            ${g.on && g.go ? html`<a class="ui-btn pg-go" href=${g.go} target="_blank" rel="noopener">${goWordsOf(g)}<span aria-hidden="true"> ↗</span></a>` : null}
             ${g.on
               ? html`<${Button} link disabled=${busy} onClick=${() => act(g, ACTIONS.reload, "Reload", `Reloading ${g.name}.`)}>Reload</${Button}>
                   <${Button} link disabled=${busy} onClick=${() => act(g, ACTIONS.remove, "Take off", `Took ${g.name} off. What it added goes with it.`)}>Remove</${Button}>`
