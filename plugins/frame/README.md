@@ -28,7 +28,7 @@ regions and nothing in them. Any plugin that fills `root` can take its place.
   `plugin/name`); a side is a rail when every fill it shows is folded. The
   page starts with the config's `folded` (none, as shipped), and any plugin
   opens one by taking its fill out of the list.
-- **Center:** one fill at a time, the one `here.view` names, else the first.
+- **Center:** one fill at a time, the one `here.view` names, else the first. A fill taller than the center scrolls inside it, between the top and the bottom: a view need not bring its own scroller.
   The frame sets `here.view` to what it shows, read again first: a plugin
   reloading takes its fill away and puts it back, and a render made in
   between never stands another fill in for a view already back. The
