@@ -21,8 +21,9 @@ Injects `mcp.host`, `graph.read`, `graph.watch`, `types.read`,
 5; `type:action` for all of them, a page at a time), each with its title,
 doc, input schema, its `readOnly` and `destructive` hints when it declares
 them, and whether the run's agent may run it (`action.may`,
-asked as the agent). No tool names an action: the list stays at four
-however many plugins the map has.
+asked as the agent). No tool names an action: however many plugins the map
+has, an agent is given these four, `plugins` ([docs](../docs/README.md)),
+and `code` and the learning loop's `words` where those load.
 
 Writes go only through declared actions, in the run's context: the
 journal's header names the agent and the run.
@@ -85,10 +86,8 @@ node scripts/recall-test.ts --serve                set the map up and print the 
 
 A map served by name, with the fixture plugin and nothing of live's:
 `ARCHIPELAGO_PLUGINS=<checkout>/scripts/recall-fixture npm run map -- serve
---map recall-gate --empty`. Until #129's cut lands, turn off the harness
-plugins on it first (`do switch.set {"server": ["claim", "words",
-"scripted", "words-tool"], "on": false}`), so its first answer carries only
-the standing note.
+--map recall-gate --empty`. Since #129 no plugin adds words to a
+session, so its first answer carries only the standing note.
 
 The gate run (7 Dec 2026, Claude Code 2.1.330, 15 tasks: 6 that need an
 item, 2 that bring news, 7 that need an action, one of them refused):
@@ -121,8 +120,7 @@ the gate run cost about $2.70). The report is printed and written to
 `.data/recall-test/<time>.json`.
 
 ChatGPT can't be driven from here. To repeat it there: a hosted map runs
-this branch with the fixture plugin loaded (and, until the cut, the harness
-plugins off as above), at a public HTTPS address ChatGPT can add as a
+this branch with the fixture plugin loaded, at a public HTTPS address ChatGPT can add as a
 connector (developer mode). `--url <its /mcp> --token-env VAR --serve` sets
 it up (the fixture items, the booking and the freeze two tasks need) and
 prints each task with what is right. Paste each prompt into a fresh chat
@@ -173,5 +171,5 @@ agent: `hear` (what the nodes say at a place), `act` (any declared action),
 run is). They went with #129. What they left on a map stays: the records
 `tell` made are recalled like any other, and `origin` still finds the call
 that made them; their description nodes (kind `tool_text`) and refusal
-nodes (`when` `Refused (<code>)`) are never recalled. An agent no longer
-calls a declared action other than the two above over MCP.
+nodes (`when` `Refused (<code>)`) are never recalled. An agent calls any
+declared action over MCP through `do`, which took `act`'s place.
