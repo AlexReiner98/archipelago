@@ -5,9 +5,6 @@
  * and their calls; out: what the map records and what each agent is told.
  */
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
 import type { ActionInvoke } from "../spec/action.ts";
 import type { AgentRun, RunInfo } from "../spec/agent.ts";
@@ -60,7 +57,6 @@ const reader: Plugin = { id: "reader", inject: ["claim.read", "graph.read", "act
 
 /** A map with the memory tools and claim. `restart` brings claim back knowing no session, while the map keeps its intents. */
 async function boot() {
-  const dir = await mkdtemp(join(tmpdir(), "claim-"));
   const served = new Map<string, ToolDef>();
   const modules: Record<string, Plugin> = { graph, action, types, work, question, record, actor, links, items, schema, history, exchange, agent, host: hostPlugin(served), mcp, claim, reader };
   const rt = new Runtime();
@@ -71,7 +67,7 @@ async function boot() {
   const tree = (on: boolean, config?: unknown): Entry[] =>
     ids
       .filter((id) => on || (id !== "claim" && id !== "reader"))
-      .map((id) => ({ id, plugin: `${id}.ts`, ...(id === "history" ? { config: { store: { dir } } } : {}), ...(id === "claim" && config ? { config } : {}) }));
+      .map((id) => ({ id, plugin: `${id}.ts`, ...(id === "claim" && config ? { config } : {}) }));
   await loader.apply(tree(true));
   await rt.settle();
   const restart = async (config?: unknown) => {
@@ -93,7 +89,6 @@ async function boot() {
     async close() {
       await loader.apply([]);
       await rt.settle();
-      await rm(dir, { recursive: true, force: true });
     },
   };
 }

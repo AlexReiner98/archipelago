@@ -109,7 +109,6 @@ const shop: Plugin = {
 };
 
 async function setup() {
-  const dir = await mkdtemp(join(tmpdir(), "memory-"));
   const served = new Map<string, ToolDef>();
   const modules: Record<string, Plugin> = { graph, action, types, work, question, record, actor, links, items, schema, history, exchange, agent, host: hostPlugin(served), mcp, probe, shop };
   const rt = new Runtime();
@@ -119,7 +118,7 @@ async function setup() {
   const tree: Entry[] = ["graph", "action", "types", "work", "question", "record", "actor", "links", "items", "schema", "history", "exchange", "agent", "host", "mcp", "probe", "shop"].map((id) => ({
     id,
     plugin: `${id}.ts`,
-    ...(id === "history" ? { config: { store: { dir } } } : {}),
+
   }));
   await loader.apply(tree);
   await rt.settle();
@@ -159,7 +158,6 @@ async function setup() {
     async close() {
       await loader.apply([]);
       await rt.settle();
-      await rm(dir, { recursive: true, force: true });
     },
   };
 }

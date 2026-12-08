@@ -81,6 +81,9 @@ const AGENT = { id: "claude-code", kind: "agent" as const };
 const TELL = "tool:mcp__archipelago__remember";
 const ALL = ["graph", "action", "types", "work", "question", "record", "actor", "links", "items", "schema", "history", "sync", "exchange", "agent", "host", "mcp", "origin", "fake", "probe"];
 
+/** How far origin reads in these tests (its config): past a page of each (100 sets, LIMIT_MAX events), well short of the defaults. */
+const LIMITS = { journalMax: 200, eventsMax: 1_100 };
+
 async function setup(ids = ALL) {
   const host: Plugin = {
     id: "host",
@@ -111,7 +114,7 @@ async function setup(ids = ALL) {
   const errors: unknown[] = [];
   rt.onError = (_f, e) => errors.push(e);
   const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length, -3)] }) });
-  const tree: Entry[] = ids.map((id) => ({ id, plugin: `${id}.ts` }));
+  const tree: Entry[] = ids.map((id) => ({ id, plugin: `${id}.ts`, ...(id === "origin" ? { config: LIMITS } : {}) }));
   await loader.apply(tree);
   await rt.settle();
   const inRun = (run?: string) => loader.fiber("probe")!.ctx.intercept({ actor: AGENT, ...(run ? { run } : {}) }).get<ActionInvoke>("action.invoke");
@@ -194,12 +197,13 @@ test("origin.of: an older map's tell, or act with mcp.tell, counts, and a copy i
 test("origin.of: it stops after so many events, and says it hasn't read the whole run", async () => {
   const s = await setup();
   try {
+    assert.deepEqual([JOURNAL_MAX, EVENTS_MAX], [1000, 10_000], "the defaults, where the config says none");
     await s.begin();
     const told = await s.tell({ said: "private words" });
-    for (let i = 0; i < EVENTS_MAX; i++) await s.record(RUN, "tool:Read", "x", { input: {} });
+    for (let i = 0; i < LIMITS.eventsMax; i++) await s.record(RUN, "tool:Read", "x", { input: {} });
     await s.record(RUN, TELL, JSON.stringify(told));
     const got = await s.of(told.id);
-    assert.deepEqual([got.state, got.call, got.read], ["run", undefined, { events: EVENTS_MAX, whole: false }]);
+    assert.deepEqual([got.state, got.call, got.read], ["run", undefined, { events: LIMITS.eventsMax, whole: false }]);
   } finally {
     await s.close();
   }
@@ -264,7 +268,7 @@ test("origin.of: a long journal is read so far, and says so; no item, no journal
   const s = await setup();
   try {
     const id = (await s.act("items.create", { type: "record", title: "a" })).output.id;
-    for (let i = 0; i < JOURNAL_MAX; i++) await s.act("fake.many", { id, from: i % 2 ? "b" : "a", to: i % 2 ? "a" : "b" });
+    for (let i = 0; i < LIMITS.journalMax; i++) await s.act("fake.many", { id, from: i % 2 ? "b" : "a", to: i % 2 ? "a" : "b" });
     const long = await s.of(id);
     assert.deepEqual([long.state, long.why, long.made], ["unknown", "journal_limit", undefined]);
     const none = await s.of("i_none0001");
