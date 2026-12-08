@@ -63,4 +63,5 @@ jobs:
     steps:
       - env:
           RESULT: ${{ needs.shard.result }}
-        run: test "$RESULT" = success || { echo "the test sets: $RESULT"; exit 1; }
+        run: |
+          test "$RESULT" = success || { echo "the test sets: $RESULT"; exit 1; }
