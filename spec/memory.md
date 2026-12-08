@@ -24,10 +24,13 @@ Given once, at `initialize` (MCP's `instructions`), to every client, and
 again with its first tool's answer, since a script reads no
 instructions. At most `INSTRUCTIONS_MAX` (600) characters. It says what the
 map is (a team's shared memory), when to recall (before starting on a task
-that may have history), when to remember (a decision and why, a fact, a
-convention, a correction), to forget what is wrong, and never to store
-secrets, and that the map has actions, found by recall, to do. It says
-nothing of runs, places or how the map is built, and names no action.
+that may have history), when to remember (what others will need, and
+what the person says the map lacks or has wrong, before finishing), to
+forget what is wrong, and never to store secrets, and that the map has
+actions, found by recall (`type:action` lists them), to do when the task
+asks for one. It says nothing of runs, places or how the map is built, and
+names no action. Its words were tuned on the recall test
+([plugins/mcp](../plugins/mcp/README.md), "The recall test").
 
 ## The tools
 
@@ -71,7 +74,9 @@ agent ([action](action.md)): `{ may: true }`, `{ may: true, where }` when
 only some items or a condition allow it, in words ("on any invoice, when
 amount under 10,000"), or `{ may: false, why }` in the words its refusal
 would give. Words match an action's title, then its name (`books.approve`
-reads as "books approve"), then its doc; most words first. At most
+reads as "books approve"), then its doc; most words first. A joined word
+is found written apart or as one: `on-call` matches "on call" and
+`oncall`. At most
 `ACTIONS_SHOWN` (5), on the first page only, with `more_actions` when more
 match. `type:action` asks for actions only: every action the words match,
 or with no words every action, by name, a page at a time (`count`,

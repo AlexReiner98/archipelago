@@ -1,0 +1,4 @@
+{
+  "name": "recall-fixture",
+  "server": [{ "id": "releases", "plugin": "releases.ts" }]
+}
