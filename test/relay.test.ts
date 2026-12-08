@@ -151,8 +151,27 @@ test("a relay whose map isn't running says which map, and why it was chosen", as
   setDefault("asleep");
   const r = relay({ send() {}, folder: "/home/me/x", repo: null, home, pid: 4343 });
   const init = (await r.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })) as any;
-  assert.match(init.result.instructions, /The map asleep isn't running \(this folder reaches map asleep, the default\)/);
+  assert.match(init.result.instructions, /The map asleep isn't running \(this folder reaches map asleep, the default\)\. Start it with `npm run map -- serve --map asleep` in its checkout\./);
   r.close();
+});
+
+test("a relay whose map is live says how it starts; one served elsewhere gives no local command", async () => {
+  setDefault("live");
+  const r = relay({ send() {}, folder: "/home/me/x", repo: null, home, pid: 4344 });
+  const init = (await r.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })) as any;
+  assert.match(init.result.instructions, /The map live isn't running \(.*\)\. Start it with `archipelago`, or `npm run live:start` in the clone\./);
+  r.close();
+
+  mkdirSync(join(home, "remotes"), { recursive: true });
+  writeFileSync(join(home, "remotes", "faraway.json"), JSON.stringify({ url: "http://127.0.0.1:9" }));
+  setDefault("faraway");
+  const f = relay({ send() {}, folder: "/home/me/x", repo: null, home, pid: 4345 });
+  await f.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
+  const call = (await f.handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "recall", arguments: {} } })) as any;
+  assert.match(call.error.message, /^The map faraway, served elsewhere, isn't answering \(.*\)\.$/);
+  assert.doesNotMatch(call.error.message, /npm|archipelago`/);
+  f.close();
+  rmSync(join(home, "remotes", "faraway.json"));
 });
 
 // ── Linking an account by device code, and the tools' entries (#129 step 3) ──
