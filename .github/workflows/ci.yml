@@ -14,10 +14,13 @@ concurrency:
 
 jobs:
   shard:
-    # The tests in three sets a machine, balanced by each file's time
-    # (test/times.json). On a pull request only the files the change reaches
-    # (test/covers.json), and every file when that is unsure; on main all.
-    name: ${{ matrix.os }}, node ${{ matrix.node }}, ${{ matrix.shard }}/3
+    # The tests in sets, each balanced by its system's times
+    # (test/times.json): Windows, slower, in five; Ubuntu in two. On a pull
+    # request Node 22.18.0 only, and only the files the change reaches
+    # (test/covers.json), every file when that is unsure; on main all of
+    # them on both Nodes. A run on main has at most 14 of these at once,
+    # under the 20 jobs a free account runs together.
+    name: ${{ matrix.os }}, node ${{ matrix.node }}, ${{ matrix.shard }}/${{ matrix.os == 'windows' && 5 || 2 }}
     runs-on: ${{ matrix.os }}-latest
     timeout-minutes: 20
     strategy:
@@ -28,8 +31,12 @@ jobs:
         # "latest" is only the check's name: setup-node's own `latest` can be
         # a pre-release. `*` never is, and check-latest looks past the Node
         # versions already on the runner, which can be older.
-        node: ["22.18.0", "latest"]
-        shard: [1, 2, 3]
+        node: ${{ fromJSON(github.event_name == 'pull_request' && '["22.18.0"]' || '["22.18.0", "latest"]') }}
+        shard: [1, 2, 3, 4, 5]
+        exclude:
+          - { os: ubuntu, shard: 3 }
+          - { os: ubuntu, shard: 4 }
+          - { os: ubuntu, shard: 5 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,15 +49,27 @@ jobs:
           check-latest: ${{ matrix.node == 'latest' }}
           cache: npm
       - run: npm ci
-      - if: matrix.shard == 1
+      # The types are the same on every system: checked once a Node, on Ubuntu.
+      - if: matrix.os == 'ubuntu' && matrix.shard == 1
         run: npm run check
-      - run: npm test -- --shard=${{ matrix.shard }}/3 ${{ github.event_name == 'pull_request' && '--changed=HEAD^1' || '' }}
+      - env:
+          TEST_TIMES: ${{ runner.temp }}/times.json
+        run: npm test -- --shard=${{ matrix.shard }}/${{ matrix.os == 'windows' && 5 || 2 }} ${{ github.event_name == 'pull_request' && '--changed=HEAD^1' || '' }}
+      # Each file's time, for test/times.json (npm test -- --times-from).
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: times-${{ matrix.os }}-${{ matrix.node }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/times.json
+          retention-days: 7
+          if-no-files-found: ignore
 
   test:
     # The check names the ruleset requires, one for each system and Node:
     # test (ubuntu, node 22.18.0), test (ubuntu, node latest),
     # test (windows, node 22.18.0), test (windows, node latest).
-    # Each passes when every set above passed.
+    # Each passes when every set above passed. On a pull request the newest
+    # Node's sets don't run (main runs them), and its checks say so and pass.
     name: test (${{ matrix.os }}, node ${{ matrix.node }})
     needs: shard
     if: always()
@@ -63,5 +82,7 @@ jobs:
     steps:
       - env:
           RESULT: ${{ needs.shard.result }}
+          SKIPPED: ${{ github.event_name == 'pull_request' && matrix.node == 'latest' }}
         run: |
+          if [ "$SKIPPED" = true ]; then echo "node latest runs on main, not on a pull request"; exit 0; fi
           test "$RESULT" = success || { echo "the test sets: $RESULT"; exit 1; }
