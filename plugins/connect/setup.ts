@@ -15,6 +15,9 @@ export const TOKEN = "<token>";
 /** The one line that gives every AI tool on this computer the relay, reaching maps served here (scripts/archipelago.ts `connect`). */
 export const LOCAL = "npm run map -- connect --local";
 
+/** The one line that gives every AI tool on a computer the relay and links it to an account on a host (relay/README.md). */
+export const linkLine = (host: string) => `archipelago connect --host ${host.replace(/\/+$/, "")}`;
+
 export interface Where {
   /** The adapter's `/mcp`. */
   mcp: string;
@@ -32,6 +35,8 @@ export interface Where {
   tokenAt?: string;
   /** On a server run from a checkout on this machine: the checkout, where `LOCAL` is run. */
   folder?: string;
+  /** Behind a host that links computers to accounts: its address, for `archipelago connect --host`. */
+  host?: string;
 }
 
 export interface Setup {
@@ -42,6 +47,8 @@ export interface Setup {
   mcpUrl: string;
   /** On a server run from a checkout: the line that connects every AI tool here (`LOCAL`), and where to run it. */
   local?: { line: string; folder: string };
+  /** Behind a host that links computers: the line that links one and gives every AI tool on it the relay. The MCP line is then the way by hand. */
+  link?: string;
   /** On a guest map: where the guest goes to keep it. */
   save?: string;
   /** On a guest map: where someone with an account signs in instead. */
@@ -76,6 +83,7 @@ export function setup(w: Where): Setup {
     token: w.token,
     mcpUrl: w.mcp,
     ...(w.folder ? { local: { line: LOCAL, folder: w.folder } } : {}),
+    ...(w.host ? { link: linkLine(w.host) } : {}),
     ...(w.save ? { save: w.save } : {}),
     ...(w.signin ? { signin: w.signin } : {}),
     ...(w.account ? { account: w.account } : {}),
