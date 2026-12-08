@@ -16,7 +16,7 @@ import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
 import { boxEntries, boxFolders, mounts, readFolder } from "../runtime/folders.ts";
 import { answer, bridgeCall, tokensAt } from "../plugins/box/host.ts";
-import boxServer, { FRAME } from "../plugins/box/server.ts";
+import boxServer, { FRAME, UI_JS, UI_SHEET } from "../plugins/box/server.ts";
 import action from "../plugins/action/index.ts";
 import actor from "../plugins/actor/index.ts";
 import bridge, { KEYS } from "../plugins/bridge/server.ts";
@@ -128,6 +128,19 @@ test("the box server: its files sealed by the policy, nothing outside the folder
     const frame = await fetch(at + FRAME);
     assert.equal(frame.status, 200);
     assert.match(await frame.text(), /archipelago\.box/);
+    // The map's parts for a box: plain JavaScript, their sheet with only tokens, and the style's typeface.
+    const ui = await fetch(at + UI_JS, { headers: { origin: "null" } });
+    assert.equal(ui.headers.get("content-type"), "text/javascript");
+    const js = await ui.text();
+    assert.match(js, /export function mark/);
+    assert.doesNotMatch(js, /: Tone|Record</);
+    const sheetText = await (await fetch(at + UI_SHEET)).text();
+    assert.match(sheetText, /\.ui-btn\.primary/);
+    assert.match(sheetText, /@font-face/);
+    const face = sheetText.match(/url\("([^"]+\.woff2)"\)/)![1]!;
+    const font = await fetch(at + face, { headers: { origin: "null" } });
+    assert.equal([font.status, font.headers.get("content-type")].join(), "200,font/woff2");
+    assert.equal((await fetch(at + "/@box/fonts/OFL.txt")).status, 404);
 
     assert.equal((await fetch(`${at}/chart/secret.txt`)).status, 404);
     for (const out of ["/chart/%2e%2e/other/x.html", "/chart/..%5c..%5cother%5cx.html", "/chart/box/..%2f..%2f..%2fother%2fx.html"]) {

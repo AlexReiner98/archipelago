@@ -87,7 +87,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { httpEnd, syncMaps, type Report } from "../plugins/sync/run.ts";
 import { forget, FROM_WORDS, readFolder, remember, remembered } from "../runtime/folders.ts";
-import { checkFolder } from "../sdk/check.ts";
+import { checkFolder, styleNotes } from "../sdk/check.ts";
 import { firmLines, readFirm, repoOf, TOKEN_ENV } from "../sdk/firm.ts";
 import { EXTENDS, newFolder, notEmpty, testsOf, tryData, writeLocal } from "../sdk/folder.ts";
 import { OFF, readConnections, repoOf as repoAt, routeOf, routeWords, setRepo } from "../relay/routes.ts";
@@ -219,6 +219,8 @@ async function plugin(sub: string, dir: string): Promise<void> {
     const types = node(join(here, "node_modules", "typescript", "bin", "tsc"), "-p", dir, "--noEmit");
     if (problems.length || types) process.exitCode = 1;
     else console.log("its imports and types are fine");
+    const notes = await styleNotes(dir);
+    if (notes.length) console.log(`a note, not a problem: ${notes.length === 1 ? "one place sets" : `${notes.length} places set`} a look of its own, so it won't follow the map's theme:\n${notes.map((n) => `  ${n}`).join("\n")}`);
   } else if (sub === "test") {
     readFolder(dir);
     const tests = testsOf(dir);

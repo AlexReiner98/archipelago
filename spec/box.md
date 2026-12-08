@@ -66,4 +66,8 @@ Messages, with `postMessage`, each carrying `channel: "archipelago.box"`
 `slot`, `title` and `when` are a fill's ([slot](slot.md)). `src` is the
 box's HTML, inside the folder. A box's code uses the frame side
 (`/@box/frame.js` on the box's server: `call`, `invoke`, and the tokens
-set for it), or speaks the messages itself.
+set for it), or speaks the messages itself. The box's server also serves
+the map's parts for a box, so it can look like any view: `/@box/ui.js`
+(sdk/box-ui.ts, the markup of sdk/ui.ts in plain DOM) and `/@box/ui.css`
+(their sheet, with the style's typeface from `/@box/fonts/`). They are
+the box's own origin's, so the policy above holds; a box needn't use them.

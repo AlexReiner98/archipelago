@@ -12,9 +12,10 @@ team's map and on your own (the guide's chapter "Plugins for a shared map", in t
 |---|---|
 | [archipelago.json](archipelago.json) | What a map loads: the server side, and the view as a `box` |
 | [server.ts](server.ts) | What a plant is, the action that waters one, and a check the map keeps |
-| [box/plants.html](box/plants.html) | The **Plants** view, in its frame, with [plants.js](box/plants.js) and [plants.css](box/plants.css) |
+| [box/plants.html](box/plants.html) | The **Plants** view, in its frame, with [plants.js](box/plants.js): built from the map's parts (`/@box/ui.js`, `/@box/ui.css`), no styles of its own |
 | [plant.ts](plant.ts) | The type's name |
 | [test/](test/plugin.test.ts) | Its tests, on a map in memory, as a team's map holds it |
+| [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) | How an AI agent works here: the map's parts and tokens, a design brief, and the impeccable skill for UI work |
 
 In this folder:
 
@@ -47,6 +48,9 @@ To run it on your firm's map, push this folder to a repository named
   `action.invoke`, through `/@box/frame.js`, as the plugin. It has no
   network and no live watch: it reads again after each action and on a
   timer.
+- **Its look** is the map's: the parts in `/@box/ui.js` and their sheet,
+  `/@box/ui.css`, with the page's colours and typeface, so it follows the
+  map's theme. `npm run check` notes a colour or font of its own.
 
 After a fresh clone, run `npm run check` once. It writes `.archipelago/`,
 which says where the core is on this computer: an editor needs it to find

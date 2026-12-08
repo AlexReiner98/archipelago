@@ -46,6 +46,7 @@ export const STATE_DEF: FlavourDef = {
     state: { kind: "text", doc: "How it is going: installing, running, failed or stopped." },
     detail: { kind: "text", doc: "Why, in words." },
     go: { kind: "text", doc: "Where a person goes to let it go on." },
+    goWords: { kind: "text", doc: "What the way on is called, as the view's button says it." },
   },
 };
 
@@ -102,7 +103,7 @@ export function sourceOf(raw: string, kinds: readonly Kind[], origins: readonly 
 
 /** An item read as a plugin given, with what was said of its generation (its `plugin-state` item). */
 export function givenOf(item: Item, said?: Item): Given {
-  const f: Record<string, Json | undefined> = { ...item.fields, ...(said && said.fields.generation === item.fields.generation ? { state: said.fields.state, detail: said.fields.detail, go: said.fields.go } : { state: undefined, detail: undefined, go: undefined }) };
+  const f: Record<string, Json | undefined> = { ...item.fields, ...(said && said.fields.generation === item.fields.generation ? { state: said.fields.state, detail: said.fields.detail, go: said.fields.go, goWords: said.fields.goWords } : { state: undefined, detail: undefined, go: undefined, goWords: undefined }) };
   const from = String(f.source ?? "");
   return {
     id: item.id,
@@ -114,7 +115,7 @@ export function givenOf(item: Item, said?: Item): Given {
     generation: typeof f.generation === "number" ? f.generation : 0,
     ...(STATES.includes(f.state as State) ? { state: f.state as State } : {}),
     ...(typeof f.detail === "string" && f.detail ? { detail: f.detail } : {}),
-    ...(typeof f.go === "string" && f.go ? { go: f.go } : {}),
+    ...(typeof f.go === "string" && f.go ? { go: f.go, ...(typeof f.goWords === "string" && f.goWords ? { goWords: f.goWords } : {}) } : {}),
   };
 }
 
@@ -227,6 +228,7 @@ const plugins: Plugin<PluginsConfig> = {
           state: { type: "string", enum: [...STATES] },
           detail: { type: "string" },
           go: { type: "string" },
+          goWords: { type: "string" },
         },
         required: ["name", "generation", "state"],
         additionalProperties: false,
@@ -236,9 +238,10 @@ const plugins: Plugin<PluginsConfig> = {
         if (input.generation !== item.fields.generation) return refuse("stale", `${input.name} is at generation ${item.fields.generation}, not ${input.generation}.`);
         const detail = input.detail ? input.detail.slice(0, 2000) : undefined;
         const go = input.go && /^(https?:\/\/|\/)/.test(input.go) ? input.go : undefined;
+        const goWords = go && input.goWords ? input.goWords.trim().slice(0, 60) || undefined : undefined;
         // Said on an item of its own, never on the plugin's: an add can be undone after its plugin started.
         const had = (await all(STATE_FLAVOUR)).find((i) => i.fields.plugin === item.id);
-        const now: Record<string, Json | undefined> = { generation: input.generation, state: input.state, detail, go };
+        const now: Record<string, Json | undefined> = { generation: input.generation, state: input.state, detail, go, goWords };
         if (had) call.write(Object.entries(now).flatMap(([k, v]) => move(had.id, k, had.fields[k], v)));
         else {
           const id = newId();

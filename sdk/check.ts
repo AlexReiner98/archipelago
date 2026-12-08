@@ -2,8 +2,11 @@
  * What a plugin folder may import (`plugins check`): the SDK, the spec,
  * Preact and htm on the page, Node's own modules off it, and its own files.
  * A box view's scripts (spec/box.md), in the folder of a `box` entry's
- * `src`, import only their own files and `/@box/frame.js`: the frame
- * reaches nothing else.
+ * `src`, import only their own files, `/@box/frame.js` and the map's parts,
+ * `/@box/ui.js`: the frame reaches nothing else.
+ *
+ * `styleNotes` says where a plugin sets a colour or a typeface of its own
+ * instead of the style's tokens: a note, never a problem.
  *
  * It reads the code with TypeScript's parser, so a comment or a string is
  * never taken for an import. It finds mistakes; it is not a sandbox. Node
@@ -23,6 +26,8 @@ export const PAGE_PACKAGES = ["preact", "preact/hooks", "htm"];
 const CORE = /^\/(spec\/[a-z]+\.ts|sdk\/(plugin|page|ui|testing|remote)\.ts)$/;
 /** What a box view's script imports from its own server (spec/box.md). */
 export const BOX_FRAME = "/@box/frame.js";
+/** The map's parts for a box (sdk/box-ui.ts), served by its server too. */
+export const BOX_UI = "/@box/ui.js";
 const CODE = /\.[cm]?[jt]sx?$/;
 /** Folders that aren't the plugin's own code. */
 const SKIP = new Set(["node_modules", ".git", ".archipelago"]);
@@ -122,7 +127,7 @@ export async function checkFolder(dir: string, core: string): Promise<string[]> 
       if (spec === undefined) bad("an import worked out as it runs can't be checked: write its path out");
       else if (inBox(file)) {
         const to = isOwn(spec) ? own(file, spec) : undefined;
-        if (spec !== BOX_FRAME && !(to && underBox(to))) bad(`${spec}: a box view imports only its own files, in its box's folder, and ${BOX_FRAME}`);
+        if (spec !== BOX_FRAME && spec !== BOX_UI && !(to && underBox(to))) bad(`${spec}: a box view imports only its own files, in its box's folder, ${BOX_FRAME} and ${BOX_UI}`);
       } else if (isOwn(spec)) {
         if (!own(file, spec)) bad(`${spec} is outside this folder's own code`);
       } else if (spec.startsWith("archipelago/")) {
@@ -140,4 +145,60 @@ export async function checkFolder(dir: string, core: string): Promise<string[]> 
     }
   }
   return problems.sort();
+}
+
+/** A colour written out (#hex, rgb(), hsl(), oklch() and the like), not a token. */
+const COLOUR = /#[0-9a-f]{3,8}\b(?![-\w])|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\(/i;
+/** A typeface named, not `var(--font)`. */
+const FONT = /font-family\s*:\s*(?!\s*(?:var\(--font\)|inherit)\s*[;}"'`]?)|@font-face|\bfont\s*:(?![^;}]*var\(--font\))[^;}]*\b(?:serif|sans-serif|monospace|system-ui)\b/i;
+const STYLED = /\.(css|html?|[cm]?[jt]sx?)$/;
+
+/**
+ * Where a plugin sets a colour or a typeface of its own instead of the
+ * style's tokens (spec/style.md), a line each: with them it looks like the
+ * rest of the map and follows its theme. A note, not a problem: `check`
+ * says it and still passes. Code files are read for their strings only, and
+ * tests are left out.
+ */
+export async function styleNotes(dir: string): Promise<string[]> {
+  const { default: ts } = (await import("typescript")) as unknown as { default: typeof TS };
+  const root = resolve(dir);
+  const notes: string[] = [];
+  const walk = (at: string): void => {
+    for (const e of readdirSync(at, { withFileTypes: true })) {
+      const file = join(at, e.name);
+      if (SKIP.has(e.name) || e.isSymbolicLink()) continue;
+      if (e.isDirectory()) {
+        if (!/^tests?$/.test(e.name)) walk(file);
+        continue;
+      }
+      if (!STYLED.test(e.name) || /\.test\.[cm]?[jt]s$/.test(e.name)) continue;
+      const code = readFileSync(file, "utf8");
+      const name = relative(root, file).split(sep).join("/");
+      // In code, only what is in a string or a template; in a sheet or a page, all of it but its comments.
+      const parts: { text: string; at: number }[] = [];
+      if (CODE.test(e.name)) {
+        const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+        const visit = (n: TS.Node): void => {
+          if (ts.isStringLiteralLike(n) || n.kind === ts.SyntaxKind.TemplateHead || n.kind === ts.SyntaxKind.TemplateMiddle || n.kind === ts.SyntaxKind.TemplateTail) parts.push({ text: n.getText(source), at: n.getStart(source) });
+          ts.forEachChild(n, visit);
+        };
+        visit(source);
+      } else parts.push({ text: code.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, (c) => c.replace(/[^\n]/g, " ")), at: 0 });
+      const seen = new Set<number>();
+      for (const { text, at } of parts)
+        text.split("\n").forEach((line, i) => {
+          const colour = line.match(COLOUR);
+          const font = FONT.test(line);
+          if (!colour && !font) return;
+          const n = code.slice(0, at).split("\n").length + i;
+          if (seen.has(n)) return;
+          seen.add(n);
+          const what = colour ? `a colour of its own (${colour[0]})` : "a typeface of its own";
+          notes.push(`${name}:${n}: ${what}: use the style's tokens instead, var(--fg), var(--pick), var(--font) and the like, or a part of sdk/ui.ts`);
+        });
+    }
+  };
+  walk(root);
+  return notes;
 }

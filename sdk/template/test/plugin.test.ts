@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Json } from "archipelago/spec/common.ts";
 import { testMap } from "archipelago/sdk/testing.ts";
-import { PLANT } from "../plant.ts";
+import { ago, DAYS, PLANT, thirsty } from "../plant.ts";
 import server from "../server.ts";
 import view from "../view.ts";
 
@@ -37,6 +37,14 @@ test("a call that doesn't say which plant is refused, and saves nothing", async 
   }
   assert.deepEqual((await map.graph.of(PLANT)).items, []);
   await map.close();
+});
+
+test("a plant needs water after DAYS days without", () => {
+  const now = Date.parse("2026-06-10T12:00:00Z");
+  const days = (n: number) => new Date(now - n * 86_400_000).toISOString();
+  assert.deepEqual([0, 1, DAYS, DAYS + 1].map((n) => thirsty(days(n), now)), [false, false, false, true]);
+  assert.equal(thirsty(undefined, now), true);
+  assert.deepEqual([0, 1, 3].map((n) => ago(days(n), now)), ["today", "yesterday", "3 days ago"]);
 });
 
 test("when it unloads, nothing it registered stays", async () => {

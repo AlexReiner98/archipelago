@@ -57,6 +57,8 @@ export interface Given {
   detail?: string;
   /** Where a person goes to let it go on (a sign-in that reads a private repository): a link the view offers. */
   go?: string;
+  /** What the way on is called, short, as its button says it (such as "Give access on GitHub"); absent, "Let it go on". Only with `go`. */
+  goWords?: string;
 }
 
 /** `plugins.state`'s input: for one generation; a word for an older one is refused. */
@@ -66,6 +68,7 @@ export interface StateInput {
   state: State;
   detail?: string;
   go?: string;
+  goWords?: string;
 }
 
 /** `plugins.list`'s output: what the map takes plugins from (none: it can't be given any), and a page of them. */

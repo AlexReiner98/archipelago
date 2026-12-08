@@ -1,5 +1,5 @@
 /**
- * The parts a view is built from, so each view doesn't invent its own: the page, tabs,
+ * The parts a view is built from, so each view doesn't invent its own: the page, its head, tabs,
  * a filter, a status tag, a list row that opens, a labelled field, a choice,
  * a button, a notice, a progress line or ring, a foot bar, and the top
  * bar's zones and facts. They draw only with
@@ -14,6 +14,7 @@ import type { ComponentChildren } from "preact";
 import { useId } from "preact/hooks";
 import { html } from "./page.ts";
 import { sheet } from "../spec/style.ts";
+import { MARK_PATHS } from "./box-ui.ts";
 import type { Context } from "../runtime/core.ts";
 
 /**
@@ -30,6 +31,9 @@ export const UI_CSS = `
 .ui-page { height:100%; overflow:hidden auto; container-type:inline-size; scroll-padding-bottom:6rem; font-variant-numeric:tabular-nums; }
 .ui-col { max-width:68rem; margin:0 auto; padding:var(--space-4) var(--space-5) var(--space-5); box-sizing:border-box; }
 .ui-col:has(.ui-foot) { padding-bottom:0; }
+.ui-head h2 { font-size:calc(var(--text-l) + 6px); letter-spacing:-0.015em; font-weight:var(--bold); margin:var(--space-3) 0 var(--space-2); }
+.ui-lead { color:var(--dim); margin:0 0 var(--space-5); max-width:65ch; line-height:var(--leading); }
+.ui-lead b { color:var(--fg); font-weight:var(--bold); }
 .ui-tabs { display:flex; gap:var(--space-5); border-bottom:1px solid var(--line); margin:0 0 var(--space-5); }
 .ui-tab { background:none; border:0; border-bottom:2px solid transparent; margin-bottom:-1px; padding:var(--space-3) 0; color:var(--dim); font:inherit; cursor:pointer; }
 .ui-tab:hover { color:var(--fg); }
@@ -65,6 +69,8 @@ export const UI_CSS = `
 .ui-row-head { display:grid; grid-template-columns:7.5rem minmax(0, 1fr) minmax(0, 1.25fr) 10rem 1rem; gap:var(--space-5); align-items:center; padding:calc(var(--space-4) + var(--space-1)) var(--space-5); cursor:pointer; }
 .ui-row-head:hover { background:color-mix(in srgb, var(--line) 30%, transparent); }
 .ui-row.open > .ui-row-head:hover { background:none; }
+.ui-row-head:not([role]) { cursor:default; }
+.ui-row-head:not([role]):hover { background:none; }
 .ui-row-title { font-weight:var(--bold); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ui-row-detail { color:var(--dim); font-size:var(--text-m); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:var(--space-1); }
 .ui-row-answer { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -201,16 +207,14 @@ export function Filter<K extends string>({ label, items, value, onPick }: { labe
   </div>`;
 }
 
-/** The marks, drawn: one stroke, one size. */
-const svg = (path: unknown) => html`<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
-export const MARKS: Record<Tone | "fold", () => unknown> = {
-  todo: () => svg(html`<circle cx="6" cy="6" r="3.2" fill="currentColor" stroke="none" />`),
-  check: () => svg(html`<circle cx="6" cy="6" r="4.2" />`),
-  done: () => svg(html`<path d="M2.2 6.4 4.8 9 9.8 3.4" />`),
-  bad: () => svg(html`<path d="M6 2.5v4.2M6 9.3v.01" />`),
-  off: () => svg(html`<path d="M3 6h6" />`),
-  fold: () => svg(html`<path d="M4.5 2.5 8 6l-3.5 3.5" />`),
-};
+/** The marks, drawn: one stroke, one size (their paths are in box-ui.ts, which boxes draw them from too). */
+const svg = (path: string) => html`<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: path }}></svg>`;
+export const MARKS = Object.fromEntries(Object.entries(MARK_PATHS).map(([k, p]) => [k, () => svg(p)])) as Record<Tone | "fold", () => unknown>;
+
+/** What the screen is for: its heading, and one short line under it (guide/ui.md, rule 1). */
+export function Head({ title, children }: { title: ComponentChildren; children?: ComponentChildren }) {
+  return html`<div class="ui-head"><h2>${title}</h2>${children ? html`<p class="ui-lead">${children}</p>` : null}</div>`;
+}
 
 /** A status in words, with a drawn mark, so it never rests on colour alone. */
 export function Status({ tone, children }: { tone: Tone; children: ComponentChildren }) {
