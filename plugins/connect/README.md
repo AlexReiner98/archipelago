@@ -10,8 +10,9 @@ client reaches a map through MCP alone.
   gives every AI tool here the relay ([relay](../../relay/README.md)), at
   user level, which reaches the maps served on this computer.
 - **A map behind a host that links computers** (config `host`) leads with
-  `archipelago connect --host <host>`: run once on the person's computer
-  and approved in the browser, it gives every AI tool there the relay and
+  `npx archipelago-sdk connect --host <host>` (no `--host` for
+  app.archipelago.tools; `linkLine` in [setup.ts](setup.ts)): run once on
+  the person's computer, with only Node, and approved in the browser, it gives every AI tool there the relay and
   reaches every map their account may open. The MCP line below is the way
   by hand, for one tool, with **Make a token** beside it.
 - **Any other map elsewhere** (behind a host, or one that takes a token)
@@ -72,7 +73,7 @@ shows it as dots. With no token action, nothing asks for one.
 | `account` | none | On a map behind a host's sign-in: the person's account page, where they sign out. The page then shows "Account" at the end of `top` |
 | `folder` | the checkout the server runs from | Where the local line is run. The live server runs from a worktree of its own, so `live:start` sets it to the checkout live was set up from (`--checkout`, `ARCHIPELAGO_CHECKOUT`) |
 | `remote` | false | Behind a host: no checkout of the person's is here, so the page shows the MCP line only |
-| `host` | none | Behind a host that links computers to accounts (relay/accounts.ts): its address. The page leads with `archipelago connect --host <host>`, the MCP line second, by hand |
+| `host` | none | Behind a host that links computers to accounts (relay/accounts.ts): its address. The page leads with `npx archipelago-sdk connect --host <host>`, the MCP line second, by hand |
 
 [app/tree.ts](../../app/tree.ts) sets `mcp` from the page's port, `remote`
 when a host is in front, and `folder` from `--checkout`. A host in front

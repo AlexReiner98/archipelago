@@ -20,6 +20,9 @@ import { accounts, accountsDir, homeOf, type Account, type AccountMap } from "..
 
 export const HOST = "https://app.archipelago.tools";
 
+/** How the person runs this command, for the lines it says: `archipelago` in a clone, `npx archipelago-sdk` from the SDK package (ARCHIPELAGO_CMD). */
+export const CMD = process.env.ARCHIPELAGO_CMD || "archipelago";
+
 /** The host's origin, or why it isn't one. */
 export function originOf(url: string): string | { why: string } {
   try {
@@ -108,14 +111,14 @@ export async function waitLink(
     if (j.error === "expired_token") break;
     return { why: `${origin} answered ${res.status}${j.error ? ` (${j.error})` : ""}` };
   }
-  return { why: "the code expired before it was approved: run archipelago connect again" };
+  return { why: `the code expired before it was approved: run ${CMD} connect again` };
 }
 
 /** The account's maps as the host gives them now, kept in its file; or why not. */
 export async function refreshMaps(a: Account, home = homeOf(), f: typeof fetch = fetch): Promise<Account | { why: string }> {
   try {
     const res = await f(`${a.url}/me/maps`, { headers: { authorization: `Bearer ${a.token}` } });
-    if (res.status === 401 || res.status === 403) return { why: `${a.url} no longer takes this computer's token (revoked?): archipelago connect links it again` };
+    if (res.status === 401 || res.status === 403) return { why: `${a.url} no longer takes this computer's token (revoked?): ${CMD} connect links it again` };
     if (!res.ok) return { why: `${a.url} answered ${res.status} to /me/maps` };
     const next = { ...a, maps: mapsOf(((await res.json()) as { maps?: unknown }).maps) };
     saveAccount(next, home);

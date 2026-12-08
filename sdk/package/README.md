@@ -1,5 +1,30 @@
 # archipelago-sdk
 
+Connect your AI tools to an [Archipelago](https://github.com/AlexReiner98/archipelago)
+map, and make plugins for one, with only Node 22.18 or later. No clone of
+Archipelago needed.
+
+## Connect your AI tools
+
+```
+npx archipelago-sdk connect
+```
+
+Run it once on each computer, in any folder. It prints a code and opens
+app.archipelago.tools (`--host <address>` for another), where you approve
+this computer while signed in. Then every AI tool it finds (Claude Code,
+Codex, Cursor, Gemini CLI) gets one entry, at user level, that reaches your
+account's maps from every folder. Nothing is written into a repository.
+Start a new session in the tool afterwards.
+
+```
+npx archipelago-sdk status            where this folder's sessions go, and your account's maps
+npx archipelago-sdk use <map>         the map sessions reach by default
+npx archipelago-sdk disconnect        takes the entries out (--forget: the link too)
+```
+
+## Make a plugin
+
 Make a plugin for an [Archipelago](https://github.com/AlexReiner98/archipelago)
 map a team shares, try it, check it and test it, with only Node 22.18 or
 later. No clone of Archipelago needed.
@@ -39,6 +64,8 @@ reload it there after each push.
 - The first run of a version copies Archipelago's core to
   `~/.archipelago/core/<version>` (or `$ARCHIPELAGO_HOME/core/<version>`) and
   installs its packages there, with no install scripts. Later runs use it.
+- Each AI tool runs the relay from that copy, so it starts with no
+  download. A newer version's `connect` moves the tools to its own copy.
 - `try` keeps its map in `~/.archipelago/maps/try-<name>`.
 - A folder made by `new` runs this same version from its `package.json`
   scripts, so it keeps working the same after a newer one comes out.

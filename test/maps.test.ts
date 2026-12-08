@@ -76,9 +76,11 @@ async function adapter(sessionId = "s1") {
 }
 
 /** Starts app/server.ts for a map; resolves with its registry entry once its page answers, or its exit and output. */
-function serveMap(map: string): Promise<{ served?: Served; code?: number | null; out: string }> {
+/** A map served by this checkout: its registry entry once its page answers, what it printed by then, and `said()`, all it has printed since. */
+function serveMap(map: string): Promise<{ served?: Served; code?: number | null; out: string; said: () => string }> {
   return new Promise((ok) => {
     let out = "";
+    const said = () => out;
     const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", join(root, "app", "server.ts"), "--map", map, "--no-watch", "--no-write"], {
       env: { ...process.env, ARCHIPELAGO_HOME: home, ARCHIPELAGO_PORT: "", ARCHIPELAGO_PLUGINS: "" },
       windowsHide: true,
@@ -86,7 +88,7 @@ function serveMap(map: string): Promise<{ served?: Served; code?: number | null;
     started.push(child);
     child.stdout.on("data", (c) => (out += c));
     child.stderr.on("data", (c) => (out += c));
-    child.on("exit", (code) => ok({ code, out }));
+    child.on("exit", (code) => ok({ code, out, said }));
     // Up to 90 seconds for a slow machine; then it settles with what the server said, so a server that never
     // answers fails the test with its output instead of leaving it waiting until the file's time runs out.
     const poll = async () => {
@@ -95,12 +97,12 @@ function serveMap(map: string): Promise<{ served?: Served; code?: number | null;
         if (e && e.pid === child.pid && e.port) {
           try {
             await fetch(`http://127.0.0.1:${e.port}/app/`, { signal: AbortSignal.timeout(1000) });
-            return ok({ served: e, out });
+            return ok({ served: e, out, said });
           } catch {}
         }
         await wait(250);
       }
-      if (child.exitCode === null) ok({ out: `${out}\n(no answer from ${map} after 90 seconds)` });
+      if (child.exitCode === null) ok({ out: `${out}\n(no answer from ${map} after 90 seconds)`, said });
     };
     void poll();
   });
@@ -123,12 +125,13 @@ test("two servers for different maps run at once, on free ports nobody gave them
   assert.notEqual(pa, 5180);
   assert.notEqual(pa, 5280);
   // Each map's data is in the home: deleting the checkout takes no map with it.
-  for (const s of [a.served, b.served]) {
+  for (const [s, said] of [[a.served, a.said], [b.served, b.said]] as const) {
     assert.equal(s.data, join(home, "maps", s.map));
     // The page answers before the plugins have all loaded: on a slow machine the database is made a moment later.
     const db = join(s.data, "postgres", "PG_VERSION");
     for (let i = 0; i < 240 && !existsSync(db); i++) await wait(250);
-    assert.ok(existsSync(db), "the map's database is in its data folder");
+    // When it isn't there, what the server said is why (Windows CI, 8 Dec 2026: no database after 60 s, and nothing to go on).
+    assert.ok(existsSync(db), `the map's database is in its data folder; map ${s.map} said:\n${said()}`);
     const r = relative(root, s.data);
     assert.ok(r.startsWith("..") || isAbsolute(r), `${s.data} is inside the checkout`);
     assert.equal(s.checkout, root);

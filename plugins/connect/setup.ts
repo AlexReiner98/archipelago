@@ -15,8 +15,20 @@ export const TOKEN = "<token>";
 /** The one line that gives every AI tool on this computer the relay, reaching maps served here (scripts/archipelago.ts `connect`). */
 export const LOCAL = "npm run map -- connect --local";
 
-/** The one line that gives every AI tool on a computer the relay and links it to an account on a host (relay/README.md). */
-export const linkLine = (host: string) => `archipelago connect --host ${host.replace(/\/+$/, "")}`;
+/** The SDK package on npm (scripts/sdk-package.ts `PACKAGE_NAME`): it runs connect with no clone. */
+export const SDK = "archipelago-sdk";
+
+/** The host connect links to when given none (relay/accounts.ts `HOST`). */
+export const DEFAULT_HOST = "https://app.archipelago.tools";
+
+/**
+ * The one line that gives every AI tool on a computer the relay and links it to an account on a host
+ * (relay/README.md), from npm, with no clone: `--host` only for a host other than the default.
+ */
+export const linkLine = (host: string) => {
+  const h = host.replace(/\/+$/, "");
+  return `npx ${SDK} connect${h === DEFAULT_HOST ? "" : ` --host ${h}`}`;
+};
 
 export interface Where {
   /** The adapter's `/mcp`. */

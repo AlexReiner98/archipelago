@@ -54,7 +54,7 @@ export interface ConnectConfig {
   remote?: boolean;
   /**
    * Behind a host that links computers to accounts (relay/accounts.ts): its address. The page then leads with
-   * `archipelago connect --host <host>`, and the MCP line is the way by hand.
+   * `npx archipelago-sdk connect [--host <host>]` (setup.ts `linkLine`), and the MCP line is the way by hand.
    */
   host?: string;
 }

@@ -161,6 +161,14 @@ files, by name.
 It writes into no repository. The host's side of the link is in
 `archipelago-hosted`.
 
+**Without a clone**, a hosted map's user runs the same command from the SDK
+package: `npx archipelago-sdk connect` (also `disconnect`, `status`, `use`;
+[sdk/package/bin.mjs](../sdk/package/bin.mjs)). Its first run copies the core
+to `~/.archipelago/core/<version>`, and the entry each tool gets runs the
+relay there: a path that stays, never npx's cache. A newer version's
+`connect` moves the entries to its own copy. The lines it prints name
+`npx archipelago-sdk` (`ARCHIPELAGO_CMD`, relay/accounts.ts `CMD`).
+
 ## Old hooks
 
 Before #129, connecting a folder wrote the map's hooks into its

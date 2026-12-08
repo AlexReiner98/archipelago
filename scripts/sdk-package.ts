@@ -68,7 +68,7 @@ export function buildPackage(out: string, version: string, repo = root): string[
   const manifest = {
     name: PACKAGE_NAME,
     version,
-    description: "Make, try, check and test a plugin for an Archipelago map a team shares, with only Node.",
+    description: "Connect your AI tools to an Archipelago map, and make, try, check and test a plugin for a map a team shares, with only Node.",
     type: "module",
     license: core.license ?? "MIT",
     engines: core.engines,

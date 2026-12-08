@@ -10,10 +10,12 @@
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildPackage, coreFiles, CORE, PACKAGE_NAME } from "../scripts/sdk-package.ts";
@@ -38,10 +40,13 @@ after(async () => {
 
 /** The package's bin, in a folder, with nothing of this test run or this computer's settings. */
 function sdk(cwd: string, ...args: string[]): Promise<{ code: number | null; out: string }> {
-  const { NODE_TEST_CONTEXT: _test, INIT_CWD: _cwd, ...env } = process.env;
+  return sdkWith({}, cwd, ...args);
+}
+function sdkWith(more: NodeJS.ProcessEnv, cwd: string, ...args: string[]): Promise<{ code: number | null; out: string }> {
+  const { NODE_TEST_CONTEXT: _test, INIT_CWD: _cwd, ARCHIPELAGO_CMD: _cmd, ...env } = process.env;
   const child = spawn(process.execPath, [join(pkg, "bin", "archipelago-sdk.mjs"), ...args], {
     cwd,
-    env: { ...env, ARCHIPELAGO_HOME: home, ARCHIPELAGO_SDK_MODULES: join(repo, "node_modules"), ARCHIPELAGO_MAP: "", ARCHIPELAGO_PORT: "", ARCHIPELAGO_PLUGINS: "" },
+    env: { ...env, ARCHIPELAGO_HOME: home, ARCHIPELAGO_SDK_MODULES: join(repo, "node_modules"), ARCHIPELAGO_MAP: "", ARCHIPELAGO_PORT: "", ARCHIPELAGO_PLUGINS: "", ...more },
     windowsHide: true,
   });
   let out = "";
@@ -116,11 +121,79 @@ test("it says what it takes, and new wants a folder", { skip: noClone }, async (
   const usage = await sdk(tmp, "build");
   assert.equal(usage.code, 1);
   assert.match(usage.out, /new <dir> \| try \[dir\] \[--firm <address>\]/);
+  assert.match(usage.out, /connect \[--host url\]/);
   const noDir = await sdk(tmp, "new");
   assert.equal(noDir.code, 1);
   assert.match(noDir.out, /say where/);
   const version = await sdk(tmp, "--version");
   assert.equal(version.out.trim(), VERSION);
+});
+
+test("from an empty folder, with no clone: connect links the computer by code, and each AI tool runs the relay in this version's core copy", { skip: noClone }, async () => {
+  // A host that approves the first poll, as a person approving in the browser would.
+  let polls = 0;
+  const host = createServer((req, res) => {
+    const json = (status: number, j: object) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(j));
+    const origin = `http://127.0.0.1:${(host.address() as AddressInfo).port}`;
+    if (req.method === "POST" && req.url === "/link/start") return json(200, { device_code: "dc-1", user_code: "BCDF-GHJK", verification_uri: `${origin}/link`, verification_uri_complete: `${origin}/link?code=BCDF-GHJK`, interval: 0, expires_in: 60 });
+    if (req.method === "POST" && req.url === "/link/token") return polls++ ? json(400, { error: "expired_token" }) : json(200, { token: "t-test", account: { name: "pat@example.org" }, maps: [{ name: "pat-s-map", title: "pat's map", mcp: `${origin}/mcp/pat-s-map` }] });
+    if (req.method === "POST" && req.url === "/mcp/pat-s-map") {
+      if (req.headers.authorization !== "Bearer t-test") return json(401, { error: "invalid_token" });
+      let body = "";
+      req.on("data", (d) => (body += d));
+      req.on("end", () => json(200, { jsonrpc: "2.0", id: JSON.parse(body).id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "pat-s-map", version: "0" } } }));
+      return;
+    }
+    json(404, { error: "not_found" });
+  });
+  await new Promise<void>((ok) => host.listen(0, "127.0.0.1", ok));
+  const origin = `http://127.0.0.1:${(host.address() as AddressInfo).port}`;
+  // A person's home with Cursor in it, and a claude command that isn't there: nothing of this computer's own tools is touched.
+  const user = join(tmp, "user");
+  mkdirSync(join(user, ".cursor"), { recursive: true });
+  const bin = join(tmp, "nobin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "claude.cmd"), "@echo claude is not recognized 1>&2\r\n@exit /b 1\r\n");
+  writeFileSync(join(bin, "claude"), "#!/bin/sh\necho 'claude: not found' >&2\nexit 127\n", { mode: 0o755 });
+  const env = { HOME: user, USERPROFILE: user, PATH: [bin, dirname(process.execPath), ...(process.platform === "win32" ? [join(process.env.SystemRoot ?? "C:\\Windows", "System32")] : ["/usr/bin", "/bin"])].join(delimiter) };
+  const work = join(tmp, "elsewhere");
+  mkdirSync(work, { recursive: true });
+  try {
+    const linked = await sdkWith(env, work, "connect", "--host", origin, "--no-open");
+    assert.equal(linked.code, 0, linked.out);
+    assert.match(linked.out, /enter BCDF-GHJK/);
+    assert.match(linked.out, /linked to pat@example\.org/);
+    assert.match(linked.out, /Cursor: connected/);
+    assert.match(linked.out, /default map: pat-s-map/);
+    // Its lines name the command the person ran.
+    assert.match(linked.out, new RegExp(`npx ${PACKAGE_NAME} status shows`));
+    assert.doesNotMatch(linked.out, /[^-]archipelago (status|disconnect|use)/);
+    const entry = JSON.parse(readFileSync(join(user, ".cursor", "mcp.json"), "utf8")).mcpServers.archipelago;
+    const relay = join(coreDir(VERSION, home), "relay", "relay.ts");
+    assert.deepEqual(entry, { command: process.execPath, args: ["--disable-warning=ExperimentalWarning", relay] });
+
+    // The relay that entry runs answers an AI tool, from any folder, from the account's map.
+    const child = spawn(entry.command, entry.args, { cwd: work, env: { ...process.env, ARCHIPELAGO_HOME: home }, windowsHide: true });
+    let said = "";
+    child.stdout.on("data", (d) => (said += d));
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } } })}\n`);
+    const deadline = Date.now() + 20_000;
+    while (!said.includes('"id":1') && Date.now() < deadline) await new Promise((ok) => setTimeout(ok, 50));
+    child.kill();
+    assert.match(said, /"id":1/);
+    // It reached the account's map on the host, with this computer's token.
+    assert.match(said, /"serverInfo":\{"name":"pat-s-map"/);
+
+    const status = await sdkWith(env, work, "status");
+    assert.equal(status.code, 0, status.out);
+    assert.ok(status.out.includes(`account pat@example.org on ${origin}: pat-s-map`), status.out);
+    const out = await sdkWith(env, work, "disconnect", "--forget");
+    assert.equal(out.code, 0, out.out);
+    assert.match(out.out, /Cursor: disconnected/);
+    assert.equal(JSON.parse(readFileSync(join(user, ".cursor", "mcp.json"), "utf8")).mcpServers.archipelago, undefined);
+  } finally {
+    host.close();
+  }
 });
 
 test("CI tries the package on every system a member may have, and only a tag on main publishes it, in the npm environment", () => {

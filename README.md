@@ -126,6 +126,20 @@ desktop app, Codex, any MCP client) the relay, at user level, which reaches
 the maps served here ([relay](relay/README.md)); `archipelago disconnect`
 takes it out again. Then start a new session, in any folder.
 
+**A map on app.archipelago.tools** (yours, or your firm's) needs no clone,
+only Node 22.18 or later. Run this once on each computer, in any folder:
+
+```
+npx archipelago-sdk connect
+```
+
+It prints a code and opens the site, where you approve this computer while
+signed in. Then it gives every AI tool it finds the relay, as above, reaching
+your account's maps; `npx archipelago-sdk status` says where each folder
+goes, and `npx archipelago-sdk disconnect` takes it out. The first run copies
+the relay to `~/.archipelago/core/<version>` (once per version), and each
+tool runs it from there.
+
 The session gets the map's tools, `recall`, `remember`, `forget` and `do`, and
 each call shows in Activity live (with the
 [learning loop](https://github.com/AlexReiner98/archipelago-loop) loaded,
