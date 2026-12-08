@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { buildPackage, coreFiles, CORE, PACKAGE_NAME } from "../scripts/sdk-package.ts";
+import { buildPackage, coreFiles, CORE, PACKAGE_NAME, REPOSITORY } from "../scripts/sdk-package.ts";
 import { coreDir, READY } from "../sdk/package/core.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -60,6 +60,8 @@ test("the package holds the bin and the core Git tracks, and nothing else: no te
   assert.equal(manifest.name, PACKAGE_NAME);
   assert.equal(manifest.version, VERSION);
   assert.deepEqual(manifest.bin, { [PACKAGE_NAME]: "bin/archipelago-sdk.mjs" });
+  // npm refuses a publish with provenance unless this names the repository the workflow runs in.
+  assert.deepEqual(manifest.repository, { type: "git", url: REPOSITORY });
   const top = new Set(files.map((f) => f.split("/")[0]));
   assert.deepEqual([...top].sort(), ["LICENSE", "README.md", "bin", "core", "package.json"]);
   const inCore = files.filter((f) => f.startsWith("core/")).map((f) => f.slice(5));

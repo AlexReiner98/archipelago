@@ -39,6 +39,9 @@ export function coreFiles(repo = root): string[] {
 }
 
 /** Builds the package in `out` from the checkout at `repo`. Returns its files, relative to `out`. Throws when `out` has anything in it. */
+/** Where the package is built and published from (sdk-publish.yml). */
+export const REPOSITORY = "https://github.com/AlexReiner98/archipelago";
+
 export function buildPackage(out: string, version: string, repo = root): string[] {
   if (!SEMVER.test(version)) throw new Error(`"${version}" isn't a version: 1.2.3, or 1.2.3-tag`);
   if (existsSync(out) && readdirSync(out).length) throw new Error(`${out} has something in it: give a new or empty folder`);
@@ -71,6 +74,8 @@ export function buildPackage(out: string, version: string, repo = root): string[
     description: "Connect your AI tools to an Archipelago map, and make, try, check and test a plugin for a map a team shares, with only Node.",
     type: "module",
     license: core.license ?? "MIT",
+    // npm checks a publish's provenance against this: it must be the repository the publish workflow runs in.
+    repository: { type: "git", url: REPOSITORY },
     engines: core.engines,
     bin: { [PACKAGE_NAME]: "bin/archipelago-sdk.mjs" },
     files: ["bin", "core", "README.md", "LICENSE"],
