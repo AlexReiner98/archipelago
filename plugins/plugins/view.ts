@@ -66,7 +66,12 @@ const SHEET = sheet(`
 .pg-from { font-family:var(--mono); font-size:var(--text-s); color:var(--dim); overflow-wrap:anywhere; }
 .pg-detail { white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--text-s); color:var(--dim); max-height:10em; overflow:auto; }
 .pg-detail.bad { color:var(--failed); }
-.pg-acts { display:inline-flex; gap:var(--space-2); align-items:center; }
+.pg-acts { display:inline-flex; flex-wrap:wrap; gap:var(--space-2); align-items:center; }
+@media (max-width: 40rem) {
+  .pg .ui-row.wide > .ui-row-head { grid-template-columns:7.5rem minmax(0, 1fr) 1rem; }
+  .pg .ui-row-aside { grid-column:2; grid-row:2; text-align:left; }
+  .pg .ui-row-fold { grid-column:3; grid-row:1; }
+}
 .pg a { color:var(--pick); }
 .pg a.pg-go { display:inline-block; color:var(--pick); background:none; border:1px solid var(--pick); border-radius:var(--radius-control); padding:var(--space-2) var(--space-4); text-decoration:none; white-space:nowrap; font-weight:var(--bold); }
 .pg a.pg-go:hover { background:color-mix(in srgb, var(--pick) 10%, var(--bg)); }
