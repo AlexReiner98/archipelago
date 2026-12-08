@@ -7,6 +7,7 @@ import type { AgentFacts, AgentGate, AgentNode, AgentRun, AgentTree, Moment, Nod
 import type { ExchangeEvent, ExchangeRead, ExchangeWatch } from "../spec/exchange.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
+import { unloadAfter } from "./unload.ts";
 import agent, { placeMatches, refusable } from "../plugins/agent/index.ts";
 import exchange from "../plugins/exchange/index.ts";
 
@@ -62,14 +63,16 @@ function setup(extra: Record<string, Plugin> = {}) {
   const errors: unknown[] = [];
   rt.onError = (_f, e) => errors.push(e);
   const modules: Record<string, Plugin> = { "agent.ts": agent, "exchange.ts": exchange, "nodes.ts": nodes, "probe.ts": probe, ...extra };
-  const loader = new Loader(rt, {
-    base: BASE,
-    import: async (url) => {
-      const m = modules[url.slice(BASE.length)];
-      if (!m) throw new Error(`no module ${url}`);
-      return { default: m };
-    },
-  });
+  const loader = unloadAfter(
+    new Loader(rt, {
+      base: BASE,
+      import: async (url) => {
+        const m = modules[url.slice(BASE.length)];
+        if (!m) throw new Error(`no module ${url}`);
+        return { default: m };
+      },
+    }),
+  );
   /** The probe's context, intercepted as a run's adapter would be. */
   const as = (run = "r1") => {
     const ctx = loader.fiber("probe")!.ctx.intercept({ actor: { id: "e_agent", kind: "agent" }, run });

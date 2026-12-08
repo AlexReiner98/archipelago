@@ -6,6 +6,7 @@ import type { HereDeclare, HereRead, HereSet } from "../spec/here.ts";
 import type { SlotArrange, SlotFill, SlotRead } from "../spec/slot.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader } from "../runtime/loader.ts";
+import { unloadAfter } from "./unload.ts";
 import action from "../plugins/action/index.ts";
 import graph from "../plugins/graph/index.ts";
 import types from "../plugins/types/index.ts";
@@ -129,7 +130,7 @@ test("showing a view sets here.view and its settings, lays its arrange; the next
 test("the flavour view: an agent makes a view with items.create", async () => {
   const rt = new Runtime();
   const modules: Record<string, Plugin> = { graph, action, types, record, items, views };
-  const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5, -3)] }) });
+  const loader = unloadAfter(new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5, -3)] }) }));
   await loader.apply(Object.keys(modules).map((id) => ({ id, plugin: `${id}.ts` })));
   const invoke = rt.root.get<ActionInvoke>("action.invoke");
   const out: any = await invoke.invoke({

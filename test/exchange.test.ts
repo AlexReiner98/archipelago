@@ -24,6 +24,7 @@ import { importJournal } from "../plugins/exchange/journal.ts";
 import type { ExchangeAppend, ExchangeEvent, ExchangePerson, ExchangeRead, ExchangeWatch } from "../spec/exchange.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader } from "../runtime/loader.ts";
+import { unloadAfter } from "./unload.ts";
 import { map } from "../runtime/store.ts";
 
 const BASE = "mem:/plugins/";
@@ -118,7 +119,7 @@ test("exchange.read.runs is last active first, through the plugin", async () => 
   const rt = new Runtime();
   const probe: Plugin = { id: "probe", inject: ["exchange.append", "exchange.read"], apply() {} };
   const modules: Record<string, Plugin> = { "exchange.ts": exchange, "probe.ts": probe };
-  const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)]! }) });
+  const loader = unloadAfter(new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)]! }) }));
   await loader.apply([
     { id: "exchange", plugin: "exchange.ts" },
     { id: "probe", plugin: "probe.ts" },
@@ -150,7 +151,7 @@ async function pluginOver(dir: string) {
   const rt = new Runtime();
   const probe: Plugin = { id: "probe", inject: ["exchange.append", "exchange.read", "exchange.watch"], apply() {} };
   const modules: Record<string, Plugin> = { "exchange.ts": exchange, "probe.ts": probe };
-  const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)]! }) });
+  const loader = unloadAfter(new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)]! }) }));
   await loader.apply([
     { id: "exchange", plugin: "exchange.ts", config: { store: { dir } } },
     { id: "probe", plugin: "probe.ts" },
@@ -206,7 +207,7 @@ test("the old journal key is refused with words, not run on an empty record", as
   const rt = new Runtime();
   const errors: unknown[] = [];
   rt.onError = (_f, e) => errors.push(e);
-  const loader = new Loader(rt, { base: BASE, import: async () => ({ default: exchange }) });
+  const loader = unloadAfter(new Loader(rt, { base: BASE, import: async () => ({ default: exchange }) }));
   await loader.apply([{ id: "exchange", plugin: "exchange.ts", config: { journal: "exchange.jsonl" } }]);
   await rt.settle();
   assert.match(String(errors[0]), /config\.journal was the JSON lines file/);
@@ -270,7 +271,7 @@ async function personal(dir?: string) {
   const rt = new Runtime();
   const probe: Plugin = { id: "probe", inject: ["exchange.append", "exchange.read", "exchange.person"], apply() {} };
   const modules: Record<string, Plugin> = { "exchange.ts": exchange, "probe.ts": probe };
-  const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)]! }) });
+  const loader = unloadAfter(new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)]! }) }));
   await loader.apply([
     { id: "exchange", plugin: "exchange.ts", ...(dir ? { config: { store: { dir } } } : {}) },
     { id: "probe", plugin: "probe.ts" },
@@ -373,7 +374,7 @@ test("the plugin drops runs older than keepDays when it loads, 90 days by defaul
       const rt = new Runtime();
       const probe: Plugin = { id: "probe", inject: ["exchange.read"], apply() {} };
       const modules: Record<string, Plugin> = { "exchange.ts": exchange, "probe.ts": probe };
-      const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)]! }) });
+      const loader = unloadAfter(new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)]! }) }));
       await loader.apply([
         { id: "exchange", plugin: "exchange.ts", config: { store: { dir: pg }, ...config } },
         { id: "probe", plugin: "probe.ts" },
@@ -508,7 +509,7 @@ test("exchange.forget at rest: on a person's word, their own run only; the vault
   const rt = new Runtime();
   const probe: Plugin = { id: "probe", inject: ["exchange.append", "exchange.read", "action.invoke", "vault.seal", "vault.forgotten"], apply() {} };
   const modules: Record<string, Plugin> = { vault: vault as Plugin, graph: graph as Plugin, types, work, action, exchange: exchangeAtRest as Plugin, probe };
-  const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length, -3)]! }) });
+  const loader = unloadAfter(new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length, -3)]! }) }));
   try {
     await loader.apply([
       { id: "vault", plugin: "vault.ts" },

@@ -14,7 +14,7 @@
     "go": "node bin/archipelago.mjs go",
     "map": "node --disable-warning=ExperimentalWarning scripts/archipelago.ts",
     "vault": "node --disable-warning=ExperimentalWarning scripts/vault.ts",
-    "test": "node --test --test-timeout=150000 test/*.test.ts",
+    "test": "node scripts/test.ts",
     "serve": "node app/server.ts --port 5280",
     "dev": "node app/server.ts --port 5280 --no-write",
     "dev:start": "node scripts/server.ts start --port 5280 --no-write",

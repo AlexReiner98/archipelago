@@ -6,6 +6,7 @@ import type { GraphRead } from "../spec/graph.ts";
 import type { LoaderEntries } from "../spec/loader.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
+import { unloadAfter } from "./unload.ts";
 import action from "../plugins/action/index.ts";
 import graph from "../plugins/graph/index.ts";
 import history from "../plugins/history/index.ts";
@@ -117,7 +118,7 @@ test("docs reads each plugin's entry from the loader, and a card holds all of it
   const rt = new Runtime();
   const one: Plugin = { id: "one", apply() {} };
   const two: Plugin = { id: "two", apply() {} };
-  const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: url.endsWith("one.ts") ? one : two }) });
+  const loader = unloadAfter(new Loader(rt, { base: "mem:/", import: async (url) => ({ default: url.endsWith("one.ts") ? one : two }) }));
   await loader.apply([
     { id: "first", plugin: "plugins/x/one.ts" },
     { id: "second", plugin: "plugins/x/two.ts", disabled: true },
@@ -137,7 +138,7 @@ async function boot(config?: SwitchConfig) {
   const high: Plugin = { id: "high", inject: ["low.key"], apply() {} };
   const added: Plugin = { id: "added", apply() {} };
   const modules: Record<string, Plugin> = { graph, action, types, record, history, switch: sw, low, high, added };
-  const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5, -3)] }) });
+  const loader = unloadAfter(new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5, -3)] }) }));
   const tree: Entry[] = [
     // A config with a function, as the server's has: an edit must keep it.
     { id: "graph", plugin: "graph.ts", config: { onListen: () => {} } },

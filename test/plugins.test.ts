@@ -5,6 +5,7 @@ import type { Json } from "../spec/common.ts";
 import { ACTIONS, type Given, type GivenPage } from "../spec/plugins.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
+import { unloadAfter } from "./unload.ts";
 import action from "../plugins/action/index.ts";
 import graph from "../plugins/graph/index.ts";
 import history from "../plugins/history/index.ts";
@@ -21,7 +22,7 @@ async function boot(config?: PluginsConfig) {
   const errors: unknown[] = [];
   rt.onError = (_f, e) => errors.push(e);
   const modules: Record<string, Plugin<any>> = { graph, action, types, work, record, links, schema, history, plugins };
-  const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5, -3)] }) });
+  const loader = unloadAfter(new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5, -3)] }) }));
   // With the schema plugin, as on a map: an item that doesn't fit its types is held, not applied.
   const tree: Entry[] = ["graph", "action", "types", "work", "record", "links", "schema", "history", "plugins"].map((id) => ({ id, plugin: `${id}.ts`, ...(id === "plugins" && config ? { config } : {}) }));
   await loader.apply(tree);

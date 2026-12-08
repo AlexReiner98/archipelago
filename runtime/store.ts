@@ -335,12 +335,36 @@ function encryptedFolder(dir: string): boolean {
 /** The process's in-memory database, and how many maps it has held, to name their schemas apart. */
 let memory: Promise<Db> | undefined;
 let memoryMaps = 0;
+/** The in-memory database once made, and how many opens are waiting on it. */
+let memoryDb: Db | undefined;
+let memoryWaiting = 0;
+
+/**
+ * Closes the in-memory database once no store has held it for a moment.
+ * PGlite keeps a 10 s timer armed after every query, which holds the
+ * process open; only closing clears it. Nothing is lost: each in-memory
+ * store drops its schema as it closes. The timer is unref'd, so it never
+ * holds the process itself, and a store opened meanwhile keeps the database.
+ */
+function idleMemory(db: Db): void {
+  setTimeout(() => {
+    // Synchronous: a store being opened finishes counting itself (microtasks) before this runs.
+    if (memoryDb !== db || db.refs > 0 || memoryWaiting > 0) return;
+    memory = memoryDb = undefined;
+    void db.end().catch(() => {});
+  }, 100).unref();
+}
 
 async function dbAt(where: Where): Promise<{ db: Db; key?: string }> {
   if (where.url && where.dir) throw new Error("store: a map's database is at a url or in a folder, not both");
   if (!where.url && !where.dir) {
-    memory ??= PGlite.create(leanStart()).then(liteDb);
-    return { db: await memory };
+    memory ??= PGlite.create(leanStart()).then((lite) => (memoryDb = liteDb(lite)));
+    memoryWaiting++;
+    try {
+      return { db: await memory };
+    } finally {
+      memoryWaiting--;
+    }
   }
   const key = where.url ? `url:${where.url}` : `dir:${resolve(where.dir!)}`;
   await ending.get(key);
@@ -407,7 +431,8 @@ export async function openStore(name: string, where: Where = {}, prefix?: string
       closed = true;
       // In memory, the schema goes with the store: nothing of a test outlives it.
       if (inMemory) await db.exec(`DROP SCHEMA IF EXISTS ${schema} CASCADE`).catch(() => {});
-      if (--db.refs > 0 || !key) return;
+      if (--db.refs > 0) return;
+      if (!key) return idleMemory(db);
       open.delete(key);
       const end = db.end().finally(() => ending.delete(key));
       ending.set(key, end);

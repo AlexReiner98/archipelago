@@ -3,10 +3,12 @@
  * each; numbered migrations; transactions all or nothing.
  */
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { LEAN, map, migrate, openStore } from "../runtime/store.ts";
 
 test("a store is a schema: its tables are its own, and two in-memory maps never meet", async () => {
@@ -108,4 +110,33 @@ test("a map's Postgres runs lean: its buffers sized for one map, set at start, i
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("once its in-memory stores have closed, a process ends: the database doesn't hold it, and a store open meanwhile keeps it", async () => {
+  // PGlite arms a 10 s timer after every query; were the database left open, it would hold the process that long.
+  const store = pathToFileURL(join(import.meta.dirname, "..", "runtime", "store.ts")).href;
+  const script = `
+    const { openStore } = await import(${JSON.stringify(store)});
+    const a = await openStore("a");
+    await a.exec("SELECT 1");
+    await a.close();
+    const b = await openStore("b");
+    await new Promise((r) => setTimeout(r, 300));
+    await b.exec("CREATE TABLE " + b.t("n") + " (v int)");
+    await b.close();
+    console.log("closed");
+  `;
+  const child = spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  let closed = 0;
+  child.stdout.on("data", (d) => {
+    out += d;
+    if (out.includes("closed")) closed ||= performance.now();
+  });
+  child.stderr.on("data", (d) => (out += d));
+  const code = await new Promise((ok) => child.on("close", ok));
+  assert.equal(code, 0, out);
+  assert.ok(closed, out);
+  const after = performance.now() - closed;
+  assert.ok(after < 5000, `the process ended ${Math.round(after)} ms after its last store closed`);
 });
