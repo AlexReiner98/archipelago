@@ -30,7 +30,7 @@ import items from "../plugins/items/index.ts";
 import links from "../plugins/links/index.ts";
 import mcp from "../plugins/mcp/index.ts";
 import type { McpHost, ToolDef } from "../plugins/mcp/host.ts";
-import { looksSecret, MEMORY_DESCRIPTIONS, MEMORY_INSTRUCTIONS, wordsOf } from "../plugins/mcp/memory.ts";
+import { looksSecret, matchActions, MEMORY_DESCRIPTIONS, MEMORY_INSTRUCTIONS, wordsOf } from "../plugins/mcp/memory.ts";
 import question from "../plugins/question/index.ts";
 import record from "../plugins/record/index.ts";
 import schema from "../plugins/schema/index.ts";
@@ -329,6 +329,10 @@ test("recall by words: any word, in title or text, best first, with the item's t
     assert.deepEqual((await s.call("recall", { find: "deploy type:work" })).json.items.map((i: any) => i.id), [pipeline]);
     assert.deepEqual(wordsOf("How do the Deploys work? type:work"), ["do", "deploy", "work"]);
     assert.deepEqual(wordsOf("the deploys, and rollbacks"), ["deploy", "rollback"]);
+    // A joined word finds an action that writes it apart or as one (the recall test's "pager" task, #129).
+    const oncall = { name: "desk.oncall", title: "Who is on call for a service", input: {}, plugin: "desk" };
+    const freeze = { name: "desk.freeze", title: "Freeze a service's deploys", input: {}, plugin: "desk" };
+    assert.deepEqual(matchActions([freeze, oncall], wordsOf("payments on-call pager")).map((x) => x.name), ["desk.oncall"]);
   } finally {
     await s.close();
   }

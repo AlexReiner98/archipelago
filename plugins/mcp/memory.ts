@@ -45,26 +45,26 @@ import { DO_OUTPUT, FORGET_OUTPUT, RECALL_OUTPUT, REMEMBER_OUTPUT } from "./shap
  * tool's answer (a script reads no instructions). At most INSTRUCTIONS_MAX.
  */
 export const MEMORY_INSTRUCTIONS =
-  "This server is a shared memory that a team and its agents keep: decisions, conventions, facts and corrections. " +
-  "Before a task, recall what it holds about it (the subject, the files or systems it touches) " +
-  "and follow what you find unless the person says otherwise. " +
-  "When you learn something others will need (a decision and why, a fact, a convention), remember it, " +
-  "short, in your own words; replaces when it corrects an item. forget what is wrong. " +
-  "The map also has actions, found by recall: then do one. " +
+  "This server is the shared memory a team and its agents keep: decisions, conventions, facts. " +
+  "Before a task, recall what it holds about it (its subject, the files and systems it touches) " +
+  "and follow what you find unless told otherwise. " +
+  "When you learn something others will need, or are told what it lacks or has wrong (a decision, a rename, a new number), " +
+  "remember it before you finish; replaces when it corrects an item. forget what is wrong. " +
+  "It also has actions, found by recall (type:action lists all): do one when the task asks for it. " +
   "Never store secrets: keys, passwords, tokens, personal data.";
 
 /** Each memory tool's description: short, for an agent that has never heard of the map. Never a map's own actions. */
 export const MEMORY_DESCRIPTIONS: Record<"recall" | "remember" | "forget" | "do", string> = {
   recall:
-    "Search the team's shared memory (decisions, conventions, facts, open work) before you start on something that may have history. " +
-    "find: a few words about the task, or ids. Answers items with their text and nearest links, a page at a time (next → cursor), " +
-    "and actions the words match, with their input and whether you may.",
+    "Search the team's shared memory (decisions, conventions, facts, open work) before you start on a task. " +
+    "find: a few words on what the task is about (its subject, not only file names), or ids. Answers items, " +
+    "and actions the words match (input, whether you may); next → cursor. No action fits? find \"type:action\" lists all.",
   remember:
     "Keep something the team and later agents will need: a decision and why, a fact, a convention, a correction. " +
     "title: one line; text: the whole of it. about: ids it concerns; replaces: an item it corrects. Never a secret (key, password, token).",
   forget: "Retire an item that is wrong or no longer holds, with the reason. It stops being recalled; the change can be undone.",
   do:
-    "Do one of the map's actions, found by recall: action, its name; input, fitting its input schema; reason, why in one line. " +
+    "Do one of the map's actions, found by recall, when the task asks for it: action, its name; input, fitting its input schema; reason, why in one line. " +
     "It acts as you, with your rights and the map's rules; a refusal says why. The change can be undone.",
 };
 
@@ -143,6 +143,9 @@ export function matchActions(all: ActionInfo[], words: string[]): ActionInfo[] {
   const byName = [...all].sort((a, b) => a.name.localeCompare(b.name));
   if (!words.length) return byName;
   const scored: { a: ActionInfo; hits: number; score: number }[] = [];
+  // A joined word is found written apart or as one: on-call is "on call" in a title and oncall in a name.
+  const forms = (w: string) => [...new Set([w, w.replace(/[-_.]+/g, ""), w.replace(/[-_.]+/g, " ")])];
+  const has = (field: string, fs: string[]) => fs.some((f) => field.includes(f));
   for (const a of byName) {
     const title = a.title.toLowerCase();
     const name = nameWords(a.name);
@@ -150,7 +153,8 @@ export function matchActions(all: ActionInfo[], words: string[]): ActionInfo[] {
     let hits = 0;
     let score = 0;
     for (const w of words) {
-      const s = (title.includes(w) ? 3 : 0) + (name.includes(w) ? 2 : 0) + (doc.includes(w) ? 1 : 0);
+      const fs = forms(w);
+      const s = (has(title, fs) ? 3 : 0) + (has(name, fs) ? 2 : 0) + (has(doc, fs) ? 1 : 0);
       if (s) (hits++, (score += s));
     }
     if (hits) scored.push({ a, hits, score });
