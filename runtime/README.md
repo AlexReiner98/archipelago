@@ -113,6 +113,14 @@ names it and lists its entries, paths relative to it:
   `tree`), which [app/boot.ts](../app/boot.ts) starts with. A host leaves a
   page plugin out of that list by id; a server that lists none gets the
   page's whole own list.
+- An open page reads `/app/plugins.json` again when the page server's
+  `/@hmr` says something changed or reconnects, when the page is shown
+  again, and every 5 seconds while it is shown
+  ([app/folders.ts](../app/folders.ts)). What changed is one
+  `loader.entries` swap: an entry that changed reloads, one that went
+  unloads, and the rest aren't touched, so a host that changes the list
+  (a box plugin updated) needs no page reload. A list that can't be read
+  changes nothing.
 - `box` lists views the map doesn't trust, each in a sandboxed frame from
   an origin of its own (three ports above the page), reaching the map
   only as the plugin ([spec/box.md](../spec/box.md),

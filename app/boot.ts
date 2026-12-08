@@ -10,6 +10,7 @@
 import type { PageHot } from "../plugins/serving/view.ts";
 import { startBrowser, type BrowserHost } from "../runtime/browser.ts";
 import type { Entry } from "../runtime/loader.ts";
+import { followFolders } from "./folders.ts";
 import { pageTree } from "./page-tree.ts";
 
 /**
@@ -34,20 +35,23 @@ async function bridgeUrl(): Promise<string> {
 /**
  * The page's entries from plugin folders kept outside this repository, as
  * the server lists them at `/app/plugins.json` (runtime/folders.ts): after
- * the ones here, in the folders' order. None when it isn't there.
+ * the ones here, in the folders' order. Undefined when it can't be read.
  */
-async function folderEntries(): Promise<Entry[]> {
+async function folderEntries(): Promise<Entry[] | undefined> {
   try {
-    const r = await fetch(new URL("plugins.json", location.href));
+    const r = await fetch(new URL("plugins.json", location.href), { cache: "no-store" });
     if (r.ok && (r.headers.get("content-type") ?? "").includes("json")) {
       const list = (await r.json()) as unknown;
       if (Array.isArray(list)) return list as Entry[];
     }
   } catch {
-    // A host that serves none.
+    // A host that serves none, or the server away for a moment.
   }
-  return [];
+  return undefined;
 }
+
+/** How often an open page that is shown reads the folders' list again (app/folders.ts). */
+const FOLDERS_EVERY = 5000;
 
 /**
  * The page's own entries, as the server chooses them at `/app/tree.json`
@@ -89,14 +93,30 @@ const tree = (await pageEntries()).map((e): Entry => {
   return e;
 });
 // A box host calls the map through the bridge, as its plugin (plugins/box).
-const folder = (await folderEntries()).map((e): Entry =>
-  e.plugin === "plugins/box/host.ts" ? { ...e, config: { ...(e.config as object), bridge } } : e,
-);
+const withBridge = (list: Entry[]) =>
+  list.map((e): Entry => (e.plugin === "plugins/box/host.ts" ? { ...e, config: { ...(e.config as object), bridge } } : e));
+const folder = withBridge((await folderEntries()) ?? []);
 const host = await startBrowser({
   base: new URL("../", location.href).href,
   tree: [...tree, ...folder],
 });
 started = host;
-host.onHot = () => asked.forEach((on) => on());
+// The folders' list as it changes while the page is open: their views come and go without a reload (app/folders.ts).
+const folders = followFolders({
+  loader: { tree: () => host.loader.tree, swap: (change) => host.loader.swap(change) },
+  first: folder,
+  read: async () => {
+    const list = await folderEntries();
+    return list && withBridge(list);
+  },
+  onError: (message) => console.error(message),
+});
+const shown = () => document.visibilityState === "visible";
+setInterval(() => shown() && void folders.check(), FOLDERS_EVERY);
+document.addEventListener("visibilitychange", () => shown() && void folders.check());
+host.onHot = () => {
+  asked.forEach((on) => on());
+  void folders.check();
+};
 host.runtime.onError = (fiber, error) => console.error(`[${fiber.plugin.id}]`, error);
 (globalThis as { host?: unknown }).host = host;
