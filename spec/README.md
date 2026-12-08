@@ -5,7 +5,7 @@ be changed silently. Each contract is a TypeScript module (the types) and a
 short doc.
 
 <!-- contracts: written by scripts/contracts.ts from the spec -->
-This is **edition 22**. A capability that came after edition 1 shows the edition it came in.
+This is **edition 23**. A capability that came after edition 1 shows the edition it came in.
 
 | Contract | Capabilities | What it is |
 |---|---|---|
@@ -41,6 +41,10 @@ Edition 3 adds the place `compact` and the person's acts, `decision` and
 `notice` ([agent](agent.md)). Edition 4 says a node's same words once per
 context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 ([agent](agent.md)), and the read side of profiles ([profile](profile.md)).
+Edition 23, proposed and not accepted yet (#155), adds a box's read seen
+by both ([box](box.md)): a box view's read gives only what the plugin sees
+that the person at the page sees too, so on a map that enforces sight a
+member sees in a plugin's view only what they see anywhere else.
 Edition 22, proposed and not accepted yet (#129), adds the memory
 surface ([memory](memory.md)): four tools, `recall`, `remember`,
 `forget` and `do`, and one short standing note at `initialize`, the same in

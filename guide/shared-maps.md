@@ -4,8 +4,10 @@ A map one person keeps trusts every plugin it loads: they run with the
 server's rights ([Trust](trust.md)). A map shared by a team behind a host
 can't: one member's plugin would act as everyone. So a shared map takes a
 member's plugin **at a distance**: its code runs outside the map, and
-reaches it only through a few calls, as the plugin. Write it for that
-from the start, and it runs on your own map too.
+reaches it only through a few calls, as the plugin. Its views read what
+the plugin sees that the person looking sees too, so on a map that keeps
+things from some members, each sees in your view only what they may.
+Write it for that from the start, and it runs on your own map too.
 
 ## Two ways in
 

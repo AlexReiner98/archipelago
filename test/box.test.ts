@@ -45,7 +45,7 @@ const msg = (id: number, key: string, method: string, args: Json[]) => ({ channe
 
 test("a box's call is made as its plugin, and only the calls the spec lets through", async () => {
   const calls: { actor: Actor; key: string; method: string; args: Json[] }[] = [];
-  const call = async (actor: Actor, key: string, method: string, args: Json[]) => (calls.push({ actor, key, method, args }), ["read"]);
+  const call = async (actor: Actor | undefined, key: string, method: string, args: Json[]) => (calls.push({ actor: actor!, key, method, args }), ["read"]);
 
   assert.deepEqual(await answer("chart", msg(1, "graph.read", "get", [["i_1"]]), call), { channel: CHANNEL, id: 1, value: ["read"] });
   assert.deepEqual(calls[0], { actor: { id: "box:chart", kind: "agent" }, key: "graph.read", method: "get", args: [["i_1"]] });
@@ -61,9 +61,28 @@ test("a box's call is made as its plugin, and only the calls the spec lets throu
   assert.deepEqual(Object.keys(BOX_CALLS), ["graph.read", "action.invoke"]);
 });
 
+test("a box's read gives only what the person at the page sees too", async () => {
+  // The plugin sees a, b and c; the person at the page sees a and c.
+  const item = (id: string) => ({ id, type: "work", fields: { title: id } });
+  const asPerson: Json[] = [];
+  const call = async (actor: Actor | undefined, _k: string, method: string, args: Json[]): Promise<Json> => {
+    if (actor) return method === "get" ? [item("a"), item("b"), null, item("c")] : { items: [item("a"), item("b"), item("c")], next: "n" };
+    asPerson.push(args[0]!);
+    return (args[0] as string[]).map((id) => (id === "b" ? null : item(id)));
+  };
+  const got = await answer("chart", msg(5, "graph.read", "get", [["a", "b", "x", "c"]]), call);
+  assert.deepEqual(got?.value, [item("a"), null, null, item("c")], "a hidden one in its place as null, as a missing one is");
+  assert.deepEqual(asPerson[0], ["a", "b", "c"], "read again as the person, by the ids the plugin got");
+  const page = await answer("chart", msg(6, "graph.read", "of", ["work"]), call);
+  assert.deepEqual(page?.value, { items: [item("a"), item("c")], next: "n" }, "a page cut, its cursor kept");
+  // Nothing to cut, nothing read again.
+  const none = await answer("chart", msg(7, "graph.read", "of", ["work"]), async (actor) => (actor ? { items: [] } : assert.fail("not read again")));
+  assert.deepEqual(none?.value, { items: [] });
+});
+
 test("an invocation is always on the box's own judgment, and a refusal comes back with it", async () => {
   let seen: Json[] = [];
-  const call = async (_a: Actor, _k: string, _m: string, args: Json[]) => {
+  const call = async (_a: Actor | undefined, _k: string, _m: string, args: Json[]) => {
     seen = args;
     throw Object.assign(new Error("refused"), { refusal: { code: "x" } });
   };
