@@ -89,6 +89,12 @@ export interface ClaudeCodeConfig extends LocalAccess {
    * answered as for one that isn't there (MCP's "Session not found").
    */
   personHeader?: string;
+  /**
+   * With `personHeader`: the header the same host sets to what it calls that person (their name, else their
+   * address), URI-encoded. Given to share with their client's first call (`share.agent` `name`), it names their node
+   * on the map in place of one made from their id. Without it, a host's opaque id is all the map has to call them by.
+   */
+  nameHeader?: string;
 }
 
 /** A person's id as a host in front names them (as the bridge's): letters, digits and . _ @ -, at most 128 long. */
@@ -99,6 +105,21 @@ export function personOf(req: IncomingMessage, header: string | undefined): stri
   if (!header) return undefined;
   const raw = req.headers[header.toLowerCase()];
   return typeof raw === "string" && PERSON_ID.test(raw) ? raw : undefined;
+}
+
+/** What a host in front calls the person on this request (`nameHeader`, URI-encoded), if it says: at most 120 long. */
+export function nameOf(req: IncomingMessage, header: string | undefined): string | undefined {
+  if (!header) return undefined;
+  const raw = req.headers[header.toLowerCase()];
+  if (typeof raw !== "string" || !raw) return undefined;
+  let name: string;
+  try {
+    name = decodeURIComponent(raw);
+  } catch {
+    return undefined;
+  }
+  name = name.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().replace(/\s+/g, " ");
+  return name ? name.slice(0, 120) : undefined;
 }
 
 /**
@@ -142,6 +163,8 @@ interface Session {
   state: RunState;
   /** The person a host in front signed in, when the map is shared: the run's fact `person`. */
   person?: string;
+  /** What that host calls them (`nameHeader`), for their node on the map. */
+  name?: string;
   /** When it was last heard from (ms): quiet past `idleMinutes`, it is ended. */
   last: number;
 }
@@ -288,9 +311,9 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
       await invoke
         .invoke({
           action: "share.agent",
-          input: { client: s.client },
+          input: { client: s.client, ...(s.name ? { name: s.name } : {}) },
           authority: { of: "human", basis: "signed in at the host this session came through" },
-          reason: `Lend ${s.person}'s rights to their ${s.client}, on its first call`,
+          reason: `Lend ${s.name ?? s.person}'s rights to their ${s.client}, on its first call`,
         })
         .catch(() => undefined);
     };
@@ -313,7 +336,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
       });
     };
     /** A client opens a session at `initialize`. */
-    const sessionOf = (msg: JsonRpc, person: string | undefined, local: boolean): string | undefined => {
+    const sessionOf = (msg: JsonRpc, person: string | undefined, local: boolean, name?: string): string | undefined => {
       if (msg.method !== "initialize") return undefined;
       const client = msg.params?.clientInfo?.name;
       const id = randomUUID();
@@ -321,7 +344,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
       const run = `mcp-${id}`;
       const runCtx = ctx.intercept({ [META.actor]: agent, [META.run]: run });
       const state: RunState = { agent: runCtx.get<AgentRun>("agent.run"), invoke: runCtx.get<ActionInvoke>("action.invoke"), begun: false, queue: Promise.resolve() };
-      sessions.set(id, { run, actor: agent, client: clientActor(client).id, state, last: Date.now(), ...(person ? { person } : {}) });
+      sessions.set(id, { run, actor: agent, client: clientActor(client).id, state, last: Date.now(), ...(person ? { person, ...(name ? { name } : {}) } : {}) });
       return id;
     };
     const endSession = async (id: string) => {
@@ -398,7 +421,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
             if (typeof batches === "string") return send(res, 200, { jsonrpc: "2.0", id: parsed.id ?? null, error: { code: -32602, message: batches } });
             return send(res, 200, { jsonrpc: "2.0", id: parsed.id ?? null, result: await record(batches, { append: (e) => append.append(e), read }, person) });
           }
-          const opened = session || Array.isArray(parsed) ? undefined : sessionOf(parsed, person, fromHere(req));
+          const opened = session || Array.isArray(parsed) ? undefined : sessionOf(parsed, person, fromHere(req), nameOf(req, config.nameHeader));
           if (opened) res.setHeader("mcp-session-id", opened);
           // A session's own answers, `initialize` included: it is told what is recorded.
           const mine = session ?? (opened ? sessions.get(opened) : undefined);

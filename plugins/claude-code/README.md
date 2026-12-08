@@ -138,6 +138,12 @@ where every request comes through that host, and the host replaces the
 header on what it passes on. The bridge does the same for the page's own
 calls ([bridge](../bridge/README.md)).
 
+`config.nameHeader` names a header the same host sets to what it calls
+that person (their name, else their address), URI-encoded. The adapter
+passes it with the client's first call (`share.agent {client, name}`), so
+the person's node on the map is named by it, not by the host's account
+id. A value that doesn't decode is no name.
+
 A session is then bound to its person. Session ids are on the exchange,
 which every member reads, so the id alone proves nothing: an MCP request
 naming another person's `Mcp-Session-Id` gets MCP's "Session not found", as
@@ -268,6 +274,7 @@ claude --mcp-config plugins/claude-code/mcp.json
 | `idleMinutes` | 10 | How long a session may be quiet before it is ended, and its run with it |
 | `contextMax` | 9000 | What the map says with a result, and a refusal, at most, in characters ("A budget"). Past it, nodes are listed a line each |
 | `personHeader` | none | On a shared map: the header a host in front sets to the signed-in person ("A shared map") |
+| `nameHeader` | none | With `personHeader`: the header the host sets to what it calls that person, URI-encoded; names their node ("A shared map") |
 | `hosts`, `origins` | none | Added to what the guard answers |
 
 The adapter answers only `127.0.0.1:<port>` and `localhost:<port>` as its

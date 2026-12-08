@@ -672,8 +672,30 @@ const share: Plugin<ShareConfig> = {
     const linkFacts = (id: Id, fields: Record<string, Json>): Fact[] => Object.entries(fields).map(([k, v]) => ["+", id, k, v] as Fact);
     const dropFacts = (id: Id, fields: Record<string, Json>): Fact[] => Object.entries(fields).map(([k, v]) => ["-", id, k, v] as Fact);
     /** The facts that put a person with no node of their own on the map: none, when they are on it. */
-    const selfFacts = async (call: ActionContext, me: string): Promise<Fact[]> =>
-      (await exists(me)) ? [] : linkFacts(me, { type: "actor", title: nameIn(me), kind: call.caller.actor?.kind ?? "person", status: "active" });
+    const selfFacts = async (call: ActionContext, me: string, name?: string): Promise<Fact[]> =>
+      (await exists(me)) ? [] : linkFacts(me, { type: "actor", title: name ?? nameIn(me), kind: call.caller.actor?.kind ?? "person", status: "active" });
+    /**
+     * A person still named only from their id (`nameIn`, as share first made them, before a host said what to call
+     * them), and their AI clients' agents named from it: renamed with `name`. A name anyone gave stays.
+     */
+    const unIdFacts = async (me: string, name: string): Promise<Fact[]> => {
+      const was = nameIn(me);
+      if (was === name) return [];
+      const self = await exists(me);
+      if (!self || self.title !== was) return [];
+      const facts: Fact[] = [["-", me, "title", was], ["+", me, "title", name]];
+      const suffix = clientAgent("", me);
+      const agents = await sql.query<{ id: string; title: string | null }>(
+        `SELECT a.id, a.fields->>'title' AS title FROM ${T.items} a WHERE a.type = 'actor' AND a.fields->>'kind' = 'agent' AND right(a.id, $2) = $1
+           AND EXISTS (SELECT 1 FROM ${T.makers} k WHERE k.item = a.id AND k.actor = $3) LIMIT ${LIMIT_MAX}`,
+        [suffix, suffix.length, me],
+      );
+      for (const a of agents) {
+        const client = a.id.slice(0, -suffix.length);
+        if (CLIENT.test(client) && a.title === `${was}'s ${client}`) facts.push(["-", a.id, "title", a.title], ["+", a.id, "title", `${name}'s ${client}`]);
+      }
+      return facts;
+    };
     const levelIn = (v: unknown): Level => (LEVELS.includes(v as Level) ? (v as Level) : refuse("share.level", `can is one of ${LEVELS.join(", ")}.`));
 
     register.register({
@@ -810,24 +832,37 @@ const share: Plugin<ShareConfig> = {
     register.register({
       name: "share.agent",
       title: "Give your AI client your rights",
-      doc: "Makes your AI client's agent on this map (<client>:<you>) and lends it your rights, the first time it calls; once it is there, changes nothing, so a lending you narrowed or took back stays as you left it. Called for you by the adapter a host's session comes through. Narrow it with share.act_for, take it back with share.revoke.",
-      input: { type: "object", properties: { client: { type: "string", description: "The client's name, as its agent's id has it: a-z, 0-9, . _ -" } }, required: ["client"] },
-      async run(input: { client: string }, call) {
+      doc: "Makes your AI client's agent on this map (<client>:<you>) and lends it your rights, the first time it calls; once it is there, changes nothing, so a lending you narrowed or took back stays as you left it. Called for you by the adapter a host's session comes through, with `name`, what that host calls you, when it says: your node is made with it, and one still named from your id (a host's account id) is renamed with it, and your agents with it. Narrow it with share.act_for, take it back with share.revoke.",
+      input: {
+        type: "object",
+        properties: {
+          client: { type: "string", description: "The client's name, as its agent's id has it: a-z, 0-9, . _ -" },
+          name: { type: "string", description: "What the host you came through calls you, for your node while it has no name but your id's: at most 120 long" },
+        },
+        required: ["client"],
+      },
+      async run(input: { client: string; name?: string }, call) {
         const me = call.caller.actor?.id;
         if (!me || !me.startsWith("person:")) refuse("share.no_one", "Only a person gives their AI client their rights.");
         if (typeof input.client !== "string" || !CLIENT.test(input.client)) refuse("share.client", "client is the client's name: a-z, 0-9, . _ -, at most 60 long.");
+        const given = typeof input.name === "string" && input.name.trim() ? input.name.trim().replace(/\s+/g, " ").slice(0, 120) : undefined;
         const agent = clientAgent(input.client, me!);
         const f = await exists(agent);
         if (f) {
           // Made before: by you, it stands as you left it; by anyone else, it isn't yours to take over.
           const [mine] = await sql.query<{ ok: boolean }>(`SELECT EXISTS (SELECT 1 FROM ${T.makers} WHERE item = $1 AND actor = $2) AS ok`, [agent, me]);
           if (!mine?.ok) refuse("share.not_yours", `${agent} was put on this map by someone else, so it isn't given your rights. An owner of the map can remove it.`);
+          const renamed = given ? await unIdFacts(me!, given) : [];
+          if (renamed.length) call.write(renamed);
           return { agent, made: false };
         }
         const id = newId();
-        const named = String((await exists(me!))?.title ?? nameIn(me!));
+        const had = await exists(me!);
+        const renamed = had && given ? await unIdFacts(me!, given) : [];
+        const named = renamed.length ? given! : String(had?.title ?? given ?? nameIn(me!));
         call.write([
-          ...(await selfFacts(call, me!)),
+          ...renamed,
+          ...(await selfFacts(call, me!, given)),
           ...linkFacts(agent, { type: "actor", title: `${named}'s ${input.client}`, kind: "agent", status: "active" }),
           ...linkFacts(id, { type: LINKS.actsFor, from: agent, to: me! }),
         ]);
