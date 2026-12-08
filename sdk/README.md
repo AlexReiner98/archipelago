@@ -68,6 +68,11 @@ npm test
 npm run try -- --firm https://<the host>     # reads the firm's map first, with ARCHIPELAGO_TOKEN
 ```
 
+It also connects a computer's AI tools to a map, for a person with no clone
+(a map on app.archipelago.tools): `npx archipelago-sdk connect`, with
+`disconnect`, `status` and `use`. Those are the core's own commands, run on
+the same copy of the core ([relay](../relay/README.md), "connect").
+
 - **The package** is built from this checkout by
   [scripts/sdk-package.ts](../scripts/sdk-package.ts): its bin
   ([package/bin.mjs](package/bin.mjs)) and the core's files that Git tracks
@@ -220,6 +225,8 @@ The SDK isn't part of the spec's editions, and may change until a second
 real plugin uses it. Each change to what a plugin imports is listed here.
 
 - **28 Nov 2026:** the first version.
+- **8 Dec 2026:** the SDK package also runs `connect`, `disconnect`,
+  `status` and `use`, so a hosted map's user connects with no clone.
 - **7 Dec 2026:** the SDK package (`archipelago-sdk`), for a member with no
   clone; `try --firm`; `new --run`, and a shared plugin's package.json
   scripts (`npm run try`, `npm run check`, `npm test`).

@@ -8,7 +8,9 @@ import graph from "../plugins/graph/index.ts";
 import types from "../plugins/types/index.ts";
 import connect, { CHECKOUT, MAKE_TOKEN, SETUP } from "../plugins/connect/index.ts";
 import { readFileSync } from "node:fs";
-import { LOCAL, sends, setup, TOKEN, withToken, type Setup } from "../plugins/connect/setup.ts";
+import { DEFAULT_HOST, linkLine, LOCAL, SDK, sends, setup, TOKEN, withToken, type Setup } from "../plugins/connect/setup.ts";
+import { HOST } from "../relay/accounts.ts";
+import { PACKAGE_NAME } from "../scripts/sdk-package.ts";
 import { runName } from "../plugins/connect/view.ts";
 
 const BASE = "mem:/plugins/";
@@ -92,7 +94,10 @@ test("a map behind a host's sign-in says where the account page is; a local one 
 test("behind a host that links computers, the page leads with its connect line; a local map never does", async () => {
   const { person } = await setupTree({ mcp: "https://maps.example/mcp", token: "/account/token", remote: true, host: "https://maps.example/" });
   const s = (await out(person, SETUP)) as unknown as Setup;
-  assert.equal(s.link, "archipelago connect --host https://maps.example");
+  assert.equal(s.link, "npx archipelago-sdk connect --host https://maps.example");
+  assert.equal(linkLine("https://app.archipelago.tools/"), "npx archipelago-sdk connect", "the default host needs no --host");
+  assert.equal(SDK, PACKAGE_NAME);
+  assert.equal(DEFAULT_HOST, HOST);
   assert.ok(s.mcp.includes(TOKEN), "the MCP line stays, as the way by hand");
   const here = (await out((await setupTree({ mcp: "http://127.0.0.1:5281/mcp", host: "https://maps.example" })).person, SETUP)) as unknown as Setup;
   assert.ok(!("link" in here) && here.local, "on this machine: the local line");

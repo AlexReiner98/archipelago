@@ -2,7 +2,7 @@
  * The SDK package tried as a firm's member tries it, from its tarball, on
  * a computer with only Node: installed in an empty folder, its first run
  * copies the core and installs its packages for real (`npm ci
- * --ignore-scripts`, no build tools), then `new`, `check`, `test`, and
+ * --ignore-scripts`, no build tools), then `new`, `check`, `test`, `status` and
  * `try` until it says `running`. CI runs it on Windows, macOS and Linux
  * (.github/workflows/sdk-package.yml), and before a publish.
  *
@@ -63,6 +63,8 @@ const core = readdirSync(join(home, "core"));
 if (core.length !== 1 || !existsSync(join(home, "core", core[0]!, ".ready"))) fail("the core's copy", `in ${join(home, "core")}: ${core.join(", ")}`);
 sdk("check", ferns, /its imports and types are fine/, "check");
 sdk("test", ferns, /pass 4\b/, "test");
+// connect's own verbs run on the same core; status reads and writes nothing, and names the command the person ran.
+sdk("status", work, /default map: none \(npx \S+ use <map>\)/, "status");
 
 // try: until its plugin says running, then stopped, with everything it started: the map's server too.
 await new Promise<void>((done) => {

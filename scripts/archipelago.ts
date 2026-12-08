@@ -92,7 +92,7 @@ import { firmLines, readFirm, repoOf, TOKEN_ENV } from "../sdk/firm.ts";
 import { EXTENDS, newFolder, notEmpty, testsOf, tryData, writeLocal } from "../sdk/folder.ts";
 import { OFF, readConnections, repoOf as repoAt, routeOf, routeWords, setRepo } from "../relay/routes.ts";
 import { sessions } from "../relay/sessions.ts";
-import { forgetAccount, HOST, originOf, refreshMaps, saveAccount, startLink, waitLink } from "../relay/accounts.ts";
+import { CMD, forgetAccount, HOST, originOf, refreshMaps, saveAccount, startLink, waitLink } from "../relay/accounts.ts";
 import { install, ledger, uninstall, type Outcome } from "../relay/tools.ts";
 import { unhook, unhookWords } from "../relay/unhook.ts";
 import { servePage } from "../relay/page.ts";
@@ -469,23 +469,23 @@ On this computer only; the address carries its own key. Ctrl+C stops it.`);
       mkdirSync(home, { recursive: true });
       writeFileSync(currentFile(home), `${maps[0]}
 `);
-      console.log(`default map: ${maps[0]}${maps.length > 1 ? ` (also: ${maps.slice(1).join(", ")}; archipelago use <map> changes it)` : ""}`);
+      console.log(`default map: ${maps[0]}${maps.length > 1 ? ` (also: ${maps.slice(1).join(", ")}; ${CMD} use <map> changes it)` : ""}`);
     }
     const on = done.filter((o) => o.state === "added" || o.state === "kept").map((o) => o.label);
     const d = currentOf(home);
     console.log(
       on.length
-        ? `Connected: ${on.join(" and ")} ${d ? `reach map ${d} from every folder` : "reach no map yet (archipelago use <map>)"}. Nothing was written into any repository. archipelago status shows where each folder goes; archipelago disconnect takes it all out.`
+        ? `Connected: ${on.join(" and ")} ${d ? `reach map ${d} from every folder` : `reach no map yet (${CMD} use <map>)`}. Nothing was written into any repository. ${CMD} status shows where each folder goes; ${CMD} disconnect takes it all out.`
         : values.tools
           ? "No AI tool was connected: none of Claude Code, Codex, Cursor or Gemini CLI was found."
-          : `Linked; no AI tool was touched (--no-tools).${d ? ` The default map is ${d}.` : ""} archipelago connect without it gives them the relay.`,
+          : `Linked; no AI tool was touched (--no-tools).${d ? ` The default map is ${d}.` : ""} ${CMD} connect without it gives them the relay.`,
     );
     break;
   }
   case "disconnect": {
     const done = uninstall();
     for (const o of done) console.log(`  ${o.label}: ${o.state === "removed" ? "disconnected" : "nothing of ours there"}${o.where ? ` (${o.where})` : ""}`);
-    if (!done.length) console.log("no AI tool was connected by archipelago connect");
+    if (!done.length) console.log(`no AI tool was connected by ${CMD} connect`);
     if (values.forget) {
       for (const a of accounts(home)) {
         forgetAccount(a.url, home);
@@ -520,7 +520,7 @@ On this computer only; the address carries its own key. Ctrl+C stops it.`);
       }
       setAnalysis(repo.key, word === "off" ? undefined : word === "full" ? "full" : "filtered", home);
       const r = routeOf(repo.key, home);
-      console.log(word === "off" ? `${repo.key}: analysis off; nothing more is read` : `${repo.key}: analysis ${word === "full" ? "on, with each call's input and result" : "on, filtered"}, to ${r.map ? `map ${r.map}` : "no map yet (archipelago use <map>)"}, from now on. What is sent is written to ${trafficLog(home)} first.`);
+      console.log(word === "off" ? `${repo.key}: analysis off; nothing more is read` : `${repo.key}: analysis ${word === "full" ? "on, with each call's input and result" : "on, filtered"}, to ${r.map ? `map ${r.map}` : `no map yet (${CMD} use <map>)`}, from now on. What is sent is written to ${trafficLog(home)} first.`);
       break;
     }
     const on = Object.entries(settings(home));
@@ -537,7 +537,7 @@ On this computer only; the address carries its own key. Ctrl+C stops it.`);
     const repo = repoAt(folder);
     console.log(`here: ${routeWords(routeOf(repo?.key, home), repo?.key)}`);
     const d = currentOf(home);
-    console.log(d ? `default map: ${d}${servedOf(d, home) || remoteOf(d, home) || accountMapOf(d, home) ? "" : " (not running)"}` : "default map: none (archipelago use <map>)");
+    console.log(d ? `default map: ${d}${servedOf(d, home) || remoteOf(d, home) || accountMapOf(d, home) ? "" : " (not running)"}` : `default map: none (${CMD} use <map>)`);
     for (const a of accounts(home)) console.log(`account ${a.account || "?"} on ${a.url}: ${a.maps.map((m) => m.name).join(", ") || "no maps"}`);
     const now = sessions(home);
     console.log(now.length ? `sessions connected now (${now.length}):` : "no session is connected now");
