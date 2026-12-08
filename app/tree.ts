@@ -1,5 +1,5 @@
 /**
- * The server's config tree and the words it seeds: what app/server.ts runs.
+ * The server's config tree: what app/server.ts runs.
  * Kept apart from the server so a host can start from it (`serverTree`) and
  * add its own plugins, through the same loader. The page's tree is here too
  * (`pageTree`, from app/page-tree.ts): the server serves it to the page, so
@@ -13,43 +13,6 @@ import type { Entry } from "../runtime/loader.ts";
 import { localOrigins } from "../runtime/guard.ts";
 
 export { pageTree } from "./page-tree.ts";
-
-/**
- * What a fresh map says before anyone has written a node: only what fits
- * any repository a run is in. This repository's own rules (the spec, tests,
- * docs, bounded reads, the check) are in its CLAUDE.md, which reaches the
- * people and agents who work on it; a seed would say them in everyone's.
- */
-export const SEED = [
-  {
-    title: "Says the run is recorded",
-    kind: "instruction",
-    at: ["session_start"],
-    words: "This run is recorded on the exchange: every say, refusal and act shows live on the map's page.",
-  },
-  {
-    title: "No secrets",
-    kind: "rule",
-    at: ["file:.env", "file:**/.env"],
-    words: "The map refuses .env files: they hold secrets.",
-    refuse: true,
-  },
-  {
-    title: "A new idea fits the schema",
-    kind: "rule",
-    at: ["file:plugins/**", "file:**/plugins/**"],
-    words: [
-      "Fit a plugin's data to the types there are before defining any (spec/types.md, Fitting a new idea):",
-      "a thing in a model or design is a record (current until superseded); a field (`kind`) before a flavour, and a flavour only adds fields;",
-      "a relation is a kind of link, with a few fields if it needs them, and a grouping is `part_of`, never a field;",
-      "geometry is a json field with its shape and unit in its doc ([x,y,z] in cm), not a new kind of field;",
-      "the graph holds what was chosen, not what was computed: a solve or layout is rebuilt from the items, or kept as one record about them that the next supersedes, never an item per particle or frame;",
-      "write only through declared actions (items.create, items.set, items.link), read in bounded pages, and ask schema.check whether facts fit before sending them.",
-      "A new base or kind of field is a question for the spec's owner.",
-    ].join(" "),
-  },
-];
-
 
 export interface TreeOptions {
   /** Where the plugins keep their data. */
@@ -132,11 +95,8 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     { id: "exchange", plugin: "plugins/exchange/at-rest.ts", config: { store: { dir: join(data, "postgres") } } },
     { id: "agent", plugin: "plugins/agent/index.ts" },
     { id: "git", plugin: "plugins/git/index.ts" },
-    { id: "hub", plugin: "plugins/hub/index.ts" },
     // Agents on one repository agree on a shared plan, kept on the map: a write to a file another live run holds is refused (plugins/claim).
     { id: "claim", plugin: "plugins/claim/index.ts", config: { store: { dir: join(data, "postgres") } } },
-    { id: "words", plugin: "plugins/words/index.ts", config: { seed: SEED } },
-    { id: "scripted", plugin: "plugins/scripted/index.ts" },
     {
       id: "claude-code",
       plugin: "plugins/claude-code/index.ts",
@@ -153,7 +113,6 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     // A failure says to look in the server's log: the file a map started with `npm run map` writes. A host in front names no file of its machine.
     { id: "docs", plugin: "plugins/docs/index.ts", ...(hosted ? {} : { config: { log: join(data, "server.log") } }) },
     { id: "docs-tool", plugin: "plugins/docs/tool.ts" },
-    { id: "words-tool", plugin: "plugins/words/tool.ts" },
     // The trial code tool, off until turned on (plugins/code). What runs its scripts isn't a security boundary, so a hosted
     // map has neither the tool nor the executor: its entry loads another file, which no switch or config can change.
     ...(hosted

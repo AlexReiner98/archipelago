@@ -1,17 +1,15 @@
 /**
  * Who a call is for, all the way down (runtime/core.ts, `caller.as`): a call
- * that comes in for a person or an agent, at the bridge or as a scripted run,
+ * that comes in for a person or an agent, at the bridge,
  * names that actor to every capability it reaches, three calls deep, through
  * awaits and timers: the value its database transaction sets as `app.actor`.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AgentRun } from "../spec/agent.ts";
 import type { Actor } from "../spec/common.ts";
 import { Runtime, type Context, type Plugin } from "../runtime/core.ts";
 import { Loader } from "../runtime/loader.ts";
 import server, { INJECT, SERVE, type BridgeServe } from "../plugins/bridge/server.ts";
-import { playAs } from "../plugins/scripted/index.ts";
 
 const PAT: Actor = { id: "person:pat@example.org", kind: "person" };
 const later = () => new Promise((r) => setTimeout(r, 2));
@@ -99,32 +97,4 @@ test("a call at the bridge is for its person three calls deep; an agent it names
   } finally {
     await loader.apply([]);
   }
-});
-
-test("a scripted run is for its agent in everything it reaches", async () => {
-  const seen: string[] = [];
-  // agent.run's every method reaches the chain, as a node heard at a place would.
-  const agentStub: Plugin = {
-    id: "agent",
-    inject: ["probe.one"],
-    apply(ctx: Context) {
-      ctx.provide<AgentRun>("agent.run", () => {
-        const go = async () => void (await ctx.get<{ go(): Promise<string> }>("probe.one").go());
-        return {
-          begin: async () => (await go(), {}),
-          reach: async () => (await go(), { said: [] }),
-          act: async () => void (await go()),
-          end: async () => void (await go()),
-        } as unknown as AgentRun;
-      });
-    },
-  };
-  const rt = new Runtime();
-  const player = rt.root.plugin({ id: "player", inject: ["agent.run"], apply() {} });
-  for (const p of [...chain(seen), agentStub]) rt.root.plugin(p);
-  await rt.settle();
-  const robot: Actor = { id: "agent:robot", kind: "agent" };
-  await playAs(player.ctx, { steps: [] }, { actor: robot });
-  assert.equal(seen.length, 3, "begin, the opening reach and end each reached the chain");
-  assert.deepEqual([...new Set(seen)], [robot.id]);
 });

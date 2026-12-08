@@ -176,7 +176,7 @@ spec's plugins name):
 | `harness`, `cwd`, `parent`, `task` | From the start |
 | `agent_type` | A subagent's type |
 | `remote`, `branch` | The git remote and branch of `cwd`. The remote is steadier than the folder, which worktrees and machines change |
-| `hub` | The items the task is part of |
+| `hub` | The items the task is part of (archipelago-loop's hub plugin) |
 
 The `begin` event's detail is the run with its facts.
 

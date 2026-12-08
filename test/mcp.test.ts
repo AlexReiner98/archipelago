@@ -30,7 +30,6 @@ import question from "../plugins/question/index.ts";
 import record from "../plugins/record/index.ts";
 import schema from "../plugins/schema/index.ts";
 import types from "../plugins/types/index.ts";
-import words from "../plugins/words/index.ts";
 import interchange from "../plugins/interchange/index.ts";
 import work from "../plugins/work/index.ts";
 
@@ -130,14 +129,14 @@ async function setup(first: Plugin[] = []) {
   const dir = await mkdtemp(join(tmpdir(), "mcp-"));
   const served = new Map<string, ToolDef>();
   const modules: Record<string, Plugin> = {
-    graph, action, types, work, question, record, actor, links, items, schema, history, exchange, agent, words, host: hostPlugin(served), mcp, probe, interchange, extra, several,
+    graph, action, types, work, question, record, actor, links, items, schema, history, exchange, agent, host: hostPlugin(served), mcp, probe, interchange, extra, several,
     ...Object.fromEntries(first.map((p) => [p.id, p])),
   };
   const rt = new Runtime();
   const errors: unknown[] = [];
   rt.onError = (_f, e) => errors.push(e);
   const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length, -3)] }) });
-  const tree: Entry[] = [...first.map((p) => p.id), "graph", "action", "types", "work", "question", "record", "actor", "links", "items", "schema", "history", "exchange", "agent", "words", "host", "mcp", "probe", "interchange"].map(
+  const tree: Entry[] = [...first.map((p) => p.id), "graph", "action", "types", "work", "question", "record", "actor", "links", "items", "schema", "history", "exchange", "agent", "host", "mcp", "probe", "interchange"].map(
     (id) => ({ id, plugin: `${id}.ts`, ...(id === "history" ? { config: { store: { dir } } } : {}) }),
   );
   await loader.apply(tree);
@@ -180,20 +179,6 @@ async function setup(first: Plugin[] = []) {
     },
   };
 }
-
-test("recall finds a node item moved to a record by its title: the index reads it whole", async () => {
-  const s = await setup();
-  try {
-    const node = (await s.act("words.add", { title: "Moved rule", at: ["tool:Bash"], words: "Its words." })).node as string;
-    assert.deepEqual((await s.call("recall", { find: "moved" })).json.items, [], "a node item isn't a type recall shows");
-    const facts = [["-", node, "type", "node"], ["+", node, "type", "record"], ["-", node, "words", "Its words."], ["-", node, "at", ["tool:Bash"]], ["-", node, "kind", "reflex"], ["+", node, "kind", "rule"], ["+", node, "note", "Its words."], ["+", node, "status", "current"]];
-    await s.act("interchange.import", { facts });
-    await new Promise((r) => setTimeout(r, 20));
-    assert.deepEqual((await s.call("recall", { find: "moved" })).json.items.map((i: any) => [i.id, i.title]), [[node, "Moved rule"]]);
-  } finally {
-    await s.close();
-  }
-});
 
 test("unloading the whole tree reports nothing, though the types leave while mcp does", async () => {
   const gate = gatePlugin();
