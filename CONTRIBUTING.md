@@ -33,7 +33,7 @@ npm test
 ```
 
 Both must pass; CI runs them on Ubuntu in three sets and on Windows
-in five, each set balanced by that system's times. On a pull request it runs
+in six, each set balanced by that system's times. On a pull request it runs
 Node 22.18.0 only, and only the test files the change reaches
 (`npm test -- --changed=origin/main --list` says which, and why), every
 file when that is unsure; on main, every file on Node 22.18.0 and the
