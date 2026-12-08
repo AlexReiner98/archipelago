@@ -16,7 +16,7 @@ import { markGlyph, markShape, read, side, sheet, type MarkShape } from "../../s
 import type { TypeInfo } from "../../spec/types.ts";
 import { TOP } from "../../sdk/ui.ts";
 import { run, type Index, type Result } from "./query.ts";
-import { offered, suggest, type Offer, type Suggestion } from "./suggest.ts";
+import { offered, suggest, type Offer, type OfferRow, type Suggestion } from "./suggest.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
@@ -44,6 +44,10 @@ export const STYLE = sheet(`
 .fd-row .mk { width:3.6em; flex:none; text-align:center; }
 .fd-row .mk.s-fresh { color:var(--mark-fresh); } .fd-row .mk.s-moving { color:var(--mark-moving); } .fd-row .mk.s-done { color:var(--mark-done); } .fd-row .mk.s-gone { color:var(--mark-gone); }
 .fd-sep { border-top:1px solid var(--line); margin:var(--space-1) 0; }
+.fd-head { display:flex; gap:var(--space-3); align-items:baseline; padding:var(--space-3) var(--space-3) var(--space-1); color:var(--dim); font-size:var(--text-s); cursor:default; }
+.fd-head:first-child { padding-top:var(--space-1); }
+.fd-head .t { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; color:var(--fg); opacity:.72; }
+.fd-head .hn { overflow:hidden; text-overflow:ellipsis; max-width:55%; }
 .fd.cmd { flex-direction:column; align-items:stretch; gap:0; }
 .fd.cmd input { font-size:var(--text-l); padding:var(--space-3) var(--space-4); }
 .fd.cmd .fd-list { position:static; margin-top:var(--space-2); box-shadow:none; max-height:min(60vh, 520px); overflow-y:auto; }
@@ -62,6 +66,20 @@ export interface LineDeps {
   jump: (id: Id) => void;
   /** What other plugins offer the command line (`find.offer`). */
   offers: Set<Offer>;
+}
+
+/**
+ * The heading drawn before row `i`: its group, when it is an offered row whose
+ * group differs from the row before it. Only where the list holds more than
+ * one group: a lone group needs no heading.
+ */
+export function headAt(list: Suggestion[], i: number): OfferRow["group"] | undefined {
+  const s = list[i];
+  if (s?.kind !== "offer" || !s.group) return undefined;
+  const titles = new Set(list.map((x) => (x.kind === "offer" ? x.group?.title : undefined)).filter(Boolean));
+  if (titles.size < 2) return undefined;
+  const before = list[i - 1];
+  return before?.kind === "offer" && before.group?.title === s.group.title ? undefined : s.group;
 }
 
 /** The command line's rows: terms, then what plugins offer (views), then items. */
@@ -195,7 +213,7 @@ export function makeLine(d: LineDeps) {
           <span class="k">${s.of}</span><span class="t">${s.term}</span>
         </div>`;
       if (s.kind === "offer")
-        return html`<div class=${`fd-row${on}`} key=${s.key} onMouseDown=${hold} onClick=${() => pick(s)} onMouseEnter=${() => setSel(i)} title=${s.hint ?? ""}>
+        return html`<div class=${`fd-row${on}`} key=${s.key} onMouseDown=${hold} onClick=${() => pick(s)} onMouseEnter=${() => setSel(i)} title=${s.detail ?? s.hint ?? ""}>
           <span class="k">${s.of}</span><span class="t">${s.title}</span>${s.hint && html`<span class="hn">${s.hint}</span>`}
         </div>`;
       const t = d.index.type(s.type);
@@ -204,6 +222,13 @@ export function makeLine(d: LineDeps) {
       </div>`;
     };
     const firstItem = list.findIndex((s) => s.kind !== "term");
+    /** A group's quiet heading, before the first row of each group an offer names (not a row: arrows pass it). */
+    const head = (all: Suggestion[], i: number) => {
+      const g = headAt(all, i);
+      return g && html`<div class="fd-head" key=${`head:${g.title}`} title=${g.detail ?? ""} onMouseDown=${(e: Event) => e.preventDefault()}>
+        <span class="t">${g.title}</span>${g.note && html`<span class="hn">${g.note}</span>`}
+      </div>`;
+    };
 
     return html`
       <div class=${command ? "fd cmd" : `fd ${TOP.mid}`}>
@@ -222,7 +247,7 @@ export function makeLine(d: LineDeps) {
         ${!command && html`<span class="n">${n ? `${n.items.length}${n.more ? ` of ${n.items.length + n.more}` : ""} ${n.items.length === 1 && !n.more ? "item" : "items"}` : ""}</span>`}
         ${!command && why(n) && html`<span class="why" title=${why(n)}>${why(n)}</span>`}
         ${list.length > 0 &&
-        html`<div class="fd-list" ref=${listEl}>${list.map((s, i) => [i === firstItem && i > 0 && html`<div class="fd-sep" key="sep" />`, row(s, i)])}</div>`}
+        html`<div class="fd-list" ref=${listEl}>${list.map((s, i) => [i === firstItem && i > 0 && html`<div class="fd-sep" key="sep" />`, head(list, i), row(s, i)])}</div>`}
         ${list.length === 0 && leaving.length > 0 && html`<div class="fd-list out" style=${`--fd-out:${LIST_OUT_MS}ms`}>${leaving.map((s, i) => row(s, i))}</div>`}
       </div>
     `;

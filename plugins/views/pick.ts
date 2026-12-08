@@ -26,6 +26,18 @@ export const VIEW: FlavourDef = {
   },
 };
 
+/**
+ * Where a view came from, when a plugin added it: the plugin folder (a box's
+ * plugin, an app, a folder of one's own) by its name, and its repository
+ * when the host says. Absent: the view is built in.
+ */
+export interface From {
+  /** The plugin folder's name (`job-search`). */
+  name: string;
+  /** The repository it came from (`acme/job-search`), when the host gives it. */
+  repo?: string;
+}
+
 /** A fill in center, as the slot broker gives it. */
 export interface Kind {
   plugin: string;
@@ -54,6 +66,8 @@ export interface View {
   kind: boolean;
   /** What it is part_of: the section it is listed under. */
   section?: { id: Id; title: string };
+  /** The plugin that added its center fill; absent when built in. */
+  from?: From;
 }
 
 import type { Fade } from "./fade.ts";
@@ -73,13 +87,24 @@ const obj = <T>(v: Json | undefined): T => (v && typeof v === "object" && !Array
  * section and title. A view whose center fill isn't loaded is left out.
  * `parent` answers what an item is part_of.
  */
-export function views(kinds: Kind[], rows: Row[], parent: (id: Id) => { id: Id; title: string } | undefined, config: Config = {}): View[] {
+export function views(
+  kinds: Kind[],
+  rows: Row[],
+  parent: (id: Id) => { id: Id; title: string } | undefined,
+  config: Config = {},
+  fromOf: (fill: Kind) => From | undefined = () => undefined,
+): View[] {
   const centers = new Set(kinds.map((k) => `${k.plugin}/${k.name}`));
+  const froms = new Map<string, From | undefined>(kinds.map((k) => [`${k.plugin}/${k.name}`, fromOf(k)]));
+  const withFrom = (center: string) => {
+    const from = froms.get(center);
+    return from ? { from } : {};
+  };
   const hashOf = (k: Kind) => (kinds.filter((g) => g.plugin === k.plugin).length > 1 ? `${k.plugin}/${k.name}` : k.plugin);
   const pinned = config.pinned ?? [];
   const seeded: View[] = kinds.map((k) => {
     const id = hashOf(k);
-    return { id, title: k.title ?? k.plugin, center: `${k.plugin}/${k.name}`, here: {}, arrange: {}, home: false, pinned: pinned.includes(id), kind: true };
+    return { id, title: k.title ?? k.plugin, center: `${k.plugin}/${k.name}`, here: {}, arrange: {}, home: false, pinned: pinned.includes(id), kind: true, ...withFrom(`${k.plugin}/${k.name}`) };
   });
   const stored: View[] = rows
     .filter((r) => r.type === TYPE && typeof r.fields.center === "string" && centers.has(r.fields.center))
@@ -96,6 +121,7 @@ export function views(kinds: Kind[], rows: Row[], parent: (id: Id) => { id: Id; 
         pinned: tags.includes(PINNED),
         kind: false,
         ...(section ? { section } : {}),
+        ...withFrom(r.fields.center as string),
       };
     });
   // One home: the newest item tagged home (ids grow with time), else the configured kind, else the first.
@@ -130,12 +156,84 @@ export function sections(list: View[]): { title: string; views: View[] }[] {
   return out;
 }
 
+/** A plugin folder's name as words: `job-search` is "Job search". */
+export const plainName = (name: string): string => {
+  const words = name.replace(/[-_.]+/g, " ").trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : name;
+};
+
+/** A group of the list: the views built in (`from` absent), or the ones one plugin added. */
+export interface Group {
+  /** "Built in", or the plugin's name as words. */
+  title: string;
+  from?: From;
+  views: View[];
+}
+
+/**
+ * The list in groups by where each view came from: built in, then one group
+ * for each plugin that added views, by name. Each keeps the list's order.
+ * Home's group leads, so home still tops the list when a plugin added it.
+ */
+export function groups(list: View[]): Group[] {
+  const out: Group[] = [];
+  for (const v of list) {
+    const key = v.from?.name;
+    let g = out.find((x) => x.from?.name === key);
+    if (!g) out.push((g = { title: key ? plainName(key) : "Built in", ...(v.from ? { from: v.from } : {}), views: [] }));
+    g.views.push(v);
+  }
+  const lead = out.find((g) => g.views.some((v) => v.home));
+  const rank = (g: Group) => (g === lead ? 0 : g.from ? 2 : 1);
+  return out.sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title));
+}
+
+/** An entry of the page's config tree, as `loader.tree` gives it, and its status. */
+export interface TreeEntry {
+  id: string;
+  plugin?: string;
+  config?: unknown;
+  children?: TreeEntry[];
+}
+
+/** The plugin folder a page entry's URL is served from (`/ext/<name>/…`, runtime/folders.ts `mountOf`). */
+const FOLDER_URL = /^\/ext\/([^/]+)\//;
+/** The box host (plugins/box/host.ts): one entry for each plugin folder with boxes. */
+const BOX_HOST = /(^|\/)plugins\/box\/host\.ts$/;
+
+/**
+ * Where each fill came from, read from the page's config tree: a fill whose
+ * plugin was loaded from a plugin folder (`/ext/<name>/`) is that folder's;
+ * a box's fill is the box host's whose `config.boxes` names it, and the
+ * plugin it acts as is `config.plugin`, with `config.repo` when the host
+ * gives it. Any other fill is built in. `status` gives each entry's plugin id.
+ */
+export function sources(tree: TreeEntry[], status: { id: string; plugin?: string }[]): (fill: Kind) => From | undefined {
+  const idOf = new Map(status.map((s) => [s.id, s.plugin] as const));
+  const flat: TreeEntry[] = [];
+  const walk = (es: TreeEntry[]) => es.forEach((e) => (flat.push(e), e.children && walk(e.children)));
+  walk(tree);
+  return (fill) => {
+    for (const e of flat) {
+      if (!e.plugin || idOf.get(e.id) !== fill.plugin) continue;
+      const c = (e.config ?? {}) as { plugin?: unknown; repo?: unknown; boxes?: unknown };
+      if (BOX_HOST.test(e.plugin) && typeof c.plugin === "string" && Array.isArray(c.boxes)) {
+        if (!c.boxes.some((b) => (b as { name?: unknown })?.name === fill.name)) continue;
+        return { name: c.plugin, ...(typeof c.repo === "string" && c.repo ? { repo: c.repo } : {}) };
+      }
+      const at = FOLDER_URL.exec(e.plugin);
+      return at ? { name: decodeURIComponent(at[1]!) } : undefined;
+    }
+    return undefined;
+  };
+}
+
 /** The views whose title or section hold every word typed. */
 export function search(list: View[], q: string): View[] {
   const want = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!want.length) return list;
   return list.filter((v) => {
-    const text = `${v.title} ${v.section?.title ?? ""}`.toLowerCase();
+    const text = `${v.title} ${v.section?.title ?? ""} ${v.from ? `${plainName(v.from.name)} ${v.from.repo ?? ""}` : ""}`.toLowerCase();
     return want.every((w) => text.includes(w));
   });
 }

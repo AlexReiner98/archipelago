@@ -16,7 +16,7 @@ import here from "../plugins/here/index.ts";
 import renderer from "../plugins/renderer/index.ts";
 import views from "../plugins/views/index.ts";
 import { SHOWN, shower } from "../plugins/views/apply.ts";
-import { byHash, firstView, search, sections, views as list, type Kind, type Row } from "../plugins/views/pick.ts";
+import { byHash, firstView, groups, plainName, search, sections, sources, views as list, type Kind, type Row } from "../plugins/views/pick.ts";
 
 const KINDS: Kind[] = [
   { plugin: "harness", name: "view", title: "Context interface" },
@@ -156,4 +156,69 @@ test("views: a picked view fades through the page's ground: cover in, the view c
   assert.equal(faded(() => seen.push("view"), { switch_ms: 400, switch_wait_ms: 120 }, cover, wait), true);
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(seen, ["show 200", "wait 200", "view", "wait 120", "hide 200", "wait 200", "done"], "never the old view and the new drawn together");
+});
+
+// Where views came from: built in, or added by a plugin (a folder's page entry, or a box), and which.
+const TREE = [
+  { id: "map", plugin: "plugins/map/view.ts" },
+  {
+    id: "extra",
+    children: [
+      { id: "notes", plugin: "/ext/field-notes/index.ts" },
+      { id: "box-job-search", plugin: "plugins/box/host.ts", config: { plugin: "job-search", repo: "acme/job-search", boxes: [{ name: "jobs", slot: "center", src: "box/jobs.html" }] } },
+      { id: "box-probe", plugin: "plugins/box/host.ts", config: { plugin: "probe", boxes: [{ name: "probe", slot: "center", src: "box/probe.html" }] } },
+    ],
+  },
+];
+const STATUS = [
+  { id: "map", plugin: "map" },
+  { id: "notes", plugin: "field-notes" },
+  { id: "box-job-search", plugin: "box" },
+  { id: "box-probe", plugin: "box" },
+];
+const ADDED: Kind[] = [
+  { plugin: "map", name: "map", title: "Map" },
+  { plugin: "field", name: "field", title: "Landscape" },
+  { plugin: "field-notes", name: "notes", title: "Field notes" },
+  { plugin: "field-notes", name: "sketches", title: "Sketches" },
+  { plugin: "box", name: "jobs", title: "Job search" },
+  { plugin: "box", name: "probe", title: "Probe" },
+];
+
+test("sources: a folder's plugin is that folder's, a box is its plugin's with the repo given, the rest built in", () => {
+  const from = sources(TREE, STATUS);
+  assert.equal(from({ plugin: "map", name: "map" }), undefined);
+  assert.equal(from({ plugin: "field", name: "field" }), undefined, "not in the tree as a folder's: built in");
+  assert.deepEqual(from({ plugin: "field-notes", name: "sketches" }), { name: "field-notes" });
+  assert.deepEqual(from({ plugin: "box", name: "jobs" }), { name: "job-search", repo: "acme/job-search" });
+  assert.deepEqual(from({ plugin: "box", name: "probe" }), { name: "probe" }, "a box host with no repo");
+  assert.equal(from({ plugin: "box", name: "other" }), undefined, "a box no host names");
+});
+
+test("groups: built in first, then one group per plugin that added views, each named in words", () => {
+  const all = list(ADDED, [view("i_v", { center: "box/jobs" })], () => undefined, { home: "map" }, sources(TREE, STATUS));
+  const g = groups(all);
+  assert.deepEqual(
+    g.map((x) => [x.title, x.from?.repo, x.views.map((v) => v.title)]),
+    [
+      ["Built in", undefined, ["Map", "Landscape"]],
+      ["Field notes", undefined, ["Field notes", "Sketches"]],
+      ["Job search", "acme/job-search", ["i_v", "Job search"]],
+      ["Probe", undefined, ["Probe"]],
+    ],
+  );
+  assert.deepEqual(all.find((v) => v.id === "i_v")!.from, { name: "job-search", repo: "acme/job-search" }, "a saved view is its center fill's");
+  assert.equal(plainName("job-search"), "Job search");
+  assert.equal(plainName("field_notes.v2"), "Field notes v2");
+});
+
+test("groups: home's group leads, even when a plugin added home", () => {
+  const all = list(ADDED, [], () => undefined, { home: "box/probe" }, sources(TREE, STATUS));
+  assert.deepEqual(groups(all).map((g) => g.title), ["Probe", "Built in", "Field notes", "Job search"]);
+});
+
+test("search finds an added view by its plugin's name or repo", () => {
+  const all = list(ADDED, [], () => undefined, { home: "map" }, sources(TREE, STATUS));
+  assert.deepEqual(search(all, "acme").map((v) => v.title), ["Job search"]);
+  assert.deepEqual(search(all, "field notes").map((v) => v.title), ["Field notes", "Sketches"]);
 });
