@@ -44,8 +44,8 @@ switch ─▶ switch.set ─▶ page item (as page.set writes it) ─▶ page fo
   `schema.untyped` serves the cards and this list.
 - **Items of an unknown kind** follows it, the same kind of rows, for untyped kinds
   no plugin was ever seen defining. They are not plugin-less: a loaded plugin
-  may keep its own records as items without a type (the words plugin's
-  `node`, the loaded plugin's `loaded`), or the items are older than the
+  may keep its own records as items without a type (archipelago-loop's words
+  plugin's `node`, the loaded plugin's `loaded`), or the items are older than the
   schema's memory of who defined what (on a map whose plugin was deleted
   before that memory began, `branch` lands here). Nothing on the map tells
   those apart, so the list says both and lets the items show which.

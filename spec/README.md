@@ -60,7 +60,13 @@ connect's folder writing are gone too: every client reaches a map through
 MCP alone. A session a host names a person for gets that person's rights
 on its first call, through share's declared action `share.agent`, once;
 the person narrows or takes them back ([share](share.md), "A person's AI
-client"). The rest of #129 (the `agent` and `exchange` contracts made
+client"). The harness that spoke at places leaves the core for
+archipelago-loop: `words` (nodes, reflexes, `words.heard` and its tool),
+`hub` and `scripted` go there, and a fresh map is seeded with no words.
+The `agent` contract stays: an MCP session is still a run, and any
+plugin that registers a node is heard at its places. Runs the relay reads
+from transcripts are recorded on the exchange as a record only
+([exchange](exchange.md)). The rest of #129 (the `agent` and `exchange` contracts made
 smaller) comes in later steps.
 Edition 21, proposed and not accepted yet (#122), adds plugins given to a
 map from the map itself ([plugins](plugins.md)): each an item of the
