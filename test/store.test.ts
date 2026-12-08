@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { LEAN, map, migrate, openStore } from "../runtime/store.ts";
+import { LEAN, map, migrate, newCluster, openStore } from "../runtime/store.ts";
 
 test("a store is a schema: its tables are its own, and two in-memory maps never meet", async () => {
   const a = map();
@@ -90,6 +90,25 @@ test("a map in a folder: its stores share one database, and it is there after ev
     await again.close();
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a new database starts from initdb's files, made once a process: two new folders from it are two databases, each kept", async () => {
+  const copy = await newCluster();
+  assert.equal(await newCluster(), copy, "made once");
+  const [a, b] = [await mkdtemp(join(tmpdir(), "store-")), await mkdtemp(join(tmpdir(), "store-"))];
+  try {
+    const [sa, sb] = [await openStore("graph", { dir: a }), await openStore("graph", { dir: b })];
+    await sa.exec(`CREATE TABLE ${sa.t("notes")} (v text)`);
+    await sa.query(`INSERT INTO ${sa.t("notes")} (v) VALUES ('only in a')`);
+    assert.deepEqual(await sb.query(`SELECT to_regclass($1) AS t`, [sa.t("notes")]), [{ t: null }], "b is a database of its own");
+    await Promise.all([sa.close(), sb.close()]);
+    assert.match(await readFile(join(b, "PG_VERSION"), "utf8"), /^\d+/);
+    const again = await openStore("graph", { dir: a });
+    assert.deepEqual(await again.query(`SELECT v FROM ${again.t("notes")}`), [{ v: "only in a" }], "reopened, not made again");
+    await again.close();
+  } finally {
+    await Promise.all([rm(a, { recursive: true, force: true }), rm(b, { recursive: true, force: true })]);
   }
 });
 
