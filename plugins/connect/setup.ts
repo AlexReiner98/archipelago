@@ -47,7 +47,7 @@ export interface Where {
   tokenAt?: string;
   /** On a server run from a checkout on this machine: the checkout, where `LOCAL` is run. */
   folder?: string;
-  /** Behind a host that links computers to accounts: its address, for `archipelago connect --host`. */
+  /** Behind a host that links computers to accounts: its address, for `npx archipelago-sdk connect --host` (`linkLine`). */
   host?: string;
 }
 

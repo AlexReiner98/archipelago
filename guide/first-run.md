@@ -1,7 +1,8 @@
 # First run
 
 Everything runs on your own machine, in one process, with no build step.
-You need Node 22.18 or later and Claude Code.
+You need Node 22.18 or later, and an AI tool that speaks MCP (Claude Code,
+Codex, Cursor, Gemini CLI, or any other MCP client).
 
 ## Start it
 
@@ -48,17 +49,41 @@ checkout:
 npm run map -- connect --local
 ```
 
-It gives every AI tool here (Claude Code, the desktop app, Codex, any MCP
-client) the relay, in its user-level settings, never in a repository
-([relay](../relay/README.md)); `archipelago disconnect` takes it out. A map
-elsewhere shows its MCP address instead, with a token where it takes one.
+It gives every AI tool it finds here (Claude Code, in a terminal or in the
+Code tab of the Claude desktop app; Codex; Cursor; Gemini CLI) the relay,
+in its user-level settings, never in a repository
+([relay](../relay/README.md)); `npx archipelago-sdk disconnect` takes it
+out (`archipelago disconnect` after `npm link`). Any other MCP client can
+run the relay by hand, over stdio: `node <the checkout>/relay/relay.ts`.
+
+A map served elsewhere, such as one on app.archipelago.tools, leads with
+the line that links this computer to your account, with no clone:
+
+```
+npx archipelago-sdk connect --host <its address>
+```
+
+(`--host` is left out for app.archipelago.tools.) It prints a code, you
+approve this computer on the site, and every AI tool it finds gets the
+relay as above. The card also shows the map's MCP address, `<host>/mcp`,
+for a client set up by hand, with a token where it takes one. A chat app
+reaches the same address as a custom connector, at a public HTTPS address:
+on claude.ai under Customize, Connectors, **Add custom connector** (it is
+then in every Claude app, the desktop app included), and on ChatGPT
+(Business, Enterprise or Edu, on the web) under Plugins, **Add custom MCP
+server**, with no developer mode. ChatGPT calls without an MCP session, so
+its calls are made as your standing run, and `recall` and `do` work there
+as anywhere.
+
 Start a new session, in any folder, and the first run shows as it begins.
 
-The session gets the map's tools, `recall`, `remember`, `forget` and `do`, and
-sends the map only those calls and what it put in them. Open **Activity**:
-the run appears live, with what it changed. With the learning loop
-(`archipelago-loop`) loaded, the **Context interface** shows what the map
-said to it and where.
+The session gets the map's tools: `recall`, `remember`, `forget`, `do` (an
+action `recall` found, its input fitting the schema recall gave) and
+`plugins` (what each plugin adds), with `code` where it is turned on and
+the learning loop's `words` where that loads. It sends the map only those
+calls and what it put in them. Open **Activity**: the run appears live,
+with what it changed. With the learning loop (`archipelago-loop`) loaded,
+the **Context interface** shows what the map said to it and where.
 [plugins/claude-code/README.md](../plugins/claude-code/README.md) has the
 details.
 

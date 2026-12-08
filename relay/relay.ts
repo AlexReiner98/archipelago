@@ -22,7 +22,7 @@
  * (analysis.ts).
  */
 import { proxy, type Wire } from "../plugins/claude-code/proxy.ts";
-import { homeOf } from "../plugins/claude-code/registry.ts";
+import { homeOf, reachOf } from "../plugins/claude-code/registry.ts";
 import { watch } from "./analysis.ts";
 import { repoOf, routeOf, routeWords, type Repo } from "./routes.ts";
 import { forget, markSeen, record, sessionOf, type Session } from "./sessions.ts";
@@ -53,6 +53,17 @@ export function aboutOf(msg: unknown): Pick<McpLine, "method" | "tool" | "id"> {
   const tool = method === "tools/call" && typeof m.params?.name === "string" ? m.params.name.slice(0, 120) : undefined;
   const id = typeof m.id === "string" || typeof m.id === "number" || m.id === null ? m.id : undefined;
   return { ...(method ? { method } : {}), ...(tool ? { tool } : {}), ...(id !== undefined ? { id } : {}) };
+}
+
+/**
+ * What an agent is told while its map doesn't answer, and how it starts. A
+ * map served elsewhere (a remote, or one a linked account opens) starts
+ * there, so no local command is given for it.
+ */
+export function downWords(map: string, why: string, home = homeOf()): string {
+  if (reachOf(map, home, {})?.remote) return `The map ${map}, served elsewhere, isn't answering (${why})`;
+  const start = map === "live" ? "`archipelago`, or `npm run live:start` in the clone" : `\`npm run map -- serve --map ${map}\` in its checkout`;
+  return `The map ${map} isn't running (${why}). Start it with ${start}`;
 }
 
 export function relay({ send, folder = process.cwd(), repo, home = homeOf(), pid = process.pid, poll, log = true, now = () => new Date().toISOString() }: RelayOptions) {
@@ -86,7 +97,7 @@ export function relay({ send, folder = process.cwd(), repo, home = homeOf(), pid
     missing: () => {
       const route = routeOf(key, home, own());
       const words = routeWords(route, key);
-      return route.map ? `The map ${route.map} isn't running (${words})` : `This session reaches no map: ${words}`;
+      return route.map ? downWords(route.map, words, home) : `This session reaches no map: ${words}`;
     },
   });
   return {
