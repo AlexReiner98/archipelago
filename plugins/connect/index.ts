@@ -23,7 +23,8 @@
  * page then posts `{name}` to it on its own origin, with its cookie, and
  * gets `{name, token}` (a host's gateway that keeps the tokens). `folder`,
  * the checkout people work in (default this one), and `remote`, a server
- * behind a host, where no checkout of the person's is.
+ * behind a host, where no checkout of the person's is; `host`, the address
+ * of a host that links computers, for the line the page leads with.
  * Injects action.register and types.define.
  */
 import { dirname, join } from "node:path";
@@ -51,6 +52,11 @@ export interface ConnectConfig {
   folder?: string;
   /** Behind a host: no checkout of the person's is here, so the page shows the MCP line only. */
   remote?: boolean;
+  /**
+   * Behind a host that links computers to accounts (relay/accounts.ts): its address. The page then leads with
+   * `archipelago connect --host <host>`, and the MCP line is the way by hand.
+   */
+  host?: string;
 }
 
 export const SETUP = "connect.setup";
@@ -75,7 +81,7 @@ const connect: Plugin = {
     const tokenAt = config.token?.startsWith("/") ? config.token : undefined;
     // On this machine with no token: the checkout, where the line that connects every AI tool is run.
     const local = !config.token && !config.remote && /^http:\/\/(127\.0\.0\.1|localhost):\d+\/mcp$/.test(mcp);
-    const made: Setup = setup({ mcp, token: !!config.token, name: config.name, save: config.save, signin: config.signin, account: config.account, tokenAt, ...(local ? { folder: config.folder ?? CHECKOUT } : {}) });
+    const made: Setup = setup({ mcp, token: !!config.token, name: config.name, save: config.save, signin: config.signin, account: config.account, tokenAt, ...(config.host && !local ? { host: config.host } : {}), ...(local ? { folder: config.folder ?? CHECKOUT } : {}) });
     ctx.get<TypesDefine>("types.define").base(CONNECTION);
 
     register.register({

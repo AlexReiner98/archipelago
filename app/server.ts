@@ -5,12 +5,13 @@
  * - a Node runtime with the server's plugins, hot-reloaded: graph, action,
  *   types and the bases (work, question, record, actor, links, items) with
  *   the trial flavour branch, interchange (a moved map's change sets),
- *   exchange, agent, git and hub (a run's repository and hub as facts),
- *   claim (the shared plan), words, call, scripted, the Claude Code adapter (5181), the
+ *   exchange, agent, git (a run's repository as facts), claim (the
+ *   shared plan), the Claude Code adapter (5181), the
  *   map's agent tools on its MCP server (mcp), the reference read from the
  *   running plugins (docs, and its `plugins` tool, docs-tool), and
  *   the bridge (5182) the page reaches them through.
- *   The learning loop (verdict, profile, the Context interface and the rest)
+ *   The learning loop (words, hub, scripted, verdict, profile, the Context
+ *   interface and the rest)
  *   is a plugin folder of its own, archipelago-loop, loaded with --plugins.
  *
  * On fixed ports (the default, or --port), a port already taken is refused

@@ -20,9 +20,7 @@ import type { ToolDef } from "../plugins/mcp/host.ts";
 import work from "../plugins/work/index.ts";
 import links from "../plugins/links/index.ts";
 import items from "../plugins/items/index.ts";
-import hub from "../plugins/hub/index.ts";
 import claim from "../plugins/claim/index.ts";
-import words from "../plugins/words/index.ts";
 import type { ActionInvoke } from "../spec/action.ts";
 
 const T = "2026-11-20T15:00:00.000Z";

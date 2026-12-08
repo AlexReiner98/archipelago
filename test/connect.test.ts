@@ -89,6 +89,15 @@ test("a map behind a host's sign-in says where the account page is; a local one 
   assert.ok(!("account" in setup(base)));
 });
 
+test("behind a host that links computers, the page leads with its connect line; a local map never does", async () => {
+  const { person } = await setupTree({ mcp: "https://maps.example/mcp", token: "/account/token", remote: true, host: "https://maps.example/" });
+  const s = (await out(person, SETUP)) as unknown as Setup;
+  assert.equal(s.link, "archipelago connect --host https://maps.example");
+  assert.ok(s.mcp.includes(TOKEN), "the MCP line stays, as the way by hand");
+  const here = (await out((await setupTree({ mcp: "http://127.0.0.1:5281/mcp", host: "https://maps.example" })).person, SETUP)) as unknown as Setup;
+  assert.ok(!("link" in here) && here.local, "on this machine: the local line");
+});
+
 test("connect.setup answers what to copy, and with no token action there is no connect.token", async () => {
   const { person } = await setupTree({ mcp: "http://127.0.0.1:5281/mcp" });
   const s = (await out(person, SETUP)) as unknown as Setup;

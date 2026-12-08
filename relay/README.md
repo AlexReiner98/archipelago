@@ -220,8 +220,8 @@ while the map isn't running, it waits. One relay on the computer reads, every
 15 seconds, holding `<home>/analysis.lock`; the others wait for it.
 
 Codex's and Gemini CLI's transcripts are not read yet. What is recorded shows
-on the map wherever runs do. Suggestions to the person from it are a
-separate, later step.
+on the map wherever runs do. It is a record only: nothing is suggested from
+it, and nothing changes what agents are told.
 
 ## What it doesn't do yet
 
