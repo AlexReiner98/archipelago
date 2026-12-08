@@ -11,7 +11,7 @@
  * Paths are relative to the folder. The server's entries are loaded from
  * the folder's files; the page's are served at `/ext/<name>/` (serve.ts)
  * and listed at `/app/plugins.json`, which the page adds to its tree
- * (app/boot.ts). A folder's code imports this repository by its package
+ * (app/boot.ts) and follows while it is open (app/folders.ts). A folder's code imports this repository by its package
  * name, `archipelago/spec/graph.ts`: Node finds it through the folder's
  * own `node_modules`, and the page server rewrites it to `/spec/graph.ts`.
  *
