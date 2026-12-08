@@ -119,7 +119,8 @@ export interface BoxTokens {
 
 export type ToBox = BoxAnswer | BoxTokens;
 
-/** The box vocabulary, edition 14. */
+/** The box vocabulary, edition 14; a read seen by both, edition 23. */
 export const terms: Term[] = [
   { term: "box", doc: "A plugin's page code the map doesn't trust, in a sandboxed frame from another origin; it reaches the map only through messages, as the plugin.", since: 14 },
+  { term: "seen by both", doc: "What a box's read gives: what the plugin sees that the person at the page sees too, so a view shows no one more than the map lets them see.", since: 23 },
 ];
