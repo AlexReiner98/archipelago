@@ -184,11 +184,13 @@ test("the four memory tools are all that is served, whatever actions the map has
   }
 });
 
-test("the standing note is short, names the four tools, says the map has actions to recall, and nothing of runs or places", () => {
+test("the standing note is short, names the four tools and plugins, says the map has actions to recall and do follows their schema, and nothing of runs or places", () => {
   assert.ok(MEMORY_INSTRUCTIONS.length <= INSTRUCTIONS_MAX, `${MEMORY_INSTRUCTIONS.length} characters, at most ${INSTRUCTIONS_MAX}`);
   for (const t of Object.values(TOOLS)) assert.match(MEMORY_INSTRUCTIONS, new RegExp(`\\b${t}\\b`));
   assert.match(MEMORY_INSTRUCTIONS, /secrets/);
   assert.match(MEMORY_INSTRUCTIONS, /actions, found by recall/);
+  assert.match(MEMORY_INSTRUCTIONS, /\bplugins\b/, "names the plugins tool");
+  assert.match(MEMORY_INSTRUCTIONS, /input per its schema/, "do's input follows the schema recall shows");
   assert.doesNotMatch(MEMORY_INSTRUCTIONS, /\b(run|place|hook|harness|node|Archipelago)s?\b/i);
 });
 

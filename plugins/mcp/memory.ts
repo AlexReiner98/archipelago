@@ -47,11 +47,12 @@ import { DO_OUTPUT, FORGET_OUTPUT, RECALL_OUTPUT, REMEMBER_OUTPUT } from "./shap
 export const MEMORY_INSTRUCTIONS =
   "This server is the shared memory a team and its agents keep: decisions, conventions, facts. " +
   "Before a task, recall what it holds about it (its subject, the files and systems it touches) " +
-  "and follow what you find unless told otherwise. " +
-  "When you learn something others will need, or are told what it lacks or has wrong (a decision, a rename, a new number), " +
+  "and follow it unless told otherwise. " +
+  "When you learn something others will need, or are told what it lacks or has wrong (a decision, a rename), " +
   "remember it before you finish; replaces when it corrects an item. forget what is wrong. " +
-  "It also has actions, found by recall (type:action lists all): do one when the task asks for it. " +
-  "Never store secrets: keys, passwords, tokens, personal data.";
+  "It also has actions, found by recall (type:action lists all): do one when the task asks for it, input per its schema. " +
+  "plugins: what is installed. " +
+  "Never store secrets or personal data.";
 
 /** Each memory tool's description: short, for an agent that has never heard of the map. Never a map's own actions. */
 export const MEMORY_DESCRIPTIONS: Record<"recall" | "remember" | "forget" | "do", string> = {

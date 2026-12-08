@@ -80,8 +80,9 @@ moment's events (with the nodes' titles as loaded now).
 
 The adapter provides `mcp.host` ([host.ts](../mcp/host.ts)) and serves
 whatever tools plugins add to it: the [mcp](../mcp/README.md) plugin's
-`recall`, `remember`, `forget` and `do`, and [code](../code/README.md)'s `code`
-where it runs. It knows none of them. It lists them, says where each is
+`recall`, `remember`, `forget` and `do`, [docs](../docs/README.md)'s
+`plugins`, [code](../code/README.md)'s `code` where it runs, and the learning
+loop's `words` where it loads. It knows none of them. It lists them, says where each is
 called (`tool:mcp__archipelago__<tool>`, with the `name` config the server
 is added under), and hands each call its run. Without the mcp plugin the
 server answers with no tools.
