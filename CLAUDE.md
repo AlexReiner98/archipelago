@@ -14,8 +14,11 @@ human or agent) when working in this repository. The
   silently.
 - No human gates. Every change applies, and any change to the map can be
   undone. What a plugin does outside the map may not be.
-- No sandbox. Installing a plugin means trusting it
-  ([trust](guide/trust.md)).
+- Two ways a plugin runs ([trust](guide/trust.md)). From one person's own
+  trusted folder it runs in the server, with no sandbox: installing it means
+  trusting it. On a map a team shares, plugins come from GitHub repositories
+  connected through the GitHub app, and run sandboxed, at a distance
+  ([Plugins for a shared map](guide/shared-maps.md)).
 - History is a journal plugin. Each change set is written in full (actor,
   authority, plugin, reason, and its facts as `[op, id, field, value]`), and
   undo applies its inverse. The log is the truth (decided 27 Nov 2026):

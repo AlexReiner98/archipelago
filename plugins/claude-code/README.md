@@ -214,7 +214,10 @@ under `ARCHIPELAGO_HOME`). `proxy.ts <name>` reads it on every call: a stdio
 MCP server passing each message on to the map's `/mcp`. When the map moves,
 it opens a session there with the client's own `initialize`; while it is
 down it answers with no tools, and tells the client its tools changed
-(`notifications/tools/list_changed`) once the map starts.
+(`notifications/tools/list_changed`) once the map starts. Given `wire`, it
+tells it each message as it leaves for the map and the answer as it came
+back, whole: the relay writes them to the traffic log
+([relay](../../relay/README.md#the-traffic-log)).
 
 ### The current map: one switch
 

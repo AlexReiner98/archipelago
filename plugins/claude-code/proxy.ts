@@ -26,6 +26,11 @@
  * the client listed tools from, or none, the client is told its tools
  * changed.
  *
+ * Given `wire`, the proxy tells it each message as it leaves for the map and
+ * the answer as it came back, whole: the relay writes them to the traffic log
+ * (relay/traffic.ts). A message the proxy answers itself never left, so
+ * `wire` doesn't hear it.
+ *
  * Plain Node, no imports from the repository but registry.ts beside it.
  */
 import { CURRENT, currentOf, homeOf, reachOf, type Reach } from "./registry.ts";
@@ -43,12 +48,19 @@ export interface ProxyOptions {
   home?: string;
   /** How often to look whether a map that was down has started, in ms (default 2000). */
   poll?: number;
+  /** Hears each message as it leaves for the map, and what comes back, as it crossed: the relay logs them (relay/traffic.ts). */
+  wire?: (w: Wire) => void;
 }
+
+/** A message on its way to a map, or the answer back for it: the body as it came, or why none did. */
+export type Wire =
+  | { dir: "out"; map?: string; to: string; msg: Msg | Msg[] }
+  | { dir: "in"; map?: string; to: string; of: Msg | Msg[]; status?: number; body?: string; error?: string; ms: number };
 
 export const PROXY = { name: "archipelago", version: "0.1.0" };
 
 /** A proxy for one client: `handle` each message it sends; `close` when it goes. */
-export function proxy({ map, send, home = homeOf(), poll = 2000, missing: say }: ProxyOptions) {
+export function proxy({ map, send, home = homeOf(), poll = 2000, missing: say, wire }: ProxyOptions) {
   let init: Msg | undefined;
   let session: string | undefined;
   let at: string | undefined;
@@ -81,7 +93,7 @@ export function proxy({ map, send, home = homeOf(), poll = 2000, missing: say }:
     return named ? `The map ${named} (the current one) isn't running` : "No map is current: npm run map -- use <name> sets one";
   };
 
-  const post = async (url: string, msg: Msg | Msg[], withSession: boolean) =>
+  const send1 = (url: string, msg: Msg | Msg[], withSession: boolean) =>
     fetch(url, {
       method: "POST",
       headers: {
@@ -92,6 +104,27 @@ export function proxy({ map, send, home = homeOf(), poll = 2000, missing: say }:
       },
       body: JSON.stringify(msg),
     });
+  /** One message to the map; with `wire`, it and its answer are heard as they crossed, and the answer is read here whole. */
+  const post = async (url: string, msg: Msg | Msg[], withSession: boolean): Promise<Response> => {
+    if (!wire) return send1(url, msg, withSession);
+    const m = reach?.map;
+    const hear = (w: Wire) => {
+      try {
+        wire(w);
+      } catch {}
+    };
+    hear({ dir: "out", ...(m ? { map: m } : {}), to: url, msg });
+    const t0 = Date.now();
+    try {
+      const res = await send1(url, msg, withSession);
+      const body = await res.text();
+      hear({ dir: "in", ...(m ? { map: m } : {}), to: url, of: msg, status: res.status, body, ms: Date.now() - t0 });
+      return new Response([204, 205, 304].includes(res.status) ? null : body, { status: res.status, statusText: res.statusText, headers: res.headers });
+    } catch (e) {
+      hear({ dir: "in", ...(m ? { map: m } : {}), to: url, of: msg, error: (e as Error).message, ms: Date.now() - t0 });
+      throw e;
+    }
+  };
 
   /** A session with the adapter at `url`, opened with the client's own `initialize`. */
   const open = (url: string) =>
