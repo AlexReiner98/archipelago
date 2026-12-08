@@ -45,6 +45,18 @@ Messages, with `postMessage`, each carrying `channel: "archipelago.box"`
   undo takes them back like any other. An invocation's authority is
   always `of: "agent"`, the box's own judgment, whatever the box said: no
   person told it (`basis` is kept).
+- **Seen by both** (edition 23, #155). A read gives only what the plugin
+  sees that the person at the page sees too. The host makes the read as
+  the plugin, then reads the same ids again as the person (which they may
+  do anyway), and takes out each they don't get back: `get` keeps its
+  place as `null`, as a missing id does, and a page keeps its `next`, so
+  it may come back shorter than asked. On a map that enforces sight
+  ([share](share.md), "Who sees what"), a member opening a plugin's view
+  sees there only what they see anywhere else. It is both, not the
+  person alone, so a view never gets what the person sees and the plugin
+  doesn't, which it could write into the plugin's own items. An action's
+  output isn't cut: it is the plugin's to give. On a map that enforces
+  nothing, both see everything, and nothing changes.
 - **Tokens.** The host sends `{ tokens }`, every token of
   [style](style.md) as the page has it where the frame is, on `ready` and
   each time they change (the style comes or goes, the scheme turns). The

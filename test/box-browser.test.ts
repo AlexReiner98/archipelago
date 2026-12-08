@@ -2,7 +2,8 @@
  * The page box in a real browser (spec/box.md): the box host fills a slot
  * with the sandboxed frame from the box server's origin, and the probe box
  * (test/fixtures/box) tries what an untrusted plugin might. It draws, gets
- * the tokens, reads the map and runs an action, each call as the plugin;
+ * the tokens, reads the map and runs an action, each call as the plugin
+ * (its reads read again as the person at the page, edition 23);
  * it reaches none of the page's DOM, cookies, storage or network.
  *
  * Runs headless Chrome or Edge, found where they install or at `CHROME`;
@@ -87,8 +88,11 @@ test("a box in a real browser: draws, reads, acts as the plugin, has the tokens,
     assert.match(String(seen.height), /^\d+px$/);
     assert.equal(seen.inside, "blocked");
 
-    // The box: every call as the plugin, never the person at the page.
-    for (const c of calls) assert.deepEqual(c.actor, { id: "box:probe", kind: "agent" });
+    // The box: every call as the plugin. The host's own reads as the person at the page (edition 23, seen by both)
+    // are the same ids again, by graph.read get, and nothing else.
+    const own = calls.filter((c) => c.actor === undefined);
+    for (const c of calls) if (c.actor !== undefined) assert.deepEqual(c.actor, { id: "box:probe", kind: "agent" });
+    assert.ok(own.length > 0 && own.every((c) => c.key === "graph.read" && c.method === "get" && JSON.stringify(c.args) === JSON.stringify([["i_1"]])), JSON.stringify(own));
     const invoked = calls.find((c) => c.key === "action.invoke")!;
     assert.deepEqual((invoked.args[0] as { authority: unknown }).authority, { of: "agent", basis: "a person told me" });
     const said = JSON.parse((calls.find((c) => (c.args[0] as string[])[0] === "report")!.args[0] as string[])[1]!);

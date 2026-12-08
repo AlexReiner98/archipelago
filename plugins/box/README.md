@@ -3,7 +3,9 @@
 A plugin's page code the map doesn't trust, in a sandboxed frame
 ([spec/box.md](../../spec/box.md)). A plugin folder says its boxes under
 `box` in its `archipelago.json`; each fills a slot like any view, and
-reaches the map only through messages to the page, as the plugin.
+reaches the map only through messages to the page, as the plugin. A read
+gives only what the person at the page sees too (edition 23, `seenBoth`):
+on a map that enforces sight, a view shows no one more than they may see.
 
 - [host.ts](host.ts), the page side (`box`): fills each box's slot with
   `<iframe sandbox="allow-scripts">` from the box server's origin, and
