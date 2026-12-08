@@ -68,7 +68,7 @@ const SHEET = sheet(`
 .pg-detail.bad { color:var(--failed); }
 .pg-acts { display:inline-flex; gap:var(--space-2); align-items:center; }
 .pg a { color:var(--pick); }
-.pg a.pg-go { color:var(--pick); border-color:var(--pick); text-decoration:none; white-space:nowrap; font-weight:var(--bold); }
+.pg a.pg-go { display:inline-block; color:var(--pick); background:none; border:1px solid var(--pick); border-radius:var(--radius-control); padding:var(--space-2) var(--space-4); text-decoration:none; white-space:nowrap; font-weight:var(--bold); }
 .pg a.pg-go:hover { background:color-mix(in srgb, var(--pick) 10%, var(--bg)); }
 `);
 
@@ -149,7 +149,7 @@ const view: Plugin<PluginsViewConfig> = {
           title=${g.name}
           detail=${html`<span class="pg-from">${g.from}</span>${g.on && g.detail && g.state !== "running" ? html`<div class=${`pg-detail${failed ? " bad" : ""}`}>${g.detail}</div>` : null}`}
           aside=${html`<span class="pg-acts">
-            ${g.on && g.go ? html`<a class="ui-btn pg-go" href=${g.go} target="_blank" rel="noopener">${goWordsOf(g)}<span aria-hidden="true"> ↗</span></a>` : null}
+            ${g.on && g.go ? html`<a class="pg-go" href=${g.go} target="_blank" rel="noopener">${goWordsOf(g)}<span aria-hidden="true"> ↗</span></a>` : null}
             ${g.on
               ? html`<${Button} link disabled=${busy} onClick=${() => act(g, ACTIONS.reload, "Reload", `Reloading ${g.name}.`)}>Reload</${Button}>
                   <${Button} link disabled=${busy} onClick=${() => act(g, ACTIONS.remove, "Take off", `Took ${g.name} off. What it added goes with it.`)}>Remove</${Button}>`
