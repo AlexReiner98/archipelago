@@ -360,8 +360,18 @@ export class Loader {
    * the template change only once `keep` has finished.
    */
   swap(change: EntrySwap, keep?: () => Promise<void>): Promise<SwapResult> {
-    return this.serial(() => this.exchange(change, keep));
+    return this.serial(async () => {
+      try {
+        return await this.exchange(change, keep);
+      } finally {
+        this.handed?.();
+        this.handed = undefined;
+      }
+    });
   }
+
+  /** Ends the running swap's handover (Fiber `handover`). */
+  private handed?: () => void;
 
   private async exchange(change: EntrySwap, keep?: () => Promise<void>): Promise<SwapResult> {
     const puts = change.put ?? [];
@@ -420,6 +430,9 @@ export class Loader {
     const unsure = leaving.find((n) => n.fiber?.left.length);
     if (unsure) return no("unload", `${unsure.entry.id} didn't undo cleanly when it last reloaded (${textOf(unsure.fiber!.left[0])}): restart before changing it`);
 
+    // Each one loaded again in its place hands over: what draws its views can keep them until this swap ends.
+    const handover = new Promise<void>((ok) => (this.handed = ok));
+    for (const n of leaving) if (n.fiber && !removed.has(n.entry.id)) n.fiber.handover = handover;
     const was = this.before();
     const gone = new Map(leaving.map((n) => [n.entry.id, n] as const));
     await Promise.all(leaving.map((n) => n.fiber?.dispose()));

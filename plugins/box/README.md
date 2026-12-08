@@ -13,7 +13,16 @@ reaches the map only through messages to the page, as the plugin.
   `box:<plugin>`, so each change set is the plugin's, never the person's
   at the page; an invocation's authority is always the box's own
   judgment. The style tokens go to the frame on `ready` and whenever they
-  change. One entry per folder with boxes (`boxEntries` in
+  change. A box's view is the same across reloads of its entry, so it
+  stays in use while the entry reloads; a new `version` in the entry (a
+  host's generation of the plugin's code, added to the frame's URL as
+  `?v=`) or a new `src` loads in a hidden frame behind it, with a thin
+  line at the view's top, and the two swap in one step once the new one
+  has loaded and its file is there. One that isn't there, or takes over
+  30 s, leaves the one before, with a line saying so and "Try again". A
+  frame is hidden until it has loaded, and takes the light scheme a box
+  names by default, so it stays see-through over the page's own surface
+  (no white in a dark page). One entry per folder with boxes (`boxEntries` in
   [runtime/folders.ts](../../runtime/folders.ts)); the page adds the
   bridge's address ([app/boot.ts](../../app/boot.ts)). A host that knows
   the plugin's repository gives it as `config.repo` (`acme/job-search`),
@@ -46,7 +55,10 @@ await invoke({ action: "items.create", input: { type: "work", title: "Seen" }, r
 ```
 
 Tested in `test/box.test.ts` (the calls, the policy, a folder's boxes, and
-an action through a real bridge credited to the plugin) and
+an action through a real bridge credited to the plugin),
+`test/box-swap.test.ts` (the swap's rules, and a box updated twice in
+headless Chrome or Edge: the one before shows until the new one has loaded,
+and a version that isn't there leaves it) and
 `test/box-browser.test.ts` (in headless Chrome or Edge: the box draws in
 its slot, gets the tokens, reads and acts as the plugin, and reaches none
 of the page's DOM, cookies, storage or network).

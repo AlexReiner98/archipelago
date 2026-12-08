@@ -72,7 +72,10 @@ A new url rebuilds an entry, a new config reloads it, `disabled` unloads it,
 them. It imports first, and starts what ran before again when the new ones
 don't start. An entry that doesn't unload cleanly is off until the host
 restarts, since something of it may still be running (`Fiber.left`, kept by
-the kernel). Plugins use it as `loader.entries`
+the kernel). An entry a swap loads again hands over: its old fiber's
+`handover` settles when the swap ends, so the renderer keeps that fiber's
+views drawn until then and the new load's take their places, never a blank
+in between. Plugins use it as `loader.entries`
 ([spec/loader.md](../spec/loader.md)). `runtime.swaps` has why each entry's
 last swap failed, for the Plugins view.
 `loader.status()` gives each entry's state: `off` (disabled), `waiting`
@@ -120,7 +123,9 @@ names it and lists its entries, paths relative to it:
   `loader.entries` swap: an entry that changed reloads, one that went
   unloads, and the rest aren't touched, so a host that changes the list
   (a box plugin updated) needs no page reload. A list that can't be read
-  changes nothing.
+  changes nothing. A box's view stays as it shows while its entry
+  reloads, and a new `version` of it loads behind it
+  ([plugins/box](../plugins/box/README.md)).
 - `box` lists views the map doesn't trust, each in a sandboxed frame from
   an origin of its own (three ports above the page), reaching the map
   only as the plugin ([spec/box.md](../spec/box.md),
