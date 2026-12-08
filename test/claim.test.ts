@@ -1,440 +1,411 @@
+/**
+ * The claim plugin (plugins/claim) on the four-tool model (#129): agents
+ * claim files through `do`, are refused in words when another holds them,
+ * wait for them, and find who holds what with `recall`. Input in: sessions
+ * and their calls; out: what the map records and what each agent is told.
+ */
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { test } from "node:test";
 import type { ActionInvoke } from "../spec/action.ts";
-import type { AgentRun, Answer } from "../spec/agent.ts";
-import type { Json } from "../spec/common.ts";
+import type { AgentRun, RunInfo } from "../spec/agent.ts";
+import type { Dispose, Json } from "../spec/common.ts";
 import type { GraphRead } from "../spec/graph.ts";
-import { Runtime, type Plugin } from "../runtime/core.ts";
+import { Runtime, type Context, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
+import { map } from "../runtime/store.ts";
 import action from "../plugins/action/index.ts";
+import actor from "../plugins/actor/index.ts";
 import agent from "../plugins/agent/index.ts";
 import exchange from "../plugins/exchange/index.ts";
 import graph from "../plugins/graph/index.ts";
+import history from "../plugins/history/index.ts";
+import items from "../plugins/items/index.ts";
+import links from "../plugins/links/index.ts";
+import mcp from "../plugins/mcp/index.ts";
+import type { McpHost, ToolDef } from "../plugins/mcp/host.ts";
+import question from "../plugins/question/index.ts";
+import record from "../plugins/record/index.ts";
+import schema from "../plugins/schema/index.ts";
 import types from "../plugins/types/index.ts";
 import work from "../plugins/work/index.ts";
-import links from "../plugins/links/index.ts";
-import items from "../plugins/items/index.ts";
-import { map } from "../runtime/store.ts";
 import { ClaimStore } from "../plugins/claim/store.ts";
-import type { RunInfo } from "../spec/agent.ts";
-import claim, { absOf, covers, norm, planWords, rounds, type ClaimRead, type Hold, type IntentView } from "../plugins/claim/index.ts";
+import claim, { absOf, covers, HERE, noteOf, norm, planWords, repoKey, rounds, type ClaimRead, type Hold, type IntentView } from "../plugins/claim/index.ts";
 
-const probe: Plugin = { id: "probe", inject: ["agent.run", "action.invoke"], apply() {} };
-const reader: Plugin = { id: "reader", inject: ["claim.read", "graph.read"], apply() {} };
-const CWD = "/home/me/shop";
+const BASE = "mem:/plugins/";
+const REPO = "github.com/me/shop";
 
-async function boot(withClaim: boolean) {
+/** Serves the memory tools to the test, as an AI client's MCP session reaches them. */
+function hostPlugin(served: Map<string, ToolDef>): Plugin {
+  return {
+    id: "host",
+    inject: ["agent.run", "action.invoke"],
+    apply(ctx: Context) {
+      ctx.provide<McpHost>("mcp.host", (_c, from) => ({
+        harness: "test",
+        place: (t) => `tool:mcp__archipelago__${t}`,
+        add(def): Dispose {
+          return from.effect(() => {
+            served.set(def.name, def);
+            return () => served.delete(def.name);
+          });
+        },
+      }));
+    },
+  };
+}
+const reader: Plugin = { id: "reader", inject: ["claim.read", "graph.read", "action.invoke"], apply() {} };
+
+/** A map with the memory tools and claim. `restart` brings claim back knowing no session, while the map keeps its intents. */
+async function boot() {
+  const dir = await mkdtemp(join(tmpdir(), "claim-"));
+  const served = new Map<string, ToolDef>();
+  const modules: Record<string, Plugin> = { graph, action, types, work, question, record, actor, links, items, schema, history, exchange, agent, host: hostPlugin(served), mcp, claim, reader };
   const rt = new Runtime();
   const errors: unknown[] = [];
   rt.onError = (_f, e) => errors.push(e);
-  const modules: Record<string, Plugin> = { graph, action, types, work, links, items, exchange, agent, claim, probe, reader };
-  const BASE = "mem:/plugins/";
-  const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)] }) });
-  const tree = (on: boolean, config?: unknown) =>
-    ["graph", "action", "types", "work", "links", "items", "exchange", "agent", ...(on ? ["claim", "reader"] : []), "probe"].map((id): Entry => ({ id, plugin: id, ...(id === "claim" && config ? { config } : {}) }));
-  await loader.apply(tree(withClaim));
+  const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length, -3)] }) });
+  const ids = ["graph", "action", "types", "work", "question", "record", "actor", "links", "items", "schema", "history", "exchange", "agent", "host", "mcp", "claim", "reader"];
+  const tree = (on: boolean, config?: unknown): Entry[] =>
+    ids
+      .filter((id) => on || (id !== "claim" && id !== "reader"))
+      .map((id) => ({ id, plugin: `${id}.ts`, ...(id === "history" ? { config: { store: { dir } } } : {}), ...(id === "claim" && config ? { config } : {}) }));
+  await loader.apply(tree(true));
   await rt.settle();
-  /** The server restarts: the claim plugin comes back knowing no run, while the map keeps its intents. */
   const restart = async (config?: unknown) => {
     await loader.apply(tree(false));
     await rt.settle();
     await loader.apply(tree(true, config));
     await rt.settle();
   };
-  const as = (run: string) => {
-    const ctx = loader.fiber("probe")!.ctx.intercept({ actor: { id: `e_${run}`, kind: "agent" }, run });
-    return { run: ctx.get<AgentRun>("agent.run"), invoke: ctx.get<ActionInvoke>("action.invoke") };
-  };
-  const plan = () => loader.fiber("reader")!.ctx.get<ClaimRead>("claim.read").plan();
-  const read = () => loader.fiber("reader")!.ctx.get<GraphRead>("graph.read");
-  return { loader, errors, as, plan, graph: read, restart };
-}
-
-/** One agent of the two: begins, and plays its calls one at a time so the test can interleave them. */
-function agentOf(env: Awaited<ReturnType<typeof boot>>, id: string, title: string, at: { cwd: string; remote?: string; branch?: string } = { cwd: CWD }) {
-  const CWD = at.cwd;
-  const { run, invoke } = env.as(id);
-  let t = 0;
-  const time = () => new Date(Date.UTC(2026, 10, 27, 9, 0, t++)).toISOString();
-  const writes: string[] = [];
-  const heard: string[] = [];
-  const refusals: string[] = [];
-  const hear = (a: Answer) => heard.push(...a.said.map((s) => s.text));
+  const p = () => loader.fiber("reader")!.ctx;
   return {
-    id,
-    writes,
-    heard,
-    refusals,
-    async begin() {
-      await run.begin({ run: id, agent: { id: `e_${id}`, kind: "agent" }, harness: "test", reaches: [], title, cwd: CWD, ...(at.remote || at.branch ? { facts: { ...(at.remote ? { remote: at.remote } : {}), ...(at.branch ? { branch: at.branch } : {}) } } : {}) });
-      hear(await run.reach({ run: id, places: ["session_start"], time: time() }));
+    loader,
+    served,
+    errors,
+    restart,
+    host: () => loader.fiber("host")!.ctx,
+    plan: () => p().get<ClaimRead>("claim.read").plan(),
+    graph: () => p().get<GraphRead>("graph.read"),
+    person: () => p().intercept({ actor: { id: "person:owner", kind: "person" } }).get<ActionInvoke>("action.invoke"),
+    async close() {
+      await loader.apply([]);
+      await rt.settle();
+      await rm(dir, { recursive: true, force: true });
     },
-    /** The turn's reply ends: the agent stops and waits for its person. */
-    async reply() {
-      hear(await run.reach({ run: id, places: ["reply_end"], time: time() }));
-    },
-    async prompt(text: string) {
-      hear(await run.reach({ run: id, places: ["prompt"], time: time(), input: text }));
-    },
-    /** A tool call on a file: true when it went through. */
-    async tool(tool: string, file: string) {
-      const input = { file_path: `${CWD}/${file}` } as Json;
-      const a = await run.reach({ run: id, places: [`tool:${tool}`, `file:${file}`], time: time(), input });
-      hear(a);
-      if (a.refused) {
-        refusals.push(a.refused.text);
-        await run.act({ run: id, kind: "tool", by: "agent", place: `tool:${tool}`, time: time(), input, output: a.refused.text, ok: false });
-        return false;
-      }
-      await run.act({ run: id, kind: "tool", by: "agent", place: `tool:${tool}`, time: time(), input, output: "ok", ok: true });
-      if (tool !== "Read") writes.push(file);
-      return true;
-    },
-    take: (files: string[], intent: string) => invoke.invoke({ action: "claim.take", input: { files, intent }, authority: { of: "agent", basis: "test" }, reason: "test" }),
-    invoke,
-    drop: (files?: string[]) => invoke.invoke({ action: "claim.drop", input: files ? { files } : {}, authority: { of: "agent", basis: "test" }, reason: "test" }),
-    end: () => run.end(id, time()),
+  };
+}
+type Env = Awaited<ReturnType<typeof boot>>;
+
+/** One agent's MCP session: no folder, no repository, as a session through the relay begins. Its calls go through the memory tools. */
+function session(env: Env, run: string, title: string, facts?: { [k: string]: string }) {
+  const actor = { id: `e_${run}`, kind: "agent" as const };
+  const ctx = () => env.host().intercept({ actor, run });
+  const tr = () => ({ run, actor, agent: ctx().get<AgentRun>("agent.run"), invoke: ctx().get<ActionInvoke>("action.invoke") });
+  const call = async (name: string, args: object) => {
+    const out = await env.served.get(name)!.call(args as never, tr());
+    let json: any;
+    try {
+      json = out.isError ? undefined : JSON.parse(out.text);
+    } catch {}
+    return { ...out, json };
+  };
+  return {
+    run,
+    begin: () => tr().agent.begin({ run, agent: actor, harness: "test", reaches: [], title, ...(facts ? { facts } : {}) }),
+    end: () => tr().agent.end(run, new Date().toISOString()),
+    /** A call the session's adapter records on the exchange, as each MCP call is: the map hears the session. */
+    step: () => tr().agent.act({ run, kind: "tool", by: "agent", place: "tool:mcp__archipelago__recall", time: new Date().toISOString(), input: {}, output: "ok", ok: true }),
+    call,
+    do: (action: string, input: object) => call("do", { action, input }),
+    take: (files: string[], intent: string, more: object = {}) => call("do", { action: "claim.take", input: { files, intent, repo: REPO, ...more } }),
+    drop: (input: object = {}) => call("do", { action: "claim.drop", input }),
   };
 }
 
-/**
- * The scene the tweet is about: two agents, one folder, overlapping work.
- * A renames greet() and fixes its callers; B adds a farewell to the same app
- * file. Played the same way with the plugin and without it.
- */
-async function overlap(withClaim: boolean) {
-  const env = await boot(withClaim);
-  const a = agentOf(env, "run-a", "Rename greet");
-  const b = agentOf(env, "run-b", "Add farewell");
-  await a.begin();
-  await b.begin();
-  await a.prompt("Rename greet() to hello() everywhere");
-  await b.prompt("Add a farewell message after the greeting");
-  await a.tool("Edit", "src/greet.ts");
-  await a.tool("Edit", "src/app.ts");
-  await b.tool("Read", "src/app.ts");
-  await b.tool("Edit", "src/app.ts");
-  await b.prompt("Carry on");
-  await a.end();
-  await b.end();
-  const both = a.writes.filter((f) => b.writes.includes(f));
-  return { env, a, b, both };
-}
+/** Lets the graph's watchers and the plugin's own invocations run. */
+const settle = () => new Promise((ok) => setTimeout(ok, 40));
 
-test("without a shared plan, two agents both write the same file", async () => {
-  const { env, both } = await overlap(false);
-  assert.deepEqual(both, ["src/app.ts"]);
-  assert.deepEqual(env.errors, []);
-  await env.loader.apply([]);
-});
-
-test("with the claim plugin, the second write is refused and the agent hears who holds it", async () => {
-  const { env, a, b, both } = await overlap(true);
-  assert.deepEqual(both, []);
-  assert.deepEqual(a.writes, ["src/greet.ts", "src/app.ts"]);
-  assert.deepEqual(b.writes, []);
-  // B's read of the held file is told, not refused; its prompt after hears the plan.
-  assert.ok(b.heard.some((t) => t.startsWith("Rename greet holds src/app.ts")));
-  assert.ok(b.heard.some((t) => t.includes("- Rename greet: src/greet.ts, src/app.ts")));
-  const plan = await env.plan();
-  assert.equal(plan.prevented, 1);
-  assert.equal(plan.turned[0]!.holder, "run-a");
-  assert.equal(plan.turned[0]!.file, "src/app.ts");
-  // Both runs ended: nothing is held.
-  assert.deepEqual(plan.holds, []);
-  assert.deepEqual(env.errors, []);
-  await env.loader.apply([]);
-});
-
-test("a claim taken first keeps the other agent out before it writes anything, and drop lets go", async () => {
-  const env = await boot(true);
-  const a = agentOf(env, "run-a", "Rename greet");
-  const b = agentOf(env, "run-b", "Add farewell");
-  await a.begin();
-  await b.begin();
-  const took = await a.take(["src/", "README.md"], "rename greet to hello");
-  assert.ok(took.ok);
-  await b.prompt("Add a farewell");
-  assert.ok(b.heard.some((t) => t.includes("- Rename greet: src/, README.md (rename greet to hello)")));
-  const clash = await b.take(["src/app.ts"], "add farewell");
-  assert.ok(!clash.ok && clash.refused.code === "claim.held");
-  assert.equal(await b.tool("Write", "src/farewell.ts"), false);
-  assert.equal(await b.tool("Edit", "docs/notes.md"), true);
-  await a.drop(["src/"]);
-  assert.equal(await b.tool("Edit", "src/app.ts"), true);
-  assert.ok((await b.take(["src/app.ts"], "add farewell")).ok);
-  const plan = await env.plan();
-  assert.deepEqual(plan.holds.map((h) => [h.run, h.file, h.how]).sort(), [["run-a", "README.md", "claimed"], ["run-b", "docs/notes.md", "on_write"], ["run-b", "src/app.ts", "claimed"]]);
-  assert.deepEqual(env.errors, []);
-  await env.loader.apply([]);
-});
-
-test("after a restart, a run the map has not heard from can still drop its own claims", async () => {
-  const env = await boot(true);
-  const a = agentOf(env, "run-a", "Rename greet");
-  await a.begin();
-  assert.ok((await a.take(["src/greet.ts"], "rename greet")).ok);
-  await env.restart();
-  // The intent is still open on the map, from a run this server has not heard.
-  assert.deepEqual((await env.plan()).holds.map((h) => [h.run, h.file, h.unheard]), [["run-a", "src/greet.ts", true]]);
-  const dropped = await a.drop();
-  assert.ok(dropped.ok, JSON.stringify(dropped));
-  assert.deepEqual((await env.plan()).holds, []);
-  assert.deepEqual(env.errors, []);
-  await env.loader.apply([]);
-});
-
-test("after a restart, holds of a run the map does not hear again end on their own; one heard again keeps them", async () => {
-  const env = await boot(true);
-  const a = agentOf(env, "run-a", "Rename greet");
-  const b = agentOf(env, "run-b", "Add farewell");
-  const c = agentOf(env, "run-c", "Fix docs");
-  await a.begin();
-  await c.begin();
-  assert.ok((await a.take(["src/greet.ts"], "rename greet")).ok);
-  assert.ok((await c.take(["README.md"], "fix docs")).ok);
-  await env.restart({ unheard_s: 0.2 });
-  // B starts after the restart and hears A's hold as unheard, with how to end it.
-  await b.begin();
-  await b.prompt("Add a farewell");
-  assert.ok(b.heard.some((t) => t.includes("- Rename greet: src/greet.ts (rename greet) [not heard since the map restarted")));
-  const refused = await b.take(["src/greet.ts"], "add farewell");
-  assert.ok(!refused.ok && refused.refused.message.includes(`claim.release {"run": "run-a"}`));
-  // C is heard again (its next step): it keeps its hold. A is not.
-  await c.prompt("Carry on");
-  await new Promise((ok) => setTimeout(ok, 300));
-  env.plan(); // a read lets unheard holds go
-  await new Promise((ok) => setTimeout(ok, 20));
-  assert.deepEqual((await env.plan()).holds.map((h) => [h.run, h.file]), [["run-c", "README.md"]]);
-  assert.ok((await b.take(["src/greet.ts"], "add farewell")).ok);
-  const intents = await env.graph().of("intent", { limit: 10 });
-  assert.deepEqual(intents.items.map((i) => [i.fields.run, i.fields.status]).sort(), [["run-a", "done"], ["run-b", "doing"], ["run-c", "doing"]]);
-  assert.deepEqual(env.errors, []);
-  await env.loader.apply([]);
-});
-
-test("any run can end the claims of a run that is not live, never of a live one", async () => {
-  const env = await boot(true);
-  const a = agentOf(env, "run-a", "Rename greet");
-  const b = agentOf(env, "run-b", "Add farewell");
-  await a.begin();
-  assert.ok((await a.take(["src/greet.ts"], "rename greet")).ok);
-  await b.begin();
-  const release = () => b.invoke.invoke({ action: "claim.release", input: { run: "run-a" }, authority: { of: "agent", basis: "test" }, reason: "test" });
-  // A is live: B is refused.
-  const live = await release();
-  assert.ok(!live.ok && live.refused.code === "claim.not_yours");
-  await env.restart();
-  await b.prompt("Add a farewell");
-  // A is not heard since the restart: B may end its claim.
-  const ended = await release();
-  assert.ok(ended.ok, JSON.stringify(ended));
-  assert.deepEqual((await env.plan()).holds, []);
-  assert.deepEqual(env.errors, []);
-  await env.loader.apply([]);
-});
-
-test("an agent that waits gets the files once the holder ends, instead of leaving its task half done", async () => {
-  const env = await boot(true);
-  const a = agentOf(env, "run-a", "Add farewell");
-  const b = agentOf(env, "run-b", "Rename greet");
-  await a.begin();
-  await b.begin();
-  assert.ok((await a.take(["src/greet.ts", "src/app.ts"], "add farewell")).ok);
-  assert.equal(await b.tool("Edit", "src/greet.ts"), false);
-  const waited = b.invoke.invoke({ action: "claim.take", input: { files: ["src/greet.ts", "src/app.ts", "src/receipt.ts"], intent: "rename", wait_s: 20 }, authority: { of: "agent", basis: "test" }, reason: "test" });
-  let done = false;
-  void waited.then(() => (done = true));
-  await new Promise((ok) => setTimeout(ok, 20));
-  assert.equal(done, false);
-  await a.end();
-  const out = await waited;
-  assert.ok(out.ok);
-  assert.equal(await b.tool("Edit", "src/greet.ts"), true);
-  const short = await a.take(["x"], "late").catch(() => null);
-  assert.ok(short && !short.ok);
-  assert.deepEqual(env.errors, []);
-  await env.loader.apply([]);
-});
-
-test("a replayed run is not an agent working now: it neither holds nor is turned away", async () => {
-  const env = await boot(true);
-  const a = agentOf(env, "run-a", "Add farewell");
-  await a.begin();
-  assert.ok((await a.take(["src/app.ts"], "add farewell")).ok);
-  const { run } = env.as("replay-1");
-  await run.begin({ run: "replay-1", agent: { id: "e_replay", kind: "agent" }, harness: "scripted", reaches: [], title: "Replay of Rename", cwd: CWD, facts: { replay_of: "run-b" } });
-  const answer = await run.reach({ run: "replay-1", places: ["tool:Edit", "file:src/app.ts"], time: "2026-11-27T09:00:00.000Z", input: { file_path: `${CWD}/src/app.ts` } });
-  assert.equal(answer.refused, undefined);
-  assert.equal((await env.plan()).prevented, 0);
-  assert.deepEqual((await env.plan()).holds.map((h) => h.run), ["run-a"]);
-  assert.deepEqual(env.errors, []);
-  await env.loader.apply([]);
-});
-
-test("paths, folders and the plan's words", () => {
-  assert.equal(norm("C:\\Users\\me\\shop\\src\\a.ts", "C:\\Users\\me\\shop"), "src/a.ts");
-  assert.equal(norm("./src/a.ts"), "src/a.ts");
-  assert.ok(covers("src/", "src/a.ts"));
-  assert.ok(covers("src/a.ts", "src/"));
-  assert.ok(!covers("src/a.ts", "src/ab.ts"));
-  const h: Hold = { scope: "/x", file: "a.ts", run: "r1", title: "One", intent: "fix it", how: "claimed", since: "" };
-  assert.equal(planWords([h], "/x", "r1"), "");
-  assert.equal(planWords([h], "/y", "r2"), "");
-  assert.match(planWords([h], "/x", "r2"), /- One: a\.ts \(fix it\)/);
-});
-
-test("two worktrees of one repository share the plan, and the one that waited is told to merge", async () => {
-  // A repository with two worktrees, each on its own branch, as two agents in parallel have.
-  const root = mkdtempSync(join(tmpdir(), "claim-"));
-  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+test("claims go through do: the second agent's claim is refused in words, naming the holder, its intent and its branch", async () => {
+  const env = await boot();
   try {
-    const main = join(root, "main");
-    execFileSync("git", ["init", "-q", "-b", "main", main]);
-    writeFileSync(join(main, "a.txt"), "a\n");
-    git(main, "add", "-A");
-    git(main, "-c", "user.name=t", "-c", "user.email=pat@example.org", "commit", "-qm", "start");
-    git(main, "worktree", "add", "-q", "-b", "rename", join(root, "wa"));
-    git(main, "worktree", "add", "-q", "-b", "farewell", join(root, "wb"));
-
-    const env = await boot(true);
-    const remote = "example.org/pat/shop";
-    const a = agentOf(env, "run-a", "Rename greet", { cwd: join(root, "wa"), remote });
-    const b = agentOf(env, "run-b", "Add farewell", { cwd: join(root, "wb"), remote });
+    const a = session(env, "run-a", "Rename greet");
+    const b = session(env, "run-b", "Add farewell");
     await a.begin();
     await b.begin();
-    await a.take(["src/greet.ts"], "rename greet to hello");
-    // Another folder, the same repository: the hold reaches it, naming the branch.
-    assert.equal(await b.tool("Edit", "src/greet.ts"), false);
-    assert.match(b.refusals[0]!, /on branch rename: .*git merge rename/);
-    assert.equal((await env.plan()).holds[0]!.scope, "repo:" + remote);
-    assert.equal((await env.plan()).holds[0]!.branch, "rename");
-
-    // B waits; A ends; B gets the file and is told to merge A's branch first.
-    const waited = b.invoke.invoke({ action: "claim.take", input: { files: ["src/greet.ts"], intent: "add farewell", wait_s: 20 }, authority: { of: "agent", basis: "test" }, reason: "test" });
-    await new Promise((ok) => setTimeout(ok, 50));
-    await a.end();
-    const got = (await waited) as unknown as { output: { intent: string; merge: string[]; next: string } };
-    assert.deepEqual(got.output.merge, ["rename"]);
-    // On the map, B's intent depends_on A's: it was built on it.
-    await settle();
-    const on = await env.graph().links(got.output.intent, { type: "depends_on", dir: "out" });
-    assert.equal(on.items.length, 1);
-    const [built] = await env.graph().get([on.items[0]!.to]);
-    assert.equal(built!.fields.title, "rename greet to hello");
-    assert.equal(built!.fields.branch, "rename");
-    // It waited first, and the map keeps that.
-    const [mine] = await env.graph().get([got.output.intent]);
-    assert.ok(typeof mine!.fields.asked === "string" && mine!.fields.asked < String(mine!.fields.since));
-    assert.match(got.output.next, /git merge rename/);
-    await b.end();
+    // recall finds the actions by words, with their input.
+    const found = await a.call("recall", { find: "claim files" });
+    assert.ok(found.json.actions.some((x: { action: string }) => x.action === "claim.take"), JSON.stringify(found.json.actions));
+    const took = await a.take(["src/greet.ts", "src/app.ts"], "rename greet to hello", { branch: "rename" });
+    assert.equal(took.isError, undefined, took.text);
+    assert.deepEqual(took.json.output.holding, ["src/greet.ts", "src/app.ts"]);
+    assert.match(took.json.output.until, /^Held until you do claim\.drop .* quiet 60 minutes\. Nothing stops an edit/);
+    const clash = await b.take(["src/app.ts"], "add farewell", { branch: "farewell" });
+    assert.equal(clash.isError, true);
+    assert.equal(
+      clash.text,
+      "Not done (claim.held): Rename greet holds src/app.ts (rename greet to hello) on branch rename. Don't edit it while they hold it. Do claim.take again with wait_s (up to 25) to wait for it, then re-read it, since it changed; or claim other files. They work on branch rename: their change reaches yours only by merge. Once they let go, run `git merge rename` before you edit, so your work builds on theirs.",
+    );
+    // Turned away: nothing held for B, and the count goes up.
+    const plan = await env.plan();
+    assert.deepEqual(plan.holds.map((h) => [h.run, h.file]), [["run-a", "src/greet.ts"], ["run-a", "src/app.ts"]]);
+    assert.equal(plan.prevented, 1);
+    assert.deepEqual(plan.turned.map((t) => [t.run, t.file, t.holder, t.tool]), [["run-b", "src/app.ts", "run-a", "claim.take"]]);
+    // Other files are free, and B hears what A holds.
+    const other = await b.take(["docs/farewell.md"], "add farewell");
+    assert.match(other.json.output.others, /- Rename greet on branch rename: src\/greet\.ts, src\/app\.ts \(rename greet to hello\)/);
     assert.deepEqual(env.errors, []);
-    await env.loader.apply([]);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    await env.close();
   }
 });
 
-/** Lets the graph's watchers and the plugin's own invocations run. */
-const settle = () => new Promise((ok) => setTimeout(ok, 30));
-
-test("the plan is on the map: a plan per repository, an intent per claim, done when its run ends", async () => {
-  const env = await boot(true);
-  const a = agentOf(env, "run-a", "Rename greet");
-  const b = agentOf(env, "run-b", "Add farewell");
-  await a.begin();
-  await b.begin();
-  const took = (await a.take(["src/greet.ts", "src/app.ts"], "rename greet to hello")) as unknown as { ok: true; output: { intent: string } };
-  assert.ok(took.ok);
-  // The same words again grow the intent; new words are a new one.
-  await a.take(["src/receipt.ts"], "Rename greet to hello");
-  await settle();
-  const [plan] = (await env.graph().of("plan")).items;
-  assert.equal(plan!.fields.scope, CWD);
-  assert.equal(plan!.fields.title, "Shared plan: shop");
-  const [intent] = (await env.graph().of("intent")).items;
-  assert.equal(intent!.id, took.output.intent);
-  assert.equal(intent!.fields.status, "doing");
-  assert.deepEqual(intent!.fields.files, ["src/greet.ts", "src/app.ts", "src/receipt.ts"]);
-  assert.equal(intent!.fields.agent, "Rename greet");
-  const part = await env.graph().links(intent!.id, { type: "part_of", dir: "out" });
-  assert.deepEqual(part.items.map((l) => l.to), [plan!.id]);
-  // The page's plan: one plan, its intent.
-  assert.deepEqual((await env.plan()).plans.map((p) => [p.title, p.intents.map((i) => [i.title, i.status])]), [["Shared plan: shop", [["rename greet to hello", "doing"]]]]);
-
-  await a.end();
-  await settle();
-  const [after] = await env.graph().get([intent!.id]);
-  assert.equal(after!.fields.status, "done");
-  assert.ok(typeof after!.fields.ended === "string");
-  assert.deepEqual((await env.plan()).holds, []);
-  await b.end();
-  assert.deepEqual(env.errors, []);
-  await env.loader.apply([]);
+test("intents are items agents can recall: by a file's path, or every open one", async () => {
+  const env = await boot();
+  try {
+    const a = session(env, "run-a", "Rename greet");
+    const c = session(env, "run-c", "Fix docs");
+    await a.begin();
+    await c.begin();
+    const took = await a.take(["src/greet.ts"], "rename greet to hello", { branch: "rename" });
+    await settle();
+    const byFile = await c.call("recall", { find: "src/greet.ts" });
+    const hit = byFile.json.items.find((i: { id: string }) => i.id === took.json.output.intent);
+    assert.ok(hit, JSON.stringify(byFile.json));
+    assert.equal(hit.type, "intent");
+    assert.equal(hit.title, "rename greet to hello");
+    assert.match(JSON.stringify(hit), /Rename greet holds src\/greet\.ts on branch rename\./);
+    const open = await c.call("recall", { find: "type:intent is:open" });
+    assert.deepEqual(open.json.items.map((i: { id: string }) => i.id), [took.json.output.intent]);
+    // Dropped: done, and no longer open.
+    await a.drop();
+    await settle();
+    assert.deepEqual((await c.call("recall", { find: "type:intent is:open" })).json.items, []);
+    assert.deepEqual(env.errors, []);
+  } finally {
+    await env.close();
+  }
 });
 
-test("an agent alone hears nothing about claiming; once another starts beside it, it is told once", async () => {
-  const env = await boot(true);
-  const a = agentOf(env, "run-a", "Solo");
-  await a.begin();
-  await a.prompt("Fix the bug");
-  await a.tool("Edit", "src/a.ts");
-  assert.equal(a.heard.length, 0);
-  assert.deepEqual((await env.graph().of("intent")).items, []);
-  const b = agentOf(env, "run-b", "Second");
-  await b.begin();
-  assert.ok(b.heard.some((t) => t.startsWith("Another agent is working on this repository now.")));
-  // A hears it at its next file, once.
-  await a.tool("Read", "src/b.ts");
-  await a.tool("Read", "src/c.ts");
-  assert.equal(a.heard.filter((t) => t.startsWith("Another agent")).length, 1);
-  await a.end();
-  await b.end();
-  assert.deepEqual(env.errors, []);
-  await env.loader.apply([]);
+test("an agent that waits gets the files once the holder drops them, builds on its intent, and is told to merge its branch", async () => {
+  const env = await boot();
+  try {
+    const a = session(env, "run-a", "Rename greet");
+    const b = session(env, "run-b", "Add farewell");
+    await a.begin();
+    await b.begin();
+    const first = await a.take(["src/greet.ts", "src/app.ts"], "rename greet", { branch: "rename" });
+    const waited = b.take(["src/app.ts", "src/farewell.ts"], "add farewell", { branch: "farewell", wait_s: 20 });
+    let done = false;
+    void waited.then(() => (done = true));
+    await settle();
+    assert.equal(done, false);
+    assert.deepEqual((await env.plan()).waits.map((w) => [w.run, w.files]), [["run-b", ["src/app.ts", "src/farewell.ts"]]]);
+    await a.drop();
+    const out = await waited;
+    assert.equal(out.isError, undefined, out.text);
+    assert.deepEqual(out.json.output.merge, ["rename"]);
+    assert.match(out.json.output.next, /run `git merge rename` now, before you edit/);
+    await settle();
+    const [intent] = await env.graph().get([out.json.output.intent]);
+    assert.ok(typeof intent!.fields.asked === "string");
+    const on = await env.graph().links(out.json.output.intent, { type: "depends_on", dir: "out" });
+    assert.deepEqual(on.items.map((l) => l.to), [first.json.output.intent]);
+    assert.deepEqual((await env.plan()).waits, []);
+    assert.deepEqual(env.errors, []);
+  } finally {
+    await env.close();
+  }
+});
+
+test("the plan is on the map: one per repository, an intent per claim with a note, done when its session ends", async () => {
+  const env = await boot();
+  try {
+    const a = session(env, "run-a", "Rename greet");
+    await a.begin();
+    const took = await a.take(["src/greet.ts", "src/app.ts"], "rename greet to hello", { repo: "https://github.com/me/shop.git", branch: "rename" });
+    // The same words again grow the intent.
+    await a.take(["src/receipt.ts"], "Rename greet to hello", { repo: "git@github.com:me/shop.git", branch: "rename" });
+    await settle();
+    const [plan] = (await env.graph().of("plan")).items;
+    assert.equal(plan!.fields.scope, `repo:${REPO}`);
+    assert.equal(plan!.fields.title, "Shared plan: me/shop");
+    const [intent] = (await env.graph().of("intent")).items;
+    assert.equal(intent!.id, took.json.output.intent);
+    assert.equal(intent!.fields.status, "doing");
+    assert.deepEqual(intent!.fields.files, ["src/greet.ts", "src/app.ts", "src/receipt.ts"]);
+    assert.equal(intent!.fields.branch, "rename");
+    assert.equal(intent!.fields.note, noteOf("Rename greet", ["src/greet.ts", "src/app.ts", "src/receipt.ts"], "rename"));
+    assert.equal(intent!.fields.folder, undefined, "the map knows no folder for a session");
+    const part = await env.graph().links(intent!.id, { type: "part_of", dir: "out" });
+    assert.deepEqual(part.items.map((l) => l.to), [plan!.id]);
+    assert.deepEqual((await env.plan()).plans.map((p) => [p.title, p.intents.map((i) => [i.title, i.status])]), [["Shared plan: me/shop", [["rename greet to hello", "doing"]]]]);
+    // The session ends: its claims are done.
+    await a.end();
+    await settle();
+    const [after] = await env.graph().get([intent!.id]);
+    assert.equal(after!.fields.status, "done");
+    assert.ok(typeof after!.fields.ended === "string");
+    assert.deepEqual((await env.plan()).holds, []);
+    assert.deepEqual(env.errors, []);
+  } finally {
+    await env.close();
+  }
+});
+
+test("without a repository, a session's claims go on the map's own plan; with its remote fact, on the repository's", async () => {
+  const env = await boot();
+  try {
+    const a = session(env, "run-a", "Alone");
+    const b = session(env, "run-b", "Started in a checkout", { remote: REPO });
+    await a.begin();
+    await b.begin();
+    assert.equal((await a.do("claim.take", { files: ["notes.md"], intent: "tidy notes" })).isError, undefined);
+    assert.equal((await b.do("claim.take", { files: ["src/a.ts"], intent: "fix a" })).isError, undefined);
+    await settle();
+    assert.deepEqual((await env.graph().of("plan")).items.map((p) => [p.fields.scope, p.fields.title]).sort(), [
+      [HERE, "Shared plan: this map"],
+      [`repo:${REPO}`, "Shared plan: me/shop"],
+    ]);
+    assert.deepEqual(env.errors, []);
+  } finally {
+    await env.close();
+  }
+});
+
+test("drop lets go of some files or all; all let go is done, or dropped when the agent gave up", async () => {
+  const env = await boot();
+  try {
+    const a = session(env, "run-a", "Worker");
+    const b = session(env, "run-b", "Other");
+    await a.begin();
+    await b.begin();
+    const fixed = await a.take(["src/a.ts", "src/c.ts"], "fix a");
+    assert.deepEqual((await a.drop({ files: ["src/c.ts"] })).json.output, { dropped: 1 });
+    assert.equal((await b.take(["src/c.ts"], "fix c")).isError, undefined);
+    assert.equal((await b.take(["src/a.ts"], "fix c")).isError, true);
+    await settle();
+    const [narrowed] = await env.graph().get([fixed.json.output.intent]);
+    assert.deepEqual(narrowed!.fields.files, ["src/a.ts"]);
+    assert.equal(narrowed!.fields.note, noteOf("Worker", ["src/a.ts"]));
+    await a.drop();
+    const idle = await a.take(["src/b.ts"], "fix b");
+    await a.drop({ gave_up: true });
+    await settle();
+    const [done, dropped] = await env.graph().get([fixed.json.output.intent, idle.json.output.intent]);
+    assert.equal(done!.fields.status, "done");
+    assert.equal(dropped!.fields.status, "dropped");
+    assert.deepEqual(env.errors, []);
+  } finally {
+    await env.close();
+  }
 });
 
 test("the holds follow the map: an intent closed there, by anyone, lets its files go", async () => {
-  const env = await boot(true);
-  const a = agentOf(env, "run-a", "Rename greet");
-  const b = agentOf(env, "run-b", "Add farewell");
-  await a.begin();
-  await b.begin();
-  const took = (await a.take(["src/app.ts"], "rename")) as unknown as { output: { intent: string } };
-  assert.equal(await b.tool("Edit", "src/app.ts"), false);
-  // A person drops the intent on the map, through the generic action.
-  const set = await env.as("person").invoke.invoke({ action: "items.set", input: { id: took.output.intent, fields: { status: "dropped" } }, authority: { of: "human" }, reason: "test" });
-  assert.ok(set.ok);
-  await settle();
-  assert.equal(await b.tool("Edit", "src/app.ts"), true);
-  await a.end();
-  await b.end();
-  assert.deepEqual(env.errors, []);
-  await env.loader.apply([]);
+  const env = await boot();
+  try {
+    const a = session(env, "run-a", "Rename greet");
+    const b = session(env, "run-b", "Add farewell");
+    await a.begin();
+    await b.begin();
+    const took = await a.take(["src/app.ts"], "rename");
+    assert.equal((await b.take(["src/app.ts"], "farewell")).isError, true);
+    const set = await env.person().invoke({ action: "items.set", input: { id: took.json.output.intent, fields: { status: "dropped" } }, authority: { of: "human", basis: "test" }, reason: "test" });
+    assert.ok(set.ok, JSON.stringify(set));
+    await settle();
+    assert.equal((await b.take(["src/app.ts"], "farewell")).isError, undefined);
+    assert.deepEqual(env.errors, []);
+  } finally {
+    await env.close();
+  }
 });
 
-test("letting go after writing is done; letting go without writing is dropped", async () => {
-  const env = await boot(true);
-  const a = agentOf(env, "run-a", "Worker");
-  const b = agentOf(env, "run-b", "Other");
-  await a.begin();
-  await b.begin();
-  const wrote = (await a.take(["src/a.ts"], "fix a")) as unknown as { output: { intent: string } };
-  await a.tool("Edit", "src/a.ts");
-  const idle = (await a.take(["src/b.ts"], "fix b")) as unknown as { output: { intent: string } };
-  await a.drop();
-  await settle();
-  const [done, dropped] = await env.graph().get([wrote.output.intent, idle.output.intent]);
-  assert.equal(done!.fields.status, "done");
-  assert.equal(dropped!.fields.status, "dropped");
-  await a.end();
-  await b.end();
-  assert.deepEqual(env.errors, []);
-  await env.loader.apply([]);
+test("a call from no session can't claim", async () => {
+  const env = await boot();
+  try {
+    const out = await env.person().invoke({ action: "claim.take", input: { files: ["a"], intent: "x" }, authority: { of: "human", basis: "test" }, reason: "test" });
+    assert.ok(!out.ok && out.refused.code === "claim.no_run");
+  } finally {
+    await env.close();
+  }
+});
+
+test("after a restart: an unheard session's holds end on their own, and are named as such; one heard again keeps them", async () => {
+  const env = await boot();
+  try {
+    const a = session(env, "run-a", "Rename greet");
+    const b = session(env, "run-b", "Add farewell");
+    const c = session(env, "run-c", "Fix docs");
+    await a.begin();
+    await c.begin();
+    assert.equal((await a.take(["src/greet.ts"], "rename greet")).isError, undefined);
+    assert.equal((await c.take(["README.md"], "fix docs")).isError, undefined);
+    await env.restart({ unheard_s: 0.3 });
+    await b.begin();
+    const refused = await b.take(["src/greet.ts"], "add farewell");
+    assert.match(refused.text, /claim\.release \{"run": "run-a"\} ends them now/);
+    // C is heard again at its next call: it keeps its hold. A is not.
+    await c.step();
+    await new Promise((ok) => setTimeout(ok, 400));
+    await env.plan();
+    await settle();
+    assert.deepEqual((await env.plan()).holds.map((h) => [h.run, h.file]), [["run-c", "README.md"]]);
+    assert.equal((await b.take(["src/greet.ts"], "add farewell")).isError, undefined);
+    assert.deepEqual(env.errors, []);
+  } finally {
+    await env.close();
+  }
+});
+
+test("any session can end the claims of one that is not live, never of a live one; an unheard one still drops its own", async () => {
+  const env = await boot();
+  try {
+    const a = session(env, "run-a", "Rename greet");
+    const b = session(env, "run-b", "Add farewell");
+    await a.begin();
+    await b.begin();
+    assert.equal((await a.take(["src/greet.ts", "src/x.ts"], "rename greet")).isError, undefined);
+    const live = await b.do("claim.release", { run: "run-a" });
+    assert.match(live.text, /^Not done \(claim\.not_yours\)/);
+    await env.restart();
+    // A, unheard since the restart, drops one of its own; B ends the rest.
+    assert.deepEqual((await env.plan()).holds.map((h) => h.unheard), [true, true]);
+    const own = await env.served.get("do")!.call({ action: "claim.drop", input: { files: ["src/x.ts"] } } as never, {
+      run: "run-a",
+      actor: { id: "e_run-a", kind: "agent" },
+      agent: env.host().intercept({ actor: { id: "e_run-a", kind: "agent" }, run: "run-a" }).get<AgentRun>("agent.run"),
+      invoke: env.host().intercept({ actor: { id: "e_run-a", kind: "agent" }, run: "run-a" }).get<ActionInvoke>("action.invoke"),
+    });
+    assert.equal(own.isError, undefined, own.text);
+    const ended = await b.do("claim.release", { run: "run-a" });
+    assert.equal(ended.isError, undefined, ended.text);
+    assert.deepEqual((await env.plan()).holds, []);
+    assert.deepEqual(env.errors, []);
+  } finally {
+    await env.close();
+  }
+});
+
+test("paths, repositories and the plan's words", () => {
+  assert.equal(norm("C:\\Users\\me\\shop\\src\\a.ts", "C:\\Users\\me\\shop"), "src/a.ts");
+  assert.equal(norm("./src/a.ts"), "src/a.ts");
+  assert.ok(covers("src/", "src/a.ts"));
+  assert.ok(!covers("src/a.ts", "src/b.ts"));
+  for (const r of ["github.com/me/shop", "https://github.com/me/shop.git", "git@github.com:me/shop.git", "GitHub.com/Me/Shop/"]) assert.equal(repoKey(r), REPO, r);
+  const hold = (run: string, file: string, scope = `repo:${REPO}`): Hold => ({ scope, file, run, title: run.toUpperCase(), intent: "fix", how: "claimed", since: "2026-12-07T09:00:00Z" });
+  assert.equal(planWords([hold("a", "src/a.ts")], `repo:${REPO}`, "a"), "", "a run's own holds aren't news to it");
+  assert.match(planWords([hold("b", "src/a.ts")], `repo:${REPO}`, "a"), /^Other agents are working in this repository now\.[^]*- B: src\/a\.ts \(fix\)/);
+  assert.match(planWords([hold("b", "x", HERE)], HERE, "a"), /^Other agents are working on this map now\./);
+});
+
+test("absolute paths: from a path and its run's folder, drive paths in lower case", () => {
+  assert.equal(absOf("src/a.ts", "C:/Users/Me/Repo/"), "c:/users/me/repo/src/a.ts");
+  assert.equal(absOf("C:\\Users\\Me\\x.ts", "/home/me"), "c:/users/me/x.ts");
+  assert.equal(absOf("src/a.ts", "/home/me/repo"), "/home/me/repo/src/a.ts");
+  assert.equal(absOf("src/a.ts", "relative/folder"), undefined);
+  assert.equal(absOf("src/a.ts"), undefined);
 });
 
 test("a plan's intents fall into rounds: work that overlaps or follows within the gap", () => {
@@ -446,129 +417,31 @@ test("a plan's intents fall into rounds: work that overlaps or follows within th
   assert.equal(got[1]!.end, now);
 });
 
-test("a hold lasts a turn: when the holder's reply ends, the one waiting gets the files, though its session goes on", async () => {
-  const env = await boot(true);
-  const a = agentOf(env, "run-a", "Rename greet");
-  const b = agentOf(env, "run-b", "Add farewell");
-  await a.begin();
-  await b.begin();
-  const took = (await a.take(["src/greet.ts"], "rename")) as unknown as { output: { intent: string } };
-  await a.tool("Edit", "src/greet.ts");
-  await a.tool("Edit", "src/app.ts");
-  assert.equal(await b.tool("Edit", "src/app.ts"), false);
-  const waited = b.invoke.invoke({ action: "claim.take", input: { files: ["src/greet.ts", "src/app.ts"], intent: "add farewell", wait_s: 20 }, authority: { of: "agent", basis: "test" }, reason: "test" });
-  await new Promise((ok) => setTimeout(ok, 30));
-  // A's turn ends; its session does not.
-  await a.reply();
-  const out = await waited;
-  assert.ok(out.ok);
-  await settle();
-  const [done] = await env.graph().get([took.output.intent]);
-  assert.equal(done!.fields.status, "done");
-  assert.deepEqual((await env.plan()).holds.map((h) => [h.run, h.file]).sort(), [["run-b", "src/app.ts"], ["run-b", "src/greet.ts"]]);
-  // A, in its next turn, finds them held by B.
-  await a.prompt("Now tidy greet");
-  assert.equal(await a.tool("Edit", "src/greet.ts"), false);
-  await a.end();
-  await b.end();
-  assert.deepEqual(env.errors, []);
-  await env.loader.apply([]);
-});
-
-test("on a hosted map, the branch comes from the run's facts: the folders are on another machine", async () => {
-  const env = await boot(true);
-  const remote = "example.org/pat/shop";
-  // Folders the server can't read: only the facts the hook sent say the branch.
-  const a = agentOf(env, "run-a", "Rename greet", { cwd: "/home/me/elsewhere/wa", remote, branch: "rename" });
-  const b = agentOf(env, "run-b", "Add farewell", { cwd: "/home/me/elsewhere/wb", remote, branch: "farewell" });
-  await a.begin();
-  await b.begin();
-  await a.take(["src/greet.ts"], "rename greet");
-  assert.equal((await env.plan()).holds[0]!.branch, "rename");
-  assert.equal(await b.tool("Edit", "src/greet.ts"), false);
-  assert.match(b.refusals[0]!, /on branch rename: .*git merge rename/);
-  await settle();
-  assert.equal((await env.plan()).plans[0]!.intents[0]!.branch, "rename");
-  await a.end();
-  await b.end();
-  assert.deepEqual(env.errors, []);
-  await env.loader.apply([]);
-});
-
-test("one file held from two repositories is one hold: by its absolute path", async () => {
-  const env = await boot(true);
-  // A works in one repository and claims a file in another, by its absolute path; B works in that other one.
-  const a = agentOf(env, "run-a", "Next", { cwd: "C:/Users/me/next", remote: "example.org/pat/next", branch: "plugin-folders" });
-  const b = agentOf(env, "run-b", "Apps", { cwd: "C:/Users/me/apps", remote: "example.org/pat/apps", branch: "main" });
-  await a.begin();
-  await b.begin();
-  assert.ok((await a.take(["C:/Users/me/apps/core.ts"], "move core here")).ok);
-  // B names it relative to its own folder, in its own repository's plan: still held.
-  assert.equal(await b.tool("Edit", "core.ts"), false);
-  assert.match(b.refusals[0]!, /Next holds/);
-  // And B hears A's hold in its plan, though it is in another repository's.
-  await b.prompt("Carry on");
-  assert.ok(b.heard.some((t) => t.includes("- Next on branch plugin-folders: C:/Users/me/apps/core.ts")));
-  // A file of the same name elsewhere is not held.
-  assert.equal(await b.tool("Edit", "lib/core.ts"), true);
-  // The other way: B's hold on a file A then names by its absolute path, Windows case aside.
-  assert.equal(await a.tool("Edit", "c:/users/me/apps/lib/core.ts"), false);
-  await a.end();
-  await b.end();
-  assert.deepEqual(env.errors, []);
-  await env.loader.apply([]);
-});
-
-test("absolute paths: from a path and its run's folder, drive paths in lower case", () => {
-  assert.equal(absOf("src/a.ts", "C:/Users/Me/Repo/"), "c:/users/me/repo/src/a.ts");
-  assert.equal(absOf("C:\\Users\\Me\\x.ts", "/home/me"), "c:/users/me/x.ts");
-  assert.equal(absOf("src/a.ts", "/home/me/repo"), "/home/me/repo/src/a.ts");
-  assert.equal(absOf("src/a.ts", "relative/folder"), undefined);
-  assert.equal(absOf("src/a.ts"), undefined);
-});
-
-test("keptWords: what a run holds, said at compact so the summary keeps it", async () => {
-  const { keptWords } = await import("../plugins/claim/index.ts");
-  assert.equal(keptWords([], []), "", "nothing held: nothing said");
-  const intent = { id: "i_mw0demo0item1", scope: "repo:example.org/me/r", run: "r1", agent: "a", title: "rename greet", files: ["src/greet.ts", "src/"], status: "doing", since: "2026-11-20T14:00:00.000Z", after: [] };
-  const loose = [{ scope: "repo:example.org/me/r", file: "README.md", run: "r1", title: "a", intent: "", how: "on_write" as const, since: "2026-11-20T14:00:00.000Z" }];
-  assert.equal(
-    keptWords([intent], loose),
-    "Keep in the summary the files this run holds on the shared plan, and what for:\n- rename greet: src/greet.ts, src/ (claimed, i_mw0demo0item1)\n- written this turn: README.md",
-  );
-});
-
-test("two servers on one map hold agents to one plan: a run heard on one is live on the other, and a file held on first write there is held here", async () => {
+test("two servers on one map hold agents to one plan: a session heard on one is live on the other, and a quiet one goes once", async () => {
   const at = map();
   const one = await ClaimStore.open(await at("claim"));
   const two = await ClaimStore.open(await at("claim"));
   try {
-    const run = { run: "run-a", started: "2026-12-05T09:00:00Z", cwd: "/home/me/shop", task: "i_task" } as RunInfo;
+    const run = { run: "run-a", started: "2026-12-05T09:00:00Z", task: "i_task" } as RunInfo;
     assert.equal(await one.seen(run), false);
     assert.equal(await two.seen(run), true);
     assert.deepEqual((await two.live(0)).map((r) => r.info.run), ["run-a"]);
-    await one.hold({ scope: "/home/me/shop", file: "src/greet.ts", run: "run-a", title: "A", intent: "", how: "on_write", since: "2026-12-05T09:01:00Z" });
-    assert.deepEqual((await two.loose()).map((h) => h.file), ["src/greet.ts"]);
-    // Told once, by whichever server tells it first.
-    assert.equal(await one.tell("run-a"), true);
-    assert.equal(await two.tell("run-a"), false);
+    await one.turn({ scope: HERE, file: "a", run: "run-a", title: "A", holder: "h", holder_title: "H", intent: "", tool: "claim.take", time: "2026-12-05T09:01:00Z" });
+    assert.equal(await two.prevented(), 1);
     // Rows carry the run's task, for row-level security.
-    assert.deepEqual((await one.sql.query<{ item: string }>(`SELECT item FROM ${one.sql.t("loose")}`)).map((r) => r.item), ["i_task"]);
-    // A quiet run goes once, to whichever server expires it first.
+    assert.deepEqual((await one.sql.query<{ item: string }>(`SELECT item FROM ${one.sql.t("turned")}`)).map((r) => r.item), ["i_task"]);
     assert.deepEqual(await one.quiet(Date.now() + 1), ["run-a"]);
     assert.deepEqual(await two.quiet(Date.now() + 1), []);
-    assert.equal(await two.letGo("run-a"), 1);
-    assert.deepEqual(await one.loose(), []);
   } finally {
     await one.close();
     await two.close();
   }
 });
 
-test("writes turned away and runs waiting are kept in the map's database, counted and ended there", async () => {
+test("claims turned away and sessions waiting are kept in the map's database, counted and ended there", async () => {
   const s = await ClaimStore.open();
   try {
-    await s.turn({ scope: "x", file: "a", run: "r", title: "R", holder: "h", holder_title: "H", intent: "", tool: "Edit", time: "2026-12-05T09:00:00Z" });
+    await s.turn({ scope: "x", file: "a", run: "r", title: "R", holder: "h", holder_title: "H", intent: "", tool: "claim.take", time: "2026-12-05T09:00:00Z" });
     assert.equal(await s.prevented(), 1);
     assert.equal((await s.turned()).length, 1);
     const n = await s.wait({ scope: "x", run: "r", title: "R", files: ["a"], intent: "i", since: "2026-12-05T09:00:00Z" }, Date.now() + 60_000);

@@ -11,9 +11,9 @@
  * intent is a bar from its claim to its end: solid while held, faint once
  * done, dashed when dropped. A wait pulses in its lane until it is let in,
  * and stays as a dotted lead-in to the intent it became; a
- * write turned away is a ✕ where it happened; a curve runs from the intent
+ * claim turned away is a ✕ where it happened; a curve runs from the intent
  * a wait was for to the intent built on it. Under it, what is held now,
- * file by file, and the writes turned away.
+ * file by file, and the claims turned away.
  *
  * A click on an agent opens its run in the Sensory interface; on an intent,
  * its item.
@@ -32,7 +32,10 @@ import { addUi, Filter, Page, Tabs } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { colourOf, colours } from "./colours.ts";
 import type { ClaimRead } from "./index.ts";
-import { ROUND_GAP, rounds, scopeTitle, type Hold, type IntentView, type PlanState, type PlanView } from "./plan.ts";
+import { ROUND_GAP, rounds, scopeTitle, type Hold, type IntentView, type PlanState, type PlanView, type Turned } from "./plan.ts";
+
+/** What a turned-away run did, in words: asked for a file (claim.take), or, kept from before the hooks went (issue 129), tried to write or edit one. */
+const asked = (t: Turned) => (t.tool === "claim.take" ? "asked for" : t.tool === "Write" ? "tried to write" : "tried to edit");
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
@@ -119,7 +122,7 @@ const plugin: Plugin = {
     const read = ctx.get<ClaimRead>("claim.read");
     const here = ctx.get<HereRead>("here.read");
     const set = ctx.get<HereSet>("here.set");
-    ctx.effect(() => ctx.get<HereDeclare>("here.declare").declare({ key: PLAN_KEY, scope: "page", doc: "The shared plan of the agents (plugins/claim): plans with their intents, what is held now, the waits and the writes turned away." }));
+    ctx.effect(() => ctx.get<HereDeclare>("here.declare").declare({ key: PLAN_KEY, scope: "page", doc: "The shared plan of the agents (plugins/claim): plans with their intents, what is held now, the waits and the claims turned away." }));
 
     const put = (p: PlanState) => set.set(PLAN_KEY, p as unknown as Json);
     void Promise.resolve(read.plan()).then(put);
@@ -130,10 +133,9 @@ const plugin: Plugin = {
 
     /** One plan as lanes on a time line. */
     const Board = ({ plan, state, now, latest, from }: { plan: PlanView; state: PlanState; now: number; latest: boolean; from: number }) => {
-      // What is live now belongs to the latest round; a write turned away, to the round it happened in.
+      // What is live now belongs to the latest round; a claim turned away, to the round it happened in.
       const waits = latest ? (state.waits ?? []).filter((w) => w.scope === plan.scope) : [];
       const turned = state.turned.filter((t) => t.scope === plan.scope && Date.parse(t.time) >= from - ROUND_GAP && (latest || plan.intents.some((i) => Date.parse(t.time) <= Date.parse(i.ended ?? t.time))));
-      const loose = latest ? state.holds.filter((x) => x.scope === plan.scope && x.how === "on_write") : [];
       // Lanes: each agent in the order it first came up.
       const lanes: { run: string; title: string; branch?: string; live: boolean }[] = [];
       const lane = (run: string, title: string, branch?: string) => {
@@ -144,8 +146,7 @@ const plugin: Plugin = {
       for (const i of plan.intents) lane(i.run, i.agent, i.branch);
       for (const w of waits) lane(w.run, w.title, w.branch);
       for (const t of turned) (lane(t.holder, t.holder_title), lane(t.run, t.title));
-      for (const x of loose) lane(x.run, x.title, x.branch);
-      for (const l of lanes) l.live = plan.intents.some((i) => i.run === l.run && i.status === "doing") || waits.some((w) => w.run === l.run) || loose.some((x) => x.run === l.run);
+      for (const l of lanes) l.live = plan.intents.some((i) => i.run === l.run && i.status === "doing") || waits.some((w) => w.run === l.run);
       slots = colours(lanes.map((l) => l.run), slots);
       const row = (run: string) => lanes.findIndex((l) => l.run === run);
 
@@ -213,7 +214,7 @@ const plugin: Plugin = {
               ${turned
                 .filter((t) => t.run === l.run)
                 .map(
-                  (t, k) => html`<span key=${`x${k}`} class="sp-x" style=${{ left: `${x(t.time)}%` }} title=${`${t.tool} ${t.file} turned away at ${clock(t.time)}: held by ${t.holder_title}${t.intent ? ` (${t.intent})` : ""}`}>✕</span>`,
+                  (t, k) => html`<span key=${`x${k}`} class="sp-x" style=${{ left: `${x(t.time)}%` }} title=${`${asked(t)} ${t.file} turned away at ${clock(t.time)}: held by ${t.holder_title}${t.intent ? ` (${t.intent})` : ""}`}>✕</span>`,
                 )}
             </div>`,
           )}
@@ -229,12 +230,12 @@ const plugin: Plugin = {
           <span><i class="sp-key sp-key-done"></i>done</span>
           <span><i class="sp-key sp-key-wait"></i>waiting for another agent's files</span>
           <span><svg width="26" height="10" aria-hidden="true"><path d="M1 2 C 12 2, 14 8, 24 8" fill="none" stroke="var(--fg)" stroke-dasharray="3 2" /></svg>built on it (merged its work first)</span>
-          <span><b style=${{ color: "var(--failed)" }}>✕</b> a write turned away</span>
+          <span><b style=${{ color: "var(--failed)" }}>✕</b> a claim turned away</span>
         </div>
       </div>`;
     };
 
-    /** What happened in this round, in order, in words: claims, writes turned away, waits, ends, and what was built on what. */
+    /** What happened in this round, in order, in words: claims, claims turned away, waits, ends, and what was built on what. */
     const Story = ({ plan, state, from, latest }: { plan: PlanView; state: PlanState; from: number; latest: boolean }) => {
       const label = (run: string, fallback: string) => {
         const i = plan.intents.find((x) => x.run === run && x.branch);
@@ -254,10 +255,10 @@ const plugin: Plugin = {
           key: `s${i.id}`,
           body: html`${who(i.run, i.agent)} ${i.asked ? "got them and claimed" : "claimed"} ${files(i.files)}: <i>“${i.title}”</i>${on.length ? html`, building on ${on.map((h, k) => html`${k ? ", " : ""}${who(h.run, h.agent)}`)}${on.some((h) => h.branch && h.branch !== i.branch) ? html` (told to <code>git merge ${on.map((h) => h.branch).filter(Boolean).join(" ")}</code> first)` : null}` : null}`,
         });
-        if (i.ended) ev.push({ t: i.ended, key: `e${i.id}`, body: html`${who(i.run, i.agent)} ${i.status === "dropped" ? "let go of" : "finished"} <i>“${i.title}”</i>${i.status === "dropped" ? " without writing there" : ""}: its files are free` });
+        if (i.ended) ev.push({ t: i.ended, key: `e${i.id}`, body: html`${who(i.run, i.agent)} ${i.status === "dropped" ? "let go of" : "finished"} <i>“${i.title}”</i>${i.status === "dropped" ? ", giving the work up" : ""}: its files are free` });
       }
       for (const [k, t] of state.turned.filter((t) => t.scope === plan.scope && Date.parse(t.time) >= from - ROUND_GAP).entries())
-        ev.push({ t: t.time, key: `x${k}${t.time}`, body: html`${who(t.run, t.title)} tried to ${t.tool === "Write" ? "write" : "edit"} <code>${t.file}</code>: <span style=${{ color: "var(--failed)" }}>turned away</span>, ${who(t.holder, t.holder_title)} holds it${t.intent ? html` for <i>“${t.intent}”</i>` : null}` });
+        ev.push({ t: t.time, key: `x${k}${t.time}`, body: html`${who(t.run, t.title)} ${asked(t)} <code>${t.file}</code>: <span style=${{ color: "var(--failed)" }}>turned away</span>, ${who(t.holder, t.holder_title)} holds it${t.intent ? html` for <i>“${t.intent}”</i>` : null}` });
       if (latest)
         for (const w of (state.waits ?? []).filter((w) => w.scope === plan.scope))
           if (!plan.intents.some((i) => i.run === w.run && i.asked === w.since))
@@ -278,7 +279,7 @@ const plugin: Plugin = {
       const chip = (x: Hold) =>
         x.unheard
           ? html`<span class="sp-chip sp-unheard" style=${{ color: hue(x.run) }} title=${`claimed${x.intent ? `: ${x.intent}` : ""}. This agent hasn't been heard from since the server restarted. Its hold ends on its own, or any agent can end it now.`}>◍ ${x.title} · not heard since restart</span>`
-          : html`<span class="sp-chip" style=${{ color: hue(x.run) }} title=${x.how === "claimed" ? `claimed${x.intent ? `: ${x.intent}` : ""}` : "held on its first write"}>${x.how === "claimed" ? "●" : "○"} ${x.title}</span>`;
+          : html`<span class="sp-chip" style=${{ color: hue(x.run) }} title=${`claimed${x.intent ? `: ${x.intent}` : ""}`}>● ${x.title}</span>`;
       return html`<div class="sp-h">Held now</div>
         <table class="sp-held"><tbody>${files.map(
           (f) =>
@@ -335,7 +336,7 @@ const plugin: Plugin = {
           : null}
         <div class="sp-panel">
           <h3>${plan.title}</h3>
-          <p class="sp-lead">${word(agents, "agent")}, ${word(intents.length, "task")}, ${word(built, "built on another", "built on another")}${latest ? html`, ${word(held, "file")} held` : null}${waiting ? html`, ${word(waiting, "waiting", "waiting")}` : null}, ${word(turned.length, "write")} turned away.</p>
+          <p class="sp-lead">${word(agents, "agent")}, ${word(intents.length, "task")}, ${word(built, "built on another", "built on another")}${latest ? html`, ${word(held, "file")} held` : null}${waiting ? html`, ${word(waiting, "waiting", "waiting")}` : null}, ${word(turned.length, "claim")} turned away.</p>
           <${Board} plan=${plan} state=${state} now=${now} latest=${at === all.length - 1} from=${shown.start} />
         </div>
         <div class="sp-panel">
