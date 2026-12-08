@@ -42,8 +42,7 @@ Drawn with the shared parts and their rules ([guide/ui.md](../../guide/ui.md)).
   changed (`status todo → doing`, `linked → part of …`). Each has an
   undo, which writes its inverse as a new change; a refusal (a field has
   moved since) shows under it. An undone change is struck through.
-- **At its foot:** "Draw its parts" and "Draw what it's tied to" set the
-  query to draw it with its parts or its neighbours. Under them the slot
+- **At its foot,** under a line: the slot
   `item.actions` (merge many), where another plugin offers what to do with
   the item shown (merge, forget); each fill reads `here.item` and shows
   nothing for an item it has nothing for. Then its id.

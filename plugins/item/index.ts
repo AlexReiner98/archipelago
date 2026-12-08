@@ -53,8 +53,6 @@ interface FindIndex {
   watch(on: () => void): () => void;
 }
 
-const QUERY = "find.query";
-
 const item: Plugin = {
   id: "item",
   about: "The page for one item: its note, its fields, its links and its history.",
@@ -139,11 +137,9 @@ const item: Plugin = {
             <${P.History} id=${id} tick=${seen} lines=${lines} />
           <//>
           <div class="ip-foot">
-            <${Button} onClick=${() => set.set(QUERY, `in:${id}`)}>Draw its parts</${Button}>
-            <${Button} onClick=${() => set.set(QUERY, `near:${id}`)}>Draw what it's tied to</${Button}>
+            <div class="ip-acts"><${Slot} name=${ACTIONS} /></div>
+            <div class="ip-id">${id}</div>
           </div>
-          <div class="ip-acts"><${Slot} name=${ACTIONS} /></div>
-          <div class="ip-id">${id}</div>
         </div>
       `;
     };
