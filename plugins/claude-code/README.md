@@ -94,7 +94,8 @@ and hands back what was said with the result. `DELETE /mcp` ends the run,
 and so does a session quiet past `idleMinutes`; a session the server
 doesn't know (it restarted, or it ended) is a 404, and the client starts a
 new one. A call outside any session has no run: its tool runs, and nothing
-it does is recorded in a run.
+it does is recorded in a run. On a shared map, a named person's call outside
+any session is theirs instead (below).
 
 It is told one short standing note at `initialize` (MCP's `instructions`),
 and again with its first tool's answer, since a script reads no
@@ -137,6 +138,16 @@ client), and a request without the header gets no `person`. Set it only
 where every request comes through that host, and the host replaces the
 header on what it passes on. The bridge does the same for the page's own
 calls ([bridge](../bridge/README.md)).
+
+Some clients never send their session's id back (ChatGPT's connector, seen
+on 8 Dec 2026), so every call of theirs would come outside a session: no
+run, no rights lent, and `do` refused. Through this host such a call is
+the named person's, so it goes to their **standing session**: one per
+person and client (told apart by its `User-Agent`), a run like any other,
+its client named by what that same client gave at its last `initialize`
+(else `mcp-client`), ended once quiet past `idleMinutes`. Its calls are
+answered without a session id. A request that names no person still gets
+no run: nothing is guessed.
 
 `config.nameHeader` names a header the same host sets to what it calls
 that person (their name, else their address), URI-encoded. The adapter

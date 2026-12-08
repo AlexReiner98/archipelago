@@ -335,10 +335,39 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
         return words.length ? { ...out, text: `${out.text}\n\n${words.join("\n\n")}` } : out;
       });
     };
+    /**
+     * A client that never sends its session's id back (ChatGPT's connector, found on 8 Dec 2026) would have every call
+     * outside a run: no run, and no rights lent. Where a host in front names the person, such a call is theirs, so it
+     * goes to their standing session: one per person and client (its User-Agent), named by what that client gave at its
+     * `initialize`, ended once quiet like any other. Nothing is guessed: with no person named, a call outside a session
+     * is still no run's.
+     */
+    const standing = new Map<string, string>();
+    /** What each person's client gave as its name at `initialize`, by person and User-Agent; the latest 500. */
+    const named = new Map<string, unknown>();
+    const standingKey = (person: string, req: IncomingMessage) => `${person}\n${req.headers["user-agent"] ?? ""}`;
+    const standingFor = (req: IncomingMessage, person: string, local: boolean, name?: string): Session => {
+      const key = standingKey(person, req);
+      const known = standing.get(key);
+      const s = known ? sessions.get(known) : undefined;
+      if (s) return s;
+      const id = open(named.get(key), person, local, name);
+      standing.set(key, id);
+      return sessions.get(id)!;
+    };
     /** A client opens a session at `initialize`. */
-    const sessionOf = (msg: JsonRpc, person: string | undefined, local: boolean, name?: string): string | undefined => {
+    const sessionOf = (msg: JsonRpc, req: IncomingMessage, person: string | undefined, local: boolean, name?: string): string | undefined => {
       if (msg.method !== "initialize") return undefined;
       const client = msg.params?.clientInfo?.name;
+      if (person) {
+        const key = standingKey(person, req);
+        named.delete(key);
+        named.set(key, client);
+        if (named.size > 500) named.delete(named.keys().next().value!);
+      }
+      return open(client, person, local, name);
+    };
+    const open = (client: unknown, person: string | undefined, local: boolean, name?: string): string => {
       const id = randomUUID();
       const agent = sessionActor(client, person, local);
       const run = `mcp-${id}`;
@@ -350,6 +379,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
     const endSession = async (id: string) => {
       const s = sessions.get(id);
       sessions.delete(id);
+      for (const [key, standingId] of standing) if (standingId === id) standing.delete(key);
       if (!s) return;
       s.state.queue = s.state.queue.then(async () => {
         if (s.state.begun) await s.state.agent.end(s.run, now());
@@ -360,6 +390,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
     ctx.effect(() => () => {
       unloaded = true;
       sessions.clear();
+      standing.clear();
     });
     // A client that never says DELETE (a script, a crash, a dropped line) is ended once quiet: its id then answers 404, MCP's sign to start again.
     const idle = (config.idleMinutes ?? 10) * 60_000;
@@ -413,7 +444,6 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
             return send(res, 204);
           }
           if (req.method !== "POST") return send(res, 405);
-          if (session) session.last = Date.now();
           const parsed = JSON.parse(await body(req)) as JsonRpc | JsonRpc[];
           // The relay's runs, read from transcripts on the person's computer and filtered there (intake.ts).
           if (!Array.isArray(parsed) && parsed?.method === RUNS_METHOD) {
@@ -421,10 +451,15 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
             if (typeof batches === "string") return send(res, 200, { jsonrpc: "2.0", id: parsed.id ?? null, error: { code: -32602, message: batches } });
             return send(res, 200, { jsonrpc: "2.0", id: parsed.id ?? null, result: await record(batches, { append: (e) => append.append(e), read }, person) });
           }
-          const opened = session || Array.isArray(parsed) ? undefined : sessionOf(parsed, person, fromHere(req), nameOf(req, config.nameHeader));
+          const opened = session || Array.isArray(parsed) ? undefined : sessionOf(parsed, req, person, fromHere(req), nameOf(req, config.nameHeader));
           if (opened) res.setHeader("mcp-session-id", opened);
-          // A session's own answers, `initialize` included: it is told what is recorded.
-          const mine = session ?? (opened ? sessions.get(opened) : undefined);
+          // A session's own answers, `initialize` included: it is told what is recorded. A named person's call outside
+          // any session is their standing session's.
+          const mine =
+            session ??
+            (opened ? sessions.get(opened) : undefined) ??
+            (config.personHeader && person && !Array.isArray(parsed) ? standingFor(req, person, fromHere(req), nameOf(req, config.nameHeader)) : undefined);
+          if (mine) mine.last = Date.now();
           const answer = (m: JsonRpc) => (mine ? sessionMcp(m, mine) : noSession(m));
           if (Array.isArray(parsed)) {
             const out = (await Promise.all(parsed.map(answer))).filter(Boolean);

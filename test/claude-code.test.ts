@@ -261,15 +261,34 @@ test("on a shared map, an MCP session is its person's: another member's request 
   }
 });
 
-test("a call outside any session is no run's, on a shared map or not: nothing is guessed", async () => {
-  for (const header of ["X-Archipelago-Person", undefined]) {
+test("a call outside any session is no run's where no one is named: nothing is guessed", async () => {
+  for (const [header, person] of [["X-Archipelago-Person", undefined], [undefined, "acc_pat"], [undefined, undefined]] as const) {
     const m = await sharedMap(header);
     try {
-      assert.equal(await m.whose("acc_pat"), "none");
-      assert.equal(await m.whose(undefined), "none");
+      assert.equal(await m.whose(person), "none");
+      assert.deepEqual(m.lent, []);
     } finally {
       await m.loader.apply([]);
     }
+  }
+});
+
+test("a named person's calls outside any session are their standing run's, its client named from its initialize (ChatGPT's connector)", async () => {
+  const m = await sharedMap("X-Archipelago-Person");
+  try {
+    const ua = (agent: string) => ({ "user-agent": agent });
+    await m.mcp("acc_pat", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "ChatGPT" } } }, undefined, "POST", ua("openai-mcp/1.0"));
+    const call = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "whose", arguments: {} } };
+    const whose = async (person: string, agent: string) => ((await (await m.mcp(person, call, undefined, "POST", ua(agent))).json()) as any).result.content[0].text.split("\n")[0] as string;
+    const first = await whose("acc_pat", "openai-mcp/1.0");
+    assert.match(first, /^mcp-/, "a run of its own");
+    assert.equal(await whose("acc_pat", "openai-mcp/1.0"), first, "the same client's next call is in the same run");
+    assert.notEqual(await whose("acc_sam", "openai-mcp/1.0"), first, "another person's is never in it");
+    assert.notEqual(await whose("acc_pat", "other/2"), first, "nor another client's");
+    assert.deepEqual(m.lent[0], { by: "person:acc_pat", input: { client: "chatgpt" }, reason: "Lend acc_pat's rights to their chatgpt, on its first call" });
+    assert.ok((await m.events(first)).length > 0, "its calls are recorded");
+  } finally {
+    await m.loader.apply([]);
   }
 });
 
