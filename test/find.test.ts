@@ -10,7 +10,7 @@ import { Loader } from "../runtime/loader.ts";
 import here from "../plugins/here/index.ts";
 import find, { DRAWS, QUERY, type FindLine } from "../plugins/find/index.ts";
 import { complete, jumpQuery, offered, suggest, type Offer, type Suggestion } from "../plugins/find/suggest.ts";
-import { commandList } from "../plugins/find/line.ts";
+import { commandList, headAt } from "../plugins/find/line.ts";
 import { parse, run, type Row, type Wire } from "../plugins/find/query.ts";
 
 const base = (name: string, open: string[], closed: string[]): TypeInfo => ({ name, base: name, statuses: { open, closed }, fields: COMMON, trial: false, plugin: name });
@@ -184,6 +184,20 @@ test("the command line puts what plugins offer (views) between the terms and the
   const first = rows[0]!;
   if (first.kind === "offer") first.run();
   assert.deepEqual(ran, ["Map"]);
+});
+
+test("offered rows in groups get one heading where the group changes, and none when there is one group", () => {
+  const row = (title: string, group?: string): Suggestion => ({ kind: "offer", of: "view", key: title, title, run() {}, ...(group ? { group: { title: group, ...(group === "Built in" ? {} : { note: "Added" }) } } : {}) });
+  const list = [row("Map", "Built in"), row("Landscape", "Built in"), row("Job search", "Job search"), row("Notes", "Field notes")];
+  assert.deepEqual(
+    list.map((_, i) => headAt(list, i)?.title),
+    ["Built in", undefined, "Job search", "Field notes"],
+  );
+  assert.equal(headAt(list, 2)?.note, "Added");
+  const one = [row("Map", "Built in"), row("Landscape", "Built in")];
+  assert.deepEqual(one.map((_, i) => headAt(one, i)), [undefined, undefined], "only built-in views: no heading");
+  const plain = [row("Map"), row("Field")];
+  assert.deepEqual(plain.map((_, i) => headAt(plain, i)), [undefined, undefined]);
 });
 
 test("an item find didn't hold, given a type it shows, is read whole: a moved node keeps its title", async () => {

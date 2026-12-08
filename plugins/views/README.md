@@ -12,7 +12,7 @@ view item ─▶ center (here.view) + settings (here keys) + arrange (slot.arran
 | [pick.ts](pick.ts) | both | The flavour `view`, and the list: home, tabs, sections, search |
 | [apply.ts](apply.ts) | page | Shows a view, taking the last one back |
 | [index.ts](index.ts) | server | Defines the flavour. Injects `types.define` |
-| [view.ts](view.ts) | page | The picker, and the views in the command line. Injects `slot.fill`, `slot.read`, `slot.arrange`, `here.*`, `find.index` |
+| [view.ts](view.ts) | page | The picker, and the views in the command line. Injects `slot.fill`, `slot.read`, `slot.arrange`, `here.*`, `find.index`, `find.offer`, `loader.tree` (read only, for where each view came from) |
 
 ## A view item
 
@@ -54,6 +54,20 @@ own.
   kinds, then a section for each item views are `part_of`), the one shown
   marked `shown`; typed words find views by title and section, beside the
   items. The picker needs the command plugin, which the page loads.
+- **Where each view came from** (8 Dec 2026). With nothing typed, the list
+  is in groups under quiet headings: **Built in** (the views that come with
+  Archipelago), then one group for each plugin that added views, named in
+  words (`job-search` is "Job search"), its heading saying "Added", or
+  "Added from acme/job-search" when the host gives the repository. The
+  tooltip says it in full. Home's group leads. With words typed, an added
+  view names its plugin at the right, and its plugin's name and repository
+  find it. Only one group (nothing added): no headings.
+  Where a view came from is read from the page's config tree
+  (`loader.tree`, read only; pick.ts `sources`): a fill whose plugin was
+  loaded from a plugin folder (`/ext/<name>/`, an app on a hosted map, a
+  folder of one's own) is that folder's; a box's fill is its box host's,
+  as the plugin in `config.plugin`, with `config.repo` when given. Every
+  other fill is built in. A saved view is its center fill's.
 - **The hash** names the view shown (`#map`, `#i_…`), so a link opens it.
   An older `#map/map` link opens that kind.
 - **A view whose plugin reloads** (a hot update, a plugin switched off and on)

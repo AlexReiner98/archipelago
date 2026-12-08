@@ -24,6 +24,8 @@ const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown 
 export interface BoxHostConfig {
   /** The plugin folder's name: who its boxes act as. */
   plugin: string;
+  /** The repository the plugin came from (`acme/job-search`), when the host knows it: the views menu shows it (plugins/views). */
+  repo?: string;
   boxes: BoxDef[];
   /** The box server, ending in `/`: a box's frame is `<origin><plugin>/<src>`. */
   origin: string;
