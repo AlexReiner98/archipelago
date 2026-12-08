@@ -49,7 +49,10 @@ It is read again at every call. When the map a session reaches changes,
 the client is told its tools changed (`notifications/tools/list_changed`),
 and its next call goes to the new map. While no map is reached, or the map
 isn't running, the relay answers with no tools and says why: which map,
-and whether it came from the repository or the default.
+and whether it came from the repository or the default. For a map on this
+computer it says how to start it (`archipelago`, or `npm run live:start`,
+for `live`; `npm run map -- serve --map <name>` for another); a map served
+elsewhere starts there, so it gives no command.
 
 ## Commands
 
