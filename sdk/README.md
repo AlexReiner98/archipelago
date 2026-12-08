@@ -20,9 +20,9 @@ been run here. Paths are from the folder you run it in.
 
 | Command | What it does |
 |---|---|
-| `plugins new <dir>` | Makes a small working plugin, named after its folder: one action, one view, a test and a README. The sample says when each plant was last watered: change it into your own |
+| `plugins new <dir>` | Makes a small working plugin, named after its folder: one action, one view built from the map's parts, a test, a README, and an `AGENTS.md` and `CLAUDE.md` for an AI agent working in it ([below](#what-new-tells-an-agent)). The sample says when each plant was last watered: change it into your own |
 | `plugins try <dir>` | Opens it on a map of its own, `try-<name>`, until Ctrl+C |
-| `plugins check <dir>` | Checks what it imports, then its types |
+| `plugins check <dir>` | Checks what it imports, then its types, and notes (without failing) a colour or a typeface of its own instead of the style's tokens |
 | `plugins test <dir>` | Runs its tests: each `*.test.ts` in `test/` or `tests/` |
 | `plugins new <dir> --shared` | The same sample, written for a map a team shares: a server side that runs at a distance and a `box` view ([below](#for-a-shared-map)) |
 | `plugins try <dir> --shared` | Opens it as a team's map runs a member's plugin: its server side in a process of its own, its views as boxes |
@@ -47,6 +47,28 @@ been run here. Paths are from the folder you run it in.
 To keep a plugin on a map, add its folder:
 `npm run map -- plugins add <dir> --map <name>`
 ([runtime](../runtime/README.md), "Plugin folders").
+
+## What `new` tells an agent
+
+A plugin should look like the rest of the map, whoever or whatever writes
+it, with no skill of its own. So the sample is built only from the map's
+parts and the style's tokens: `sdk/ui.ts` on the page (`Page`, `Head`,
+`Field`, `Row`, `Status`, `Button`, `Notice`, `Foot`), and in a box
+the same parts as plain DOM, `/@box/ui.js` and `/@box/ui.css`
+([below](#for-a-shared-map)). It writes no styles of its own.
+
+`new` also writes `AGENTS.md` (read by most coding agents) and
+`CLAUDE.md` (Claude Code's, which imports it) into the folder. They say:
+
+- how to check a change: `check`, `test`, and a look in `try`;
+- build from the map's parts and tokens, never ad hoc styles, with the
+  rules of [guide/ui.md](../guide/ui.md) in short and a link to it;
+- a short design brief: stark and calm;
+- for UI work, the [impeccable](https://github.com/pbakaus/impeccable)
+  skill (Paul Bakaus, Apache 2.0), with the install lines from its own
+  README: `/plugin marketplace add pbakaus/impeccable` in Claude Code, or
+  `npx impeccable install` for any tool. None of its files are in the
+  template: whoever works on the plugin installs it.
 
 `new` makes the trusted kind. A plugin meant for a map shared by a team
 runs at a distance there, with `box` views and a short list of keys: make
@@ -143,8 +165,13 @@ one that way here.
 - **Tests**: `testMap(plugins, { shared: true })` gives `box.check` on the
   map in memory, and refuses a plugin that injects a key outside
   `SHARED_KEYS`.
-- **A box view** imports only its own files, in its box's folder, and
-  `/@box/frame.js`; `plugins check` says so.
+- **A box view** imports only its own files, in its box's folder,
+  `/@box/frame.js` and `/@box/ui.js`; `plugins check` says so.
+- **A box's look**: link `/@box/ui.css` (the parts' sheet and the map's
+  typeface) and build from `/@box/ui.js` (`page`, `head`, `field`,
+  `button`, `status`, `list`, `row`, `notice`, `progress`, `foot`: the
+  markup of `sdk/ui.ts`, in plain DOM, from [box-ui.ts](box-ui.ts)). The
+  page's tokens arrive as CSS variables, so the box follows the theme.
 
 ## What a plugin imports
 

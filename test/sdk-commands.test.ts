@@ -15,9 +15,13 @@ test("a new plugin passes its own check and tests, with no packages in its folde
   const checked = await run("plugins", "check", plants);
   assert.equal(checked.code, 0, checked.out);
   assert.match(checked.out, /its imports and types are fine/);
+  assert.doesNotMatch(checked.out, /a note/);
   const tested = await run("plugins", "test", plants);
   assert.equal(tested.code, 0, tested.out);
-  assert.match(tested.out, /pass 3\b/);
+  assert.match(tested.out, /pass 4\b/);
+  // An agent working in it is told to use the map's parts, and how to get the impeccable skill.
+  assert.match(readFileSync(join(plants, "CLAUDE.md"), "utf8"), /^@AGENTS\.md$/m);
+  assert.match(readFileSync(join(plants, "AGENTS.md"), "utf8"), /sdk\/ui\.ts[\s\S]*Design brief[\s\S]*\/plugin marketplace add pbakaus\/impeccable/);
   assert.ok(!existsSync(join(plants, "node_modules")));
 });
 
@@ -31,7 +35,10 @@ test("a new shared plugin passes its own check and tests too, and is the kind a 
   assert.deepEqual([manifest.page, manifest.box?.[0]?.src], [undefined, "box/plants.html"]);
   const checked = await run("plugins", "check", ferns);
   assert.equal(checked.code, 0, checked.out);
+  assert.doesNotMatch(checked.out, /a note/);
   const tested = await run("plugins", "test", ferns);
   assert.equal(tested.code, 0, tested.out);
   assert.match(tested.out, /pass 4\b/);
+  assert.match(readFileSync(join(ferns, "AGENTS.md"), "utf8"), /\/@box\/ui\.js[\s\S]*Design brief[\s\S]*npx impeccable install/);
+  assert.ok(existsSync(join(ferns, "CLAUDE.md")));
 });

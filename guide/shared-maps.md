@@ -52,7 +52,9 @@ of its own, no network and none of the page's cookies or storage:
 - It calls only `graph.read` (`get`, `of`, `links`) and `action.invoke`,
   through `/@box/frame.js` ([plugins/box](../plugins/box/README.md)).
 - It gets the style tokens as custom properties, so its sheet uses
-  `var(--fg)` like any view ([style](../spec/style.md)).
+  `var(--fg)` like any view ([style](../spec/style.md)), and the map's
+  parts: `/@box/ui.css` and `/@box/ui.js`, the markup of
+  [sdk/ui.ts](../sdk/ui.ts) in plain DOM, so it looks like the map.
 - Its calls are the plugin's, never the person's at the page.
 
 ## Building one
@@ -61,8 +63,9 @@ A member needs only Node 22.18 or later: the SDK package (`archipelago-sdk`,
 [sdk/package](../sdk/package/README.md)) brings the core with it.
 
 1. `npx archipelago-sdk new <dir>` makes a small one written this way: a
-   type, an action, a check and a `box` view
-   ([SDK](../sdk/README.md#for-a-shared-map)). Its `package.json` runs the
+   type, an action, a check and a `box` view built from the map's parts,
+   and an `AGENTS.md` and `CLAUDE.md` for an AI agent working there
+   ([SDK](../sdk/README.md#what-new-tells-an-agent)). Its `package.json` runs the
    same version of the package from then on.
 2. `npm run try`, in the folder, runs it as a shared map would: its server
    side in a process of its own, given only the keys above, and its views

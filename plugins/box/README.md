@@ -25,6 +25,10 @@ reaches the map only through messages to the page, as the plugin.
 - [frame.ts](frame.ts), the box's side, at `/@box/frame.js`: `call` and
   `invoke`, the tokens set on the box's root as they come (firing
   `style:changed`), and the frame sized to its content.
+- The map's parts for a box: `/@box/ui.js` ([sdk/box-ui.ts](../../sdk/box-ui.ts),
+  the markup of `sdk/ui.ts` in plain DOM) and `/@box/ui.css` (the parts'
+  sheet, `UI_CSS`, with the style's typeface from `/@box/fonts/`), so a
+  box looks like the rest of the map. Link the sheet; import the parts.
 
 ```json
 { "name": "chart",
@@ -34,6 +38,7 @@ reaches the map only through messages to the page, as the plugin.
 ```js
 // box/chart.js, loaded by box/chart.html as a module
 import { call, invoke } from "/@box/frame.js";
+import { page, head, status } from "/@box/ui.js"; // with <link rel="stylesheet" href="/@box/ui.css"> in chart.html
 const [item] = await call("graph.read", "get", [["i_1"]]);
 await invoke({ action: "items.create", input: { type: "work", title: "Seen" }, reason: "the chart marked it" });
 ```
