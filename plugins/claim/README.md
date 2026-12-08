@@ -1,117 +1,173 @@
 # claim
 
-Agents working on one repository at once, in one folder or in worktrees of
-it, agree on a shared plan, and the map keeps it and holds them to it: who
+Agents working on one repository at once, in one folder, in worktrees of
+it or on other machines, agree on a shared plan, and the map keeps it: who
 works on what, which files each holds for it, who waited for whom and what
-each built on. Without it, two agents that both change one file find out
-at merge time, or never; with it, the second is turned away at its first
-write, told who holds the file and why, and waits for it, then builds on the
-first agent's work.
+each built on. An agent claims the files it will change before it changes
+them; a claim on a file another agent holds is refused in words, naming the
+holder, what it is doing and its branch, and the agent can wait for it, then
+build on the first agent's work.
 
 ```
-agent A ─ claim.take {files, intent} ─▶ intent "rename greet" (doing) ─part_of─▶ plan "Shared plan: owner/repo"
-agent B ─ Edit src/greet.js ─▶ file: ── held by A? ─▶ refused, naming A, its intent and its branch
-agent B ─ claim.take {…, wait_s} ─ waits ─ A ends ─▶ intent "add farewell" ─depends_on─▶ "rename greet"
-                                                     └▶ "run git merge rename first"
+agent A ─ do claim.take {files, intent, branch} ─▶ intent "rename greet" (doing) ─part_of─▶ plan "Shared plan: owner/repo"
+agent B ─ do claim.take {files: [src/greet.js], …} ─▶ refused: "A holds src/greet.js (rename greet) on branch rename…"
+agent B ─ do claim.take {…, wait_s} ─ waits ─ A drops ─▶ intent "add farewell" ─depends_on─▶ "rename greet"
+                                                       └▶ "run git merge rename first"
+agent C ─ recall "src/greet.js" ─▶ the intent: who holds it, on which branch
 ```
+
+The map can't stop an agent's own edits: an AI client reaches it through
+the four MCP tools alone, `recall`, `remember`, `forget` and `do` (#129),
+and the map refuses only its own actions. So claiming is the agents' side
+of the bargain, and the plan is what keeps them apart. Git still catches
+what two agents both changed, at merge.
 
 | File | Runs | What it is |
 |---|---|---|
 | [plan.ts](plan.ts) | both | The plan as plain data: holds, intents, plans, rounds, paths, the words an agent hears |
-| [store.ts](store.ts) | server | What is not on the map, in the schema `claim` of the map's database: runs heard, holds on first write, files written, runs told, writes turned away, runs waiting |
-| [index.ts](index.ts) | server | The flavours `plan` and `intent`, two nodes, three actions, `claim.read`. Injects `agent.node`, `action.register`, `action.invoke`, `exchange.watch`, `graph.read`, `graph.watch`, `types.define` |
+| [store.ts](store.ts) | server | What is not on the map, in the schema `claim` of the map's database: runs heard, claims turned away, runs waiting |
+| [index.ts](index.ts) | server | The flavours `plan` and `intent`, three actions, `claim.read`. Injects `action.register`, `action.invoke`, `exchange.watch`, `graph.read`, `graph.watch`, `types.define` |
 | [view.ts](view.ts) | page | The page key `claim.plan` and the view **Shared plan** (below). Injects `claim.read`, `here.*`, `slot.fill` |
+
+## Actions
+
+An agent finds them with `recall` ("claim files") and runs them with `do`,
+which runs in its session: a claim is the session's, and a refusal comes
+back as `do`'s error, in words.
+
+| Action | Input | Does |
+|---|---|---|
+| `claim.take` | `files` (≤ 50, relative to the repository's top; a folder ends in `/`), `intent`, `repo?`, `branch?`, `wait_s?` (≤ 25) | Puts an intent on the plan (the session's open intent with the same words grows instead). When another live session holds any of the files: with `wait_s`, waits that long for them, queued, then claims and `depends_on` what it waited for, answering `merge: [branch]` when that was on another branch; else, or still held, refused (`claim.held`), writing nothing. Its answer says how long the files are held, and what others hold on the plan |
+| `claim.drop` | `files?`, `gave_up?` | Lets go of those, or of all. An intent left with no files is done, or dropped with `gave_up`. A session the server has not heard from since it restarted still drops its own |
+| `claim.release` | `run` | Marks a session's open intents done. The plugin calls it when a session ends, goes quiet or stays unheard; a session may call it for itself, and for another only when that one is not live (unheard or quiet), else `claim.not_yours` |
+
+Only a call from a session can claim (`claim.no_run` otherwise).
+
+`repo` names the repository as its remote does (`github.com/owner/name`; a
+URL or `git@host:owner/name.git` is read the same): sessions in worktrees
+and clones of one repository then share one plan. Without it a claim goes on
+the session's own repository or folder when its start said one, else on the
+map's own plan, which is one repository's when the relay routes that
+repository to the map. `branch` is the branch the agent works on: the map
+reads no folder, since a session's may be on another machine.
+
+Waiting matters. A refusal with no way to wait turns a collision into lost
+work: in the first live trial the turned-away agent reverted its half-done
+rename and stopped. The refusal says how to wait, and one call waits at most
+25 seconds, under a client's tool call timeout; the agent calls again while
+the file is still held.
 
 ## On the map
 
 | Type | Is | Fields |
 |---|---|---|
-| `plan` | a flavour of `work`, one per repository (or folder) | `scope`: `repo:host/owner/name`, or the folder |
-| `intent` | a flavour of `work`, one per claim, `part_of` its plan | `run`, `agent`, `files`, `scope`, `branch`, `folder`, `since`, `ended`, `asked` (when it waited first) |
+| `plan` | a flavour of `work`, one per repository (or folder, or the map: `map:`) | `scope`: `repo:host/owner/name`, a folder, or `map:` |
+| `intent` | a flavour of `work`, one per claim, `part_of` its plan | `run`, `agent`, `files`, `scope`, `branch`, `folder`, `since`, `ended`, `asked` (when it waited first), `note` |
 
-An intent is `doing` while its run holds its files, `done` when the run's
-turn ended (or the run, or it let go after writing there), and `dropped`
-when it let go without writing. An intent that waited for another `depends_on` it: it was built on
-that one. Both flavours ship kept (`trial: false`).
+An intent's `note` says who holds which files on which branch, so `recall`
+finds it by a file's path, and `recall "type:intent is:open"` lists what is
+held now. An intent is `doing` while its session holds its files, `done`
+when it let go or the session ended, and `dropped` when it gave the work up.
+An intent that waited for another `depends_on` it: it was built on that
+one. Both flavours ship kept (`trial: false`).
 
-The map is the truth. The holds the nodes check are the open intents,
-followed through `graph.watch`, so an intent closed on the map by anyone
-(a person's `items.set`, an undo) lets its files go at once. A hold taken on
-a file's first write is not a claim: it stays off the map and goes with its
-run.
+The map is the truth. The holds are the open intents, followed through
+`graph.watch`, so an intent closed on the map by anyone (a person's
+`items.set`, an undo) lets its files go at once.
 
 What is not on the map is in the map's database, not in the server's
 memory (`config.store`: `{ dir }` or `{ url }`, the schema `claim`,
-[store.ts](store.ts); none, in memory): the runs heard and when, holds on
-first write, the files each run wrote, the runs told how to claim, the
-writes turned away (the latest 50, and how many in all) and the runs
-waiting in `claim.take`. So two servers serving one map hold agents to one
-plan: a run heard on one is live on the other, a file held on first write
-there is refused here, and a quiet run lets go once, from whichever server
-expires it first. Each row has `item`, the item its run took on (its
-`task`), for row-level security. A restart no longer forgets the runs it
-heard: a run is live until it is quiet for `quiet_min`, whichever server
-heard it. `claim.read.plan()` answers a promise.
+[store.ts](store.ts); none, in memory): the runs heard and when, the claims
+turned away (the latest 50, and how many in all) and the sessions waiting
+in `claim.take`. So two servers serving one map hold agents to one plan: a
+session heard on one is live on the other, and a quiet one lets go once,
+from whichever server expires it first. Each row has `item`, the item its
+run took on (its `task`), for row-level security. `claim.read.plan()`
+answers a promise.
 
 Kept in the server: the open intents and plans as last read from the map
-(followed by `graph.watch`), each run's git branch (read once from its
-folder), and the wake-ups of runs waiting in `claim.take` (a wait also
-looks again every 5 s, so it sees a hold let go on another server).
+(followed by `graph.watch`), and the wake-ups of sessions waiting in
+`claim.take` (a wait also looks again every 5 s, so it sees a hold let go
+on another server).
 
-## Nodes
+## How long a hold lasts
 
-| Node | At | Does |
-|---|---|---|
-| `claim/plan` | `session_start`, `prompt` | When another agent is live on the same repository: how to claim (once), and what the others hold, with their branches. Alone, it says nothing |
-| `claim/turn` | `reply_end` | Says nothing: as a run's reply ends, it lets go of what it holds, its intents done |
-| `claim/kept` | `compact` | As the run's context is about to be compacted: its open intents with their files, and the files it wrote this turn, for the summary to keep (`keptWords`). Holding nothing, it says nothing |
-| `claim/held` | `file:**` | A write (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`) to a file another live run holds is refused (`claim.held`), naming the holder and its intent, and its branch to merge when it works in another checkout. A read of one is told. A write to a file nobody holds holds it for the writer. A run that started first hears how to claim here, once, when a second agent starts beside it |
+Until the session drops it (`claim.drop`), the session ends, or the map
+hears nothing from it for `quiet_min` minutes (60). Any call the session
+makes to the map counts: an agent that keeps working keeps its claims. The
+intent stays on the map, done or dropped, as the plan's record.
 
-A refusal is a miss like any other on the exchange: the sensory interface
-shows it on the run that was turned away.
+An agent should drop its claims once its change is committed: until then
+there is nothing for a waiting agent on another branch to merge.
 
-## Actions
+### After a restart
 
-| Action | Input | Does |
-|---|---|---|
-| `claim.take` | `files` (≤ 50; a folder ends in `/`), `intent`, `wait_s?` (≤ 25) | Puts an intent on the plan (the run's open intent with the same words grows instead). When another run holds any of the files: with `wait_s`, waits that long for them, queued, then claims and `depends_on` what it waited for, answering `merge: [branch]` when that was in another checkout; else, or still held, refused, writing nothing |
-| `claim.drop` | `files?` | Lets go of those, or of all; an intent left with no files is done or dropped. A run the server has not heard from since it restarted still drops its own |
-| `claim.release` | `run` | Marks a run's open intents done. The plugin calls it when a run's reply ends, or the run ends, goes quiet or stays unheard; a run may call it for itself, and for another run only when that one is not live (unheard or quiet), else `claim.not_yours` |
+The sessions a server hears live in its database; the intents are on the
+map. A server that starts finds intents still `doing` from sessions no
+server has heard. A session that is still working is heard again at its
+next call and keeps its holds. One that is not heard within `unheard_s`
+(120 s, from the later of its claim and the server's start) lets go on its
+own, its intents done. Until then its holds are marked `unheard`: a refusal
+says so and names `claim.release {"run": …}`, which any session may call
+for one that is not live, and **Held now** shows them as ◍. A session that
+was not heard still drops its own claims with `claim.drop`. A release that
+fails (the map did not answer) is tried again at the next expiry instead of
+leaving the hold for good.
 
-They are declared actions; only a call from a run can claim. An agent
-calls them through the MCP `do` tool, as it called them through `act`
-until that went (#129): `do` runs in the run, so a claim is the run's, and
-`recall` with "claim files" finds them. The words a claim says point at
-`do claim.take`.
+## What went with the hooks (#129)
 
-Waiting matters. A refusal with no way to wait turns a collision into lost
-work: in the first live trial the turned-away agent reverted its half-done
-rename and stopped. The refusal says how to wait, and one call waits at most
-25 seconds, under a harness's tool call timeout; the agent calls again while
-the file is still held.
+Until 7 Dec 2026 Claude Code's hooks told the map about every tool call, and
+claim used them to hold agents to the plan without being asked. The hooks
+went: every client reaches a map through MCP alone, and the map sees only
+the calls made to it. What depended on them went too:
+
+- **The `file:` refusal** (node `claim/held`): a write (`Edit`, `Write`, …)
+  to a file another run held was refused before it ran. The map no longer
+  sees an agent's writes, so it can't refuse one. `claim.take` refuses in
+  its place, before the agent edits, and only when the agent asks.
+- **Holds on first write**: a file a run wrote was held for it without a
+  claim. Nothing reports a write now, so only a claim holds a file.
+- **Release at reply end** (node `claim/turn`): a hold lasted one turn. The
+  map doesn't hear a reply end, so a hold lasts until `claim.drop`, the
+  session's end or an hour's quiet.
+- **The plan at session start and each prompt** (node `claim/plan`), and
+  how to claim, said once when a second agent started: the plan is recalled
+  now, and `claim.take`'s answer says what others hold.
+- **What a run holds, at compaction** (node `claim/kept`): the map doesn't
+  hear a compaction. The agent recalls its open intents.
+- **The branch read from the run's folder**: the agent gives it, as
+  `branch`, since its folder may be on another machine.
+- **"Done" or "dropped" from what was written**: an intent let go after
+  writing there was done, else dropped. The agent says `gave_up` now.
+
+What stays the same: the plan on the map, waiting with `wait_s`, the
+`depends_on` an agent that waited builds on, the merge it is told to make,
+the view, and the store shared by two servers. The store's tables for holds
+on first write, files written and runs told stay in its layout, unwritten,
+so a store an older version wrote still opens.
 
 ## Worktrees
 
 Two agents in two worktrees of one repository, each on its own branch,
 never see each other's edits: they collide at merge, as a text conflict or
-as code that merges cleanly and breaks. Holds are kept per repository (the
-`remote` fact), so the second agent is still turned away at its first
-write. Each run's branch is its `branch` fact, when its run's start gives one
-(else the plugin reads the folder, where it can; since the hooks went,
-#129, nothing sends it from another machine). When the holder works in another checkout the refusal and `claim.take` say to merge
-its branch once it lets go, so the second agent builds on the first one's
-work instead of beside it. An agent in a worktree should commit when it is
-done, or there is nothing to merge.
+as code that merges cleanly and breaks. Claims are kept per repository
+(`repo`), so the second agent is turned away when it claims. When the
+holder is on another branch the refusal and `claim.take` say to merge its
+branch once it lets go, so the second agent builds on the first one's work
+instead of beside it. An agent in a worktree should commit before it drops,
+or there is nothing to merge.
 
-Measured on 27 Nov 2026 with two Sonnet agents, one renaming `greet` to
-`hello` and one adding a `farewell` that calls the greeting, each in its own
-worktree, both branches then merged. Without the plugin, 0 of 3 trials
-merged (a conflict in the app file each time, and each farewell still
-called the old name). With it, 3 of 3 landed: one agent waited, merged the
-other's branch and built on it. It cost more: about 80 s instead of 40 s,
-and $0.39 instead of $0.29 for the pair. In one folder there was no gain:
-both landed in 3 of 3 either way, since Claude Code already refuses an
-edit to a file changed since it was read.
+Measured on 27 Nov 2026, with the hooks, with two Sonnet agents, one
+renaming `greet` to `hello` and one adding a `farewell` that calls the
+greeting, each in its own worktree, both branches then merged. Without the
+plugin, 0 of 3 trials merged (a conflict in the app file each time, and
+each farewell still called the old name). With it, 3 of 3 landed: one agent
+waited, merged the other's branch and built on it. It cost more: about 80 s
+instead of 40 s, and $0.39 instead of $0.29 for the pair. In one folder
+there was no gain: both landed in 3 of 3 either way, since Claude Code
+already refuses an edit to a file changed since it was read. It has not
+been measured again with claims through `do`, where an agent that doesn't
+claim isn't stopped.
 
 ## The view: Shared plan
 
@@ -130,77 +186,42 @@ minutes apart (a tab per round, the latest first).
   lead-in to the intent it became.
 - **Built on**: a dashed curve from the end of the intent a wait was for to
   the start of the one built on it.
-- **✕** where a write was turned away, with who held the file.
+- **✕** where a claim was turned away, with who held the file.
 - A **legend** under the time line says what each mark means.
 - Times are on the reader's own clock. Files held and agents waiting are
   counted in the latest round only: a past round holds nothing now.
 - **What happened**: the round in words, in order: who claimed what and
-  why, which write was turned away and who held it, who waited for whom,
-  who finished, and who got the files and built on whose work (told to
-  `git merge` its branch first). A new line flashes as it comes in.
-- Under it, **Held now**, file by file (● claimed, ○ held on its first
-  write, ◌ waiting, ◍ claimed by a run not heard since the map restarted).
+  why, whose claim was turned away and who held the file, who waited for
+  whom, who finished, and who got the files and built on whose work (told
+  to `git merge` its branch first). A new line flashes as it comes in.
+- Under it, **Held now**, file by file (● claimed, ◌ waiting, ◍ claimed by
+  a session not heard since the map restarted).
 
 The page key `claim.plan` holds the same data for any other look or query.
-
-A replay ([replay](https://github.com/AlexReiner98/archipelago-loop/blob/main/replay/README.md)) plays a past run again to judge a
-trial node: it is not an agent working now, so the nodes leave it alone.
-
-## How long a hold lasts
-
-A turn: it goes when the run's reply ends (`reply_end`), when the run ends
-or has been quiet for `quiet_min` minutes (15, as a session counts as live),
-or when the run drops it. The intent stays on the map, done or dropped, as
-the plan's record, and a next turn claims again.
-
-### After a restart
-
-The runs a server hears live in its memory; the intents are on the map. A
-server that restarts finds intents still `doing` from runs it has not heard
-yet. A run that is still working is heard again at its next step (a
-prompt, a tool call on a file, a reply's end) and keeps its holds. One that
-is not heard within `unheard_s` (120 s, from the later of its claim and the
-server's start) lets go on its own, its intents done. Until then its holds
-are marked `unheard`: the plan an agent hears and a refusal say so and name
-`claim.release {"run": …}`, which any run may call for a run that is not
-live, and **Held now** shows them as ◍. A run that was not heard still drops
-its own claims with `claim.drop`. A release that fails (the map did not
-answer) is tried again at the next expiry instead of leaving the hold for
-good.
-
-A turn, not a session: a session in the desktop app stays open for hours,
-and a hold for its life would turn every other agent on the repository away
-from each file it ever wrote, and leave a waiting agent waiting for a
-session to close. A turn is when an agent is changing files. Across
-worktrees one gap stays: a holder that has not committed by the end of its
-turn leaves nothing for the waiting agent to merge, no worse than without
-claims.
 
 ## Config
 
 | Key | Default | |
 |---|---|---|
-| `by` | `repo` | What two runs share: their repository (the `remote` fact), so worktrees and clones of one repository share one plan; a run with no remote shares its folder. `folder`: only the folder |
-| `quiet_min` | 15 | Minutes quiet before a run's holds go |
-| `unheard_s` | 120 | Seconds a run this server has not heard from (since a restart) keeps its holds |
+| `by` | `repo` | What two sessions share: their repository (`repo` in `claim.take`, else the `remote` fact), so worktrees and clones of one repository share one plan; without one, the folder, else the map. `folder`: never the repository |
+| `quiet_min` | 60 | Minutes quiet before a session's holds go |
+| `unheard_s` | 120 | Seconds a session this server has not heard from (since a restart) keeps its holds |
 
 ## Files outside the repository
 
-A run may claim a file outside its own folder, in another repository. It is
-held in the run's own plan by its absolute path, and a run working in that
-other repository names it by a relative one in a plan of its own. The two
-meet by the file's absolute path (from each hold's path and its run's
-folder; a drive path compared in lower case, as Windows does): a write to it
-from either side is turned away, and the other side hears the hold in its
-plan.
+A claim may name a file by its absolute path, in another repository. The
+claims meet by the file's absolute path (from each hold's path and its
+session's folder, when the map knows it; a drive path compared in lower
+case, as Windows does): a claim on it from either side is turned away.
 
 ## What it does not catch
 
-A file written by a shell command (`Bash`) reaches no `file:` place, so it
-is neither held nor turned away. Two agents that change the meaning of
-something both use, in different files, are not stopped; the plan they both
-hear is what helps there.
+An agent that doesn't claim: nothing stops its edits, and the plan it can
+recall is all that helps it. Two agents that change the meaning of
+something both use, in different files, are not stopped either. Git catches
+what both changed, at merge.
 
-Tests: [test/claim.test.ts](../../test/claim.test.ts): the same two agents
-played with the plugin and without it, the plan on the map, two real
-worktrees, and the holds following the map.
+Tests: [test/claim.test.ts](../../test/claim.test.ts): two agents claiming
+through `do` with the memory tools, a refusal in words, intents found by
+`recall`, waiting and merging across branches, the plan on the map, the
+holds following the map, restarts, and two servers on one map.

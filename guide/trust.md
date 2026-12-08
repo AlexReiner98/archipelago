@@ -1,18 +1,26 @@
 # Trust
 
 What keeps your map and your computer safe today, what doesn't, and the
-principles for what comes next. **A plugin you load has no sandbox.**
-Every plugin in this repository or a plugin folder runs with the server's
-rights, so only load plugins you trust ([SECURITY.md](../SECURITY.md)).
-The one way in that holds a plugin apart is at a distance: its views in a
-sandboxed frame, its server side outside the map, reaching it through a few
-calls ([Plugins for a shared map](shared-maps.md)).
+principles for what comes next. A plugin runs one of two ways:
+
+- **From your own trusted folder, with no sandbox.** Every plugin in this
+  repository or a plugin folder you keep runs in the server, with its
+  rights, so only load plugins you trust ([SECURITY.md](../SECURITY.md)).
+  This is how a map one person keeps runs its plugins.
+- **At a distance, sandboxed.** A map a team shares takes plugins from
+  GitHub repositories connected through the GitHub app. They run sandboxed,
+  in the host's box: their views in a sandboxed frame, their server side
+  outside the map, reaching it through a few calls
+  ([Plugins for a shared map](shared-maps.md)).
+
+The rest of this page is mostly about the first: what holds a plugin you
+trust in check, and what doesn't.
 
 ## The idea
 
 Reversibility protects the data. Isolation protects the host. Archipelago
-means to use each where it belongs, and never a review queue. Isolation
-isn't built yet.
+means to use each where it belongs, and never a review queue. Isolation is
+the host's, at a distance; a plugin in a trusted folder has none yet.
 
 Changes to the map are covered: each is a declared action, journaled in
 full and undone by its inverse. Undo doesn't cover four things:

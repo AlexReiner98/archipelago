@@ -12,6 +12,8 @@ AI tool ─ stdio ─▶ relay (in the session's folder)
                      │ the route: connections.json, else the default map
                      ▼
                    proxy ─▶ a map here by name (any port), or one served elsewhere
+                     │
+                     └─ each message out and its answer back, whole ─▶ <home>/traffic.log
 ```
 
 | File | What it is |
@@ -19,8 +21,9 @@ AI tool ─ stdio ─▶ relay (in the session's folder)
 | [routes.ts](routes.ts) | `<home>/connections.json`: each repository to a map or `off`; the route, in order: the session's own, else the repository's, else the default map (`<home>/current`), else none |
 | [sessions.ts](sessions.ts) | `<home>/sessions/<pid>.json`: one file per session while it runs, with its own map when one was chosen for it; a stale one goes when the list is read. `<home>/seen.json`: the repositories a session has run in, and when |
 | [page.ts](page.ts) | The Connections page, served by `archipelago connections` |
-| [analysis.ts](analysis.ts) | Optional analysis: the transcripts of the repositories turned on (`<home>/analysis.json`), filtered here and sent to their map; every payload written to `<home>/sent.log` first |
-| [relay.ts](relay.ts) | The MCP server: records the session, routes each message through [proxy.ts](../plugins/claude-code/proxy.ts) |
+| [analysis.ts](analysis.ts) | Optional analysis: the transcripts of the repositories turned on (`<home>/analysis.json`), filtered here and sent to their map; every payload written to the traffic log first |
+| [relay.ts](relay.ts) | The MCP server: records the session, routes each message through [proxy.ts](../plugins/claude-code/proxy.ts), and logs it and its answer |
+| [traffic.ts](traffic.ts) | The traffic log, `<home>/traffic.log`: everything sent to a map and everything back, readable by its owner only, bounded and rotated ([below](#the-traffic-log)) |
 | [accounts.ts](accounts.ts) | Linking this computer to an account on a host by device code; the account kept in `<home>/accounts/<host>.json`, readable by its owner only |
 | [tools.ts](tools.ts) | The AI tools found here and the one entry each gets; what was written kept in `<home>/installed.json`, for `disconnect` |
 | [unhook.ts](unhook.ts) | The hooks connect wrote before #129, taken out once, by `connect` and `go` ([below](#old-hooks)) |
@@ -68,6 +71,50 @@ archipelago analysis off --here       nothing more is read
 archipelago analysis [--now]          which repositories are on and what was sent last; --now reads once, now
 ```
 
+## The traffic log
+
+Everything that passes between a person's AI tools and Archipelago is
+written on their own computer, in one place: `<home>/traffic.log`, one JSON
+line each.
+
+- **Each message out**: every request and notification a session sends to
+  a map, as it left. With it: when, the session (its relay's process, its
+  client, its repository), the map, its address, the method, and the tool
+  for a tool call.
+- **Each answer back**: what the map returned for it, as it came, with the
+  HTTP status and how long it took; when nothing came back, why.
+- **Each analysis payload** ([below](#analysis-optional)), before it is sent.
+
+What is logged is what crossed the wire. A message the relay answers itself
+(no map reached, or its map isn't running) never left the computer, so it
+isn't there. A map's token travels in a header, which isn't logged.
+
+**Whole, not cut.** Tool results are written whole, as the agent got them.
+The log exists so a person can see exactly what a map returned to their
+agent, and a cut copy can't show that: the part cut is the part nobody can
+check. Reads of a map are bounded already (`LIMIT_MAX`, a page with a
+cursor), so one answer is bounded; the log as a whole is bounded by
+rotation instead.
+
+**Bounded.** Past 8 MB the file moves to `traffic.log.1`, replacing the one
+before, so at most two files' worth is kept (an answer larger than one
+file's bound is still written whole, then rotated away).
+
+**Its owner's only.** The file is made with mode 0600 (read and write by its
+owner, nothing for anyone else). On Windows, modes don't apply: the file
+takes its folder's access list, and `<home>` (`~/.archipelago`) is in the
+user's own profile, which only they and administrators can read.
+
+The Connections page shows it under **Traffic**: one session at a time (the
+one heard from last first; analysis's payloads are one more), each message
+a row, newest first, saying whether it was answered or failed, with the map,
+the time and the sizes. A row opens to what went out and what came back,
+whole. The page reads the last 4 MB of the log, and 50 messages at a time
+(up to 200). The full record is the file itself.
+
+Before the traffic log, analysis wrote its payloads to `<home>/sent.log`;
+that file is left as it was.
+
 ## The Connections page
 
 `archipelago connections` serves a page on this computer only (127.0.0.1),
@@ -77,7 +124,8 @@ maps this computer can reach, the AI tools that have the relay, and the
 linked accounts. Every choice on it is the command that makes the same
 change (`use`, `use --here`, `connect`), written to the same files, so the
 relay follows it from the session's next call. A session can be given a map
-of its own there, which no command does.
+of its own there, which no command does. Its Traffic list shows what each
+session sent and got back ([The traffic log](#the-traffic-log)).
 
 Each map has a colour of its own, one of the style's six hues chosen from
 its name, drawn wherever the map shows: so where each session goes can be
@@ -164,9 +212,9 @@ never read.
 | `filtered` (on) | prompts and replies; tool names; the path a call names, relative to the repository's top, when it is inside it; how long each call took; token counts and the model; whether each call worked | file contents, edits, commands, their output, any tool's result, any path outside the repository |
 | `full` | the same, and each call's input and result, cut at 4,000 characters | |
 
-Every payload is appended to `<home>/sent.log` before it is sent, so what
-left can be read back exactly (`archipelago analysis` lists the last ones;
-the page shows them under "Sent lately"). A transcript's place
+Every payload is appended to the traffic log (`<home>/traffic.log`) before
+it is sent, so what left can be read back exactly (`archipelago analysis`
+lists the last ones; the page shows them under Traffic, as Analysis). A transcript's place
 (`<home>/transcripts.json`) moves on only once its map took what was read:
 while the map isn't running, it waits. One relay on the computer reads, every
 15 seconds, holding `<home>/analysis.lock`; the others wait for it.
