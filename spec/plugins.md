@@ -34,7 +34,7 @@ action, with its actor and authority.
 | `plugins.add` | `{ from }` | Gives the map a plugin. `from` is a folder or a repository's address, of a kind the map takes. Its name is the folder's or the repository's, made a plugin's name (`PLUGIN_NAME`). Refused in words: a kind the map doesn't take, a name another source has, as many as the map runs. One taken off under that name from the same source comes back, a generation on. |
 | `plugins.reload` | `{ name }` | A generation on: what runs it fetches or reads it again and starts it again. |
 | `plugins.remove` | `{ name }` | Takes it off (`superseded`): it stops, and what it added (types, actions, checks, views) goes with it, as when any plugin unloads. |
-| `plugins.state` | `{ name, generation, state, detail?, go? }` | Whatever runs it says how it is going: `installing`, `running`, `failed` or `stopped`, with why in words. Refused for an older generation. |
+| `plugins.state` | `{ name, generation, state, detail?, go?, goWords? }` | Whatever runs it says how it is going: `installing`, `running`, `failed` or `stopped`, with why in words. Refused for an older generation. |
 | `plugins.list` | `{ limit?, after? }` | Writes nothing: `{ kinds, help?, items, next? }`, the plugins given a page at a time (`LIMIT_MAX`), each as `Given`. `help` is where to read how to make a plugin for this map, when what runs it gives one (the Add line links it). |
 
 ## Undo
@@ -50,5 +50,9 @@ map while it ran is not undone ([trust](../guide/trust.md)).
 
 A plugin that can't go on without a person (a private repository, which
 needs the host's sign-in with GitHub) is `failed` with a `detail` that
-says so and a `go`, the address where they let it. Once they have, what
-runs it tries again by itself.
+says so and a `go`, the address where they let it, with `goWords`, what
+its button says (60 characters at most; absent, "Let it go on"). The view
+shows it as waiting on them, not as broken: the detail in plain words, and
+the way on as the card's one button, opened beside the map. Once they
+have, what runs it tries again by itself, and the view reads again as soon
+as the person comes back to it.
