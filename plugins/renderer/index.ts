@@ -39,7 +39,8 @@ const renderer: Plugin<RendererConfig> = {
       for (const slot of slots.keys()) changed(slot);
     };
     const slots = new Map<string, { def: SlotDef; plugin: string }>();
-    const fills: { def: FillDef<any>; caller: Caller; n: number }[] = [];
+    /** Every fill; `from` is the filling plugin's context, `leaving` set while that plugin reloads (`fill`). */
+    const fills: { def: FillDef<any>; caller: Caller; n: number; from: Context; leaving?: boolean }[] = [];
     const watchers = new Map<string, Set<() => void>>();
     let n = 0;
 
@@ -67,7 +68,7 @@ const renderer: Plugin<RendererConfig> = {
       const s = slots.get(slot);
       if (!s) return [];
       const list = fills
-        .filter((f) => slotOf(f) === slot && matches(f.def.when))
+        .filter((f) => (!f.leaving || f.from.fiber.inertia || f.from.fiber.handover) && slotOf(f) === slot && matches(f.def.when))
         .sort((a, b) => byPosition(a.caller, b.caller) || a.n - b.n)
         .map((f) => ({ ...f.def, plugin: f.caller.plugin }));
       return s.def.merge === "one" ? list.slice(0, 1) : list;
@@ -114,15 +115,38 @@ const renderer: Plugin<RendererConfig> = {
     ctx.provide<SlotFill>("slot.fill", (caller, from) => ({
       fill(def): Dispose {
         return from.effect(() => {
-          const f = { def, caller, n: n++ };
-          fills.push(f);
+          // The fill of the same name its plugin had before it began reloading: this one takes its place.
+          const was = fills.findIndex((o) => o.leaving && (o.from.fiber === from.fiber || o.from.fiber.handover) && o.caller.plugin === caller.plugin && o.def.name === def.name);
+          const f: (typeof fills)[number] = { def, caller, n: was >= 0 ? fills[was]!.n : n++, from };
+          const before = was >= 0 ? slotOf(fills[was]!) : undefined;
+          if (was >= 0) fills[was] = f;
+          else fills.push(f);
           for (const key of Object.keys(def.when ?? {})) hear(key);
           const at = slotOf(f);
+          if (before && before !== at) changed(before);
           if (at) changed(at);
           return () => {
             const i = fills.indexOf(f);
-            if (i >= 0) fills.splice(i, 1);
-            if (at) changed(at);
+            if (i < 0) return;
+            // A plugin that reloads (unloads, and loads again at once, or is swapped for a new load of its
+            // entry) keeps its fill drawn until it is back: its view isn't torn down and built again in between,
+            // and the same view in the new load takes the same place. What it doesn't fill again goes once it
+            // has loaded, or failed to.
+            const until = from.fiber.target !== null ? from.fiber.settled() : from.fiber.handover;
+            if (until) {
+              f.leaving = true;
+              void until.then(() => {
+                const j = fills.indexOf(f);
+                if (j < 0) return;
+                fills.splice(j, 1);
+                const now = slotOf(f);
+                if (now) changed(now);
+              });
+              return;
+            }
+            fills.splice(i, 1);
+            const now = slotOf(f);
+            if (now) changed(now);
           };
         });
       },

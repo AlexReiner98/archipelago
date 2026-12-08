@@ -422,6 +422,12 @@ export class Fiber {
    */
   readonly left: unknown[] = [];
   disabled = false;
+  /**
+   * Set by the loader on a fiber it is about to replace with a new load of
+   * the same entry (a swap): settles when that swap has ended, the new load
+   * in or not. What draws the page can keep its views until then.
+   */
+  handover?: Promise<void>;
   childCount = 0;
   /** Retires it (set by the parent's effect). */
   dispose: Dispose = noop;
