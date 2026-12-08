@@ -201,7 +201,8 @@ test("from an empty folder, with no clone: connect links the computer by code, a
 test("CI tries the package on every system a member may have, and only a tag on main publishes it, in the npm environment", () => {
   // A checkout on Windows may end its lines with CRLF.
   const smoke = readFileSync(join(repo, ".github", "workflows", "sdk-package.yml"), "utf8").replaceAll("\r\n", "\n");
-  assert.match(smoke, /os: \[ubuntu, macos, windows\]/);
+  // macOS on main only: its runners can wait in GitHub's queue for many minutes.
+  assert.match(smoke, /os: \$\{\{ github\.event_name == 'push' && fromJSON\('\["ubuntu", "macos", "windows"\]'\) \|\| fromJSON\('\["ubuntu", "windows"\]'\) \}\}/);
   assert.match(smoke, /node scripts\/sdk-package\.ts .* --pack/);
   assert.match(smoke, /node scripts\/sdk-smoke\.ts /);
   const publish = readFileSync(join(repo, ".github", "workflows", "sdk-publish.yml"), "utf8").replaceAll("\r\n", "\n");
