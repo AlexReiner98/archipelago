@@ -48,7 +48,7 @@ const STYLE = sheet(`
 .cn-head { display:flex; gap:var(--space-4); align-items:baseline; white-space:nowrap; color:var(--fg); }
 .cn-head .t { font-weight:var(--bold); font-size:var(--text-l); flex:1; overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .cn-row { display:flex; gap:var(--space-4); align-items:baseline; white-space:nowrap; min-width:0; }
-.cn-row .k { flex:none; width:3.5em; color:var(--dim); }
+.cn-row .k { flex:none; width:5em; color:var(--dim); }
 .cn-row .v { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; font-family:var(--mono); font-size:var(--text-m); color:var(--fg); }
 .cn-row .v.off { color:var(--dim); }
 .cn-copy { flex:none; font:inherit; font-size:var(--text-s); background:none; border:0; padding:0; color:var(--pick); cursor:pointer; }
@@ -56,7 +56,7 @@ const STYLE = sheet(`
 .cn-copy.done { color:var(--held); }
 .cn-btn { flex:none; font:inherit; font-size:var(--text-s); background:var(--control); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:0 var(--space-3); cursor:pointer; }
 .cn-wait { display:flex; gap:var(--space-4); align-items:baseline; color:var(--dim); white-space:nowrap; padding-top:var(--space-3); }
-.cn-wait .k { width:3.5em; flex:none; }
+.cn-wait .k { width:5em; flex:none; }
 .cn-sends { max-width:min(560px, calc(100vw - 2 * var(--space-5))); white-space:normal; color:var(--dim); font-size:var(--text-s); }
 .cn-mark::before { content:var(--glyph-circle-fresh); color:var(--mark-fresh); }
 .cn-err { color:var(--failed); font-size:var(--text-s); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -168,8 +168,27 @@ const connectView: Plugin = {
       };
       const needs = setup.token && !token;
       const local = setup.local;
-      const line = local ? local.line : hidden(setup.mcp, token);
-      const copied = local ? local.line : withToken(setup.mcp, token);
+      const mcpLine = hidden(setup.mcp, token);
+      const mcpCopied = withToken(setup.mcp, token);
+      // Behind a host that links computers: its connect line leads, and the MCP line is the way by hand, for one tool.
+      if (setup.link && !local) {
+        const linkHint = `Run this once on your computer, with archipelago installed, and approve it in the browser. Every AI tool on it (Claude Code, Codex, Cursor, Gemini CLI) then reaches every map you can open, from any folder; nothing is written into your projects.`;
+        const handHint = `For one AI tool by hand, with a token of yours: ${mcpLine}`;
+        return html`<div class="cn">
+          <div class="cn-head"><span class="t" title=${linkHint}>Connect your AI tools</span></div>
+          <div class="cn-row" title=${linkHint}>
+            <span class="k">Run</span><span class="v">${setup.link}</span><${Copy} text=${setup.link} />
+          </div>
+          <div class="cn-row" title=${handHint}>
+            <span class="k">By hand</span><span class=${`v${needs ? " off" : ""}`}>${mcpLine}</span>${needs ? html`<${Button} link onClick=${make}>Make a token</${Button}>` : html`<${Copy} text=${mcpCopied} />`}
+          </div>
+          <div class="cn-sends">${sends(setup.mcpUrl)}</div>
+          ${err && html`<${Notice} bad>${err}</${Notice}>`}
+          <div class="cn-wait" title="Start your AI tool in any folder. Its first call to the map shows here as it begins."><span class="k cn-mark"></span><span>Waiting for the first run</span></div>
+        </div>`;
+      }
+      const line = local ? local.line : mcpLine;
+      const copied = local ? local.line : mcpCopied;
       const hint = local
         ? `Run this once in ${local.folder}. Every AI tool on this computer (Claude Code, Codex, Cursor, Gemini CLI) then reaches your maps, from any folder; nothing is written into your projects. archipelago disconnect takes it out again.`
         : `Run this in a terminal. Claude Code then reaches this map, with your token:\n${line}`;
