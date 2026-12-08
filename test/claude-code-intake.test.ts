@@ -17,7 +17,8 @@ import exchange from "../plugins/exchange/index.ts";
 import claudeCode from "../plugins/claude-code/index.ts";
 import { actOf, checkBatches, RUNS_METHOD } from "../plugins/claude-code/intake.ts";
 import { serverFile, type Served } from "../plugins/claude-code/registry.ts";
-import { eventsOf, lastSent, pass, pathIn, sentLog, setAnalysis, settings } from "../relay/analysis.ts";
+import { eventsOf, lastSent, pass, pathIn, setAnalysis, settings } from "../relay/analysis.ts";
+import { trafficLog } from "../relay/traffic.ts";
 import { setRepo } from "../relay/routes.ts";
 
 const ROOT = process.platform === "win32" ? "C:\\Users\\me\\code\\shop" : "/home/me/code/shop";
@@ -82,7 +83,7 @@ test("the map takes runs only in their shape, and keeps no path that could leave
   assert.deepEqual(actOf({ time: T(1), kind: "tool", tool: "Read", path: "src/a.ts", input: { secret: 1 } }, "filtered").act.input, { path: "src/a.ts" }, "a filtered run keeps no input even if one came");
 });
 
-test("a pass sends a repository's new transcript to its map, which records it as a run; sent.log has every payload", async () => {
+test("a pass sends a repository's new transcript to its map, which records it as a run; the traffic log has every payload", async () => {
   const home = mkdtempSync(join(tmpdir(), "archipelago-analysis-"));
   const projects = join(home, "claude-projects");
   const dir = join(projects, "C--code-shop");
@@ -132,8 +133,8 @@ test("a pass sends a repository's new transcript to its map, which records it as
       ],
     );
     assert.deepEqual(events[2]!.act!.input, { path: "src/price.ts" });
-    // What left is in sent.log, and the record holds nothing the filter kept back.
-    const log = readFileSync(sentLog(home), "utf8");
+    // What left is in the traffic log, and the record holds nothing the filter kept back.
+    const log = readFileSync(trafficLog(home), "utf8");
     assert.match(log, /"map":"shop"/);
     assert.ok(!log.includes("SECRET_PRICE") && !JSON.stringify(events).includes("SECRET_PRICE"));
     assert.deepEqual(lastSent(5, home).map((l) => [l.map, l.runs, l.events]), [["shop", 1, 6]]);

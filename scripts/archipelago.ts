@@ -25,7 +25,7 @@
  *                                       there is the same as the command that makes it
  *   analysis [on|full|off] --here       analysis for this repository (relay/analysis.ts): its transcripts read on this
  *                                       computer, filtered (full: with each call's input and result), and sent to its
- *                                       map; every payload written to <home>/sent.log first. No word: how it stands.
+ *                                       map; every payload written to <home>/traffic.log first. No word: how it stands.
  *   analysis --now                      one pass now, and what it sent
  *   disconnect [--forget]               takes out what connect wrote; --forget also drops the account link here
  *   status                              where this folder's sessions go, the relay sessions connected now,
@@ -96,7 +96,8 @@ import { forgetAccount, HOST, originOf, refreshMaps, saveAccount, startLink, wai
 import { install, ledger, uninstall, type Outcome } from "../relay/tools.ts";
 import { unhook, unhookWords } from "../relay/unhook.ts";
 import { servePage } from "../relay/page.ts";
-import { lastSent, pass, sentLog, setAnalysis, settings } from "../relay/analysis.ts";
+import { lastSent, pass, setAnalysis, settings } from "../relay/analysis.ts";
+import { trafficLog } from "../relay/traffic.ts";
 import { accountMapOf, accounts, currentFile } from "../plugins/claude-code/registry.ts";
 import { addRemote, currentOf, defaultMap, hasMap, homeOf, MAP_NAME, mapDir, remoteOf, remotes, removeRemote, servedOf, serverFile, servers, useMap, alive, type Served } from "./maps.ts";
 
@@ -519,14 +520,14 @@ On this computer only; the address carries its own key. Ctrl+C stops it.`);
       }
       setAnalysis(repo.key, word === "off" ? undefined : word === "full" ? "full" : "filtered", home);
       const r = routeOf(repo.key, home);
-      console.log(word === "off" ? `${repo.key}: analysis off; nothing more is read` : `${repo.key}: analysis ${word === "full" ? "on, with each call's input and result" : "on, filtered"}, to ${r.map ? `map ${r.map}` : "no map yet (archipelago use <map>)"}, from now on. What is sent is written to ${sentLog(home)} first.`);
+      console.log(word === "off" ? `${repo.key}: analysis off; nothing more is read` : `${repo.key}: analysis ${word === "full" ? "on, with each call's input and result" : "on, filtered"}, to ${r.map ? `map ${r.map}` : "no map yet (archipelago use <map>)"}, from now on. What is sent is written to ${trafficLog(home)} first.`);
       break;
     }
     const on = Object.entries(settings(home));
     if (!on.length) console.log("analysis is off for every repository (archipelago analysis on --here turns it on for one)");
     for (const [k, s] of on.sort()) console.log(`  ${k}	${s.level}	since ${s.since}	to ${routeOf(k, home).map ?? "no map"}`);
     const last = lastSent(5, home);
-    if (last.length) console.log(`last sent (${sentLog(home)}):`);
+    if (last.length) console.log(`last sent (${trafficLog(home)}):`);
     for (const l of last) console.log(`  ${l.at}	map ${l.map}	${l.runs} runs, ${l.events} events`);
     break;
   }

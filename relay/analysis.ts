@@ -3,12 +3,13 @@
  * the repositories the person turned on, filters them here, on their
  * computer, and sends what is left to the map the repository reaches, where
  * it is recorded as runs (plugins/claude-code/intake.ts). Every payload sent
- * is written first to `<home>/sent.log`, so the person can read exactly what
- * left.
+ * is written first to the traffic log, `<home>/traffic.log` (traffic.ts),
+ * beside every message the sessions send, so the person can read exactly
+ * what left.
  *
  *   <home>/analysis.json     { "repos": { "<repo>": { "level": "filtered" | "full", "since": "<time>" } } }
  *   <home>/transcripts.json  where each transcript was read to (its byte offset), and calls still waiting for a result
- *   <home>/sent.log          one line per payload sent: when, to which map, and the payload
+ *   <home>/traffic.log       one line per payload sent: when, to which map, and the payload (traffic.ts)
  *
  * Off unless turned on, per repository (`archipelago analysis on --here`, or
  * the Connections page). Nothing older than the moment it was turned on is
@@ -26,12 +27,13 @@
  * Plain Node, no imports from the repository but the registry, the routes
  * and the intake's types.
  */
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { alive, homeOf, reachOf } from "../plugins/claude-code/registry.ts";
 import { RUNS_METHOD, TEXT_MAX, type RunBatch, type RunEvent } from "../plugins/claude-code/intake.ts";
 import { repoOf, routeOf, type Repo } from "./routes.ts";
+import { append, tail } from "./traffic.ts";
 
 export type Level = RunBatch["level"];
 export interface Setting {
@@ -41,7 +43,6 @@ export interface Setting {
 }
 
 export const analysisFile = (home = homeOf()) => join(home, "analysis.json");
-export const sentLog = (home = homeOf()) => join(home, "sent.log");
 const stateFile = (home: string) => join(home, "transcripts.json");
 const lockFile = (home: string) => join(home, "analysis.lock");
 
@@ -382,8 +383,7 @@ export async function pass(opts: PassOptions = {}): Promise<Pass> {
     for (const runsOf of calls) {
       const body = { jsonrpc: "2.0", id: `runs-${Date.now()}`, method: RUNS_METHOD, params: { runs: runsOf } };
       // What leaves is written down first.
-      mkdirSync(home, { recursive: true });
-      appendFileSync(sentLog(home), `${JSON.stringify({ at: opts.now?.() ?? new Date().toISOString(), map, to: reach.mcp, payload: body.params })}\n`);
+      append({ at: opts.now?.() ?? new Date().toISOString(), kind: "analysis", map, to: reach.mcp, payload: body.params }, home);
       const r = await (opts.post ?? defaultPost)(reach.mcp, reach.token, body);
       if (!r.ok) {
         ok = false;
@@ -403,25 +403,14 @@ export async function pass(opts: PassOptions = {}): Promise<Pass> {
   return out;
 }
 
-/** The last `n` payloads sent, newest last: what the person can read back. */
+/** The last `n` payloads sent, newest last: what the person can read back (from the end of the traffic log). */
 export function lastSent(n = 20, home = homeOf()): { at: string; map: string; runs: number; events: number }[] {
-  let text: string;
-  try {
-    text = readFileSync(sentLog(home), "utf8");
-  } catch {
-    return [];
-  }
-  return text
-    .trimEnd()
-    .split("\n")
+  return tail(home)
+    .filter((l) => l.kind === "analysis")
     .slice(-n)
     .flatMap((l) => {
-      try {
-        const j = JSON.parse(l) as { at: string; map: string; payload: { runs: RunBatch[] } };
-        return [{ at: j.at, map: j.map, runs: j.payload.runs.length, events: j.payload.runs.reduce((s, b) => s + b.events.length, 0) }];
-      } catch {
-        return [];
-      }
+      const runs = (l.payload as { runs?: RunBatch[] } | undefined)?.runs;
+      return Array.isArray(runs) ? [{ at: l.at, map: l.map, runs: runs.length, events: runs.reduce((s, b) => s + (b.events?.length ?? 0), 0) }] : [];
     });
 }
 

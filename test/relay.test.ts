@@ -16,7 +16,8 @@ import { accountFile, forgetAccount, originOf, refreshMaps, saveAccount, startLi
 import { BEGIN, install, ledger, uninstall, type Env } from "../relay/tools.ts";
 import { folderKey, OFF, readConnections, remoteKey, repoOf, routeOf, routeWords, setRepo } from "../relay/routes.ts";
 import { forget, markSeen, record, seen, sessions, sessionsDir, setSessionMap } from "../relay/sessions.ts";
-import { change, html, servePage, stateOf } from "../relay/page.ts";
+import { change, html, servePage, stateOf, trafficOf } from "../relay/page.ts";
+import { append, exchangesOf, tail, trafficLog, trafficSessions, type Line } from "../relay/traffic.ts";
 import { relay } from "../relay/relay.ts";
 
 const home = mkdtempSync(join(tmpdir(), "archipelago-relay-"));
@@ -349,13 +350,119 @@ test("the page answers only at its own address, and takes changes only from itse
   assert.equal(face.status, 200, "the typeface needs no token");
   assert.equal(face.headers.get("content-type"), "font/woff2");
   assert.equal((await fetch(`${origin}/plugins/style/fonts/..%2F..%2F..%2Fpackage.json`)).status, 404, "only the faces the style names");
-  assert.deepEqual(Object.keys(await (await fetch(`${page.url}state`)).json()).sort(), ["accounts", "maps", "repos", "sent", "sentLog", "sessions", "tools"]);
+  assert.deepEqual(Object.keys(await (await fetch(`${page.url}state`)).json()).sort(), ["accounts", "log", "maps", "repos", "sessions", "tools"]);
   const post = (headers: Record<string, string>) => fetch(`${page.url}change/repo`, { method: "POST", headers, body: JSON.stringify({ key: "github.com/me/x", map: "off" }) });
   assert.equal((await post({ "content-type": "application/json" })).status, 403, "no origin: refused");
   assert.equal((await post({ "content-type": "application/json", origin: "https://elsewhere.example.org" })).status, 403, "another site: refused");
   assert.equal((await post({ "content-type": "text/plain", origin })).status, 403, "a form's content type: refused");
   assert.equal((await post({ "content-type": "application/json", origin })).status, 200);
   assert.equal(readConnections(h).repos["github.com/me/x"], "off");
+  await page.close();
+  rmSync(h, { recursive: true, force: true });
+});
+
+test("the relay writes every message to the map and its answer, whole, with the session, tool and map; one it answers itself never left", async () => {
+  const a = await adapter("logged");
+  const key = "github.com/me/logged";
+  setRepo(key, "logged", home);
+  const r = relay({ send: () => {}, folder: "/home/me/logged", repo: { key, root: "/home/me/logged" }, home, pid: 6161, now: () => "2026-12-07T10:00:00.000Z" });
+  await r.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" } } });
+  await r.handle({ jsonrpc: "2.0", method: "notifications/initialized" });
+  const answer = (await r.handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "tool-of-logged", arguments: { q: "pat@example.org" } } })) as any;
+  const mine = () => tail(home).filter((l): l is Extract<Line, { kind: "mcp" }> => l.kind === "mcp" && l.pid === 6161);
+  assert.deepEqual(mine().map((l) => [l.dir, l.method, l.tool ?? null, l.map, l.client ?? null]), [
+    ["out", "initialize", null, "logged", "claude-code"],
+    ["in", "initialize", null, "logged", "claude-code"],
+    ["out", "notifications/initialized", null, "logged", "claude-code"],
+    ["in", "notifications/initialized", null, "logged", "claude-code"],
+    ["out", "tools/call", "tool-of-logged", "logged", "claude-code"],
+    ["in", "tools/call", "tool-of-logged", "logged", "claude-code"],
+  ]);
+  const [out, back] = mine().slice(-2);
+  assert.deepEqual(out!.msg, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "tool-of-logged", arguments: { q: "pat@example.org" } } }, "what left, whole");
+  assert.deepEqual(back!.msg, answer, "what came back is what the agent got, whole");
+  assert.equal(back!.status, 200);
+  assert.equal(out!.repo, key);
+  assert.match(out!.to!, /^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
+  assert.ok(!readFileSync(trafficLog(home), "utf8").toLowerCase().includes("bearer"), "no token is written");
+
+  // Answered here, with no map reached: nothing left, so nothing is written.
+  const before = mine().length;
+  setRepo(key, OFF, home);
+  await r.handle({ jsonrpc: "2.0", id: 3, method: "tools/list" });
+  assert.equal(mine().length, before);
+
+  // Each message out with its answer, newest first; the notification's is the map's 202.
+  const x = exchangesOf(tail(home), "6161");
+  assert.deepEqual(x.map((e) => [e.method, e.tool ?? null, e.answered, e.status]), [["tools/call", "tool-of-logged", true, 200], ["notifications/initialized", null, true, 202], ["initialize", null, true, 200]]);
+  assert.deepEqual(x[0]!.back, answer);
+  r.close();
+  setRepo(key, undefined, home);
+  await a.close();
+});
+
+test("a relay told not to log writes nothing", async () => {
+  const h = mkdtempSync(join(tmpdir(), "archipelago-nolog-"));
+  const a = await adapter("quiet");
+  writeFileSync(join(h, "current"), "quiet\n");
+  mkdirSync(join(h, "servers"), { recursive: true });
+  writeFileSync(serverFile("quiet", h), readFileSync(serverFile("quiet", home)));
+  const r = relay({ send: () => {}, folder: "/home/me/q", repo: null, home: h, pid: 5252, log: false });
+  await r.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "codex" } } });
+  assert.equal(((await r.handle({ jsonrpc: "2.0", id: 2, method: "tools/list" })) as any).result.tools[0].name, "tool-of-quiet");
+  assert.equal(existsSync(trafficLog(h)), false);
+  r.close();
+  await a.close();
+  rmSync(h, { recursive: true, force: true });
+});
+
+test("the traffic log is its owner's, rotates past its size, and is read back across both files", () => {
+  const h = mkdtempSync(join(tmpdir(), "archipelago-traffic-"));
+  const line = (i: number): Line => ({ at: `2026-12-07T10:00:${String(i).padStart(2, "0")}.000Z`, kind: "mcp", dir: "out", pid: 7, method: "tools/call", tool: "search", id: i, msg: { id: i, pad: "x".repeat(200) } });
+  for (let i = 0; i < 12; i++) append(line(i), h, 1000);
+  assert.ok(existsSync(`${trafficLog(h)}.1`), "rotated");
+  assert.ok(statSync(trafficLog(h)).size <= 1000 && statSync(`${trafficLog(h)}.1`).size <= 1000, "each file bounded");
+  if (process.platform !== "win32") assert.equal(statSync(trafficLog(h)).mode & 0o777, 0o600);
+  const ids = tail(h).map((l) => (l as { id?: number }).id);
+  assert.deepEqual(ids, [...ids].sort((p, q) => p! - q!), "oldest first, the rotated file before the current one");
+  assert.equal(ids.at(-1), 11);
+  assert.ok(ids.length >= 4 && ids.length < 12, "only what the two files keep");
+  assert.equal(tail(h, 500).length, 1, "a read is bounded, from the first whole line");
+  rmSync(h, { recursive: true, force: true });
+});
+
+test("exchanges pair each message with its answer, newest first; analysis's payloads are their own list", () => {
+  const at = (s: number) => `2026-12-07T10:00:${String(s).padStart(2, "0")}.000Z`;
+  const lines: Line[] = [
+    { at: at(1), kind: "mcp", dir: "out", pid: 9, client: "claude-code", map: "shop", method: "tools/call", tool: "a", id: 1, msg: { id: 1 } },
+    { at: at(2), kind: "mcp", dir: "out", pid: 9, client: "claude-code", map: "shop", method: "tools/call", tool: "b", id: 2, msg: { id: 2 } },
+    { at: at(3), kind: "mcp", dir: "in", pid: 9, map: "shop", method: "tools/call", tool: "b", id: 2, status: 200, ms: 4, msg: { id: 2, result: "B" } },
+    { at: at(4), kind: "mcp", dir: "in", pid: 9, map: "shop", method: "tools/call", tool: "a", id: 1, error: "fetch failed", ms: 9 },
+    { at: at(5), kind: "mcp", dir: "out", pid: 8, map: "books", method: "tools/list", id: 1, msg: { id: 1 } },
+    { at: at(6), kind: "analysis", map: "shop", to: "http://127.0.0.1:1/mcp", payload: { runs: [] } },
+  ];
+  assert.deepEqual(trafficSessions(lines).map((s) => [s.session, s.out, s.in, s.maps.join()]), [["analysis", 1, 0, "shop"], ["8", 1, 0, "books"], ["9", 2, 2, "shop"]]);
+  const x = exchangesOf(lines, "9");
+  assert.deepEqual(x.map((e) => [e.tool, e.answered, e.back ?? e.error]), [["b", true, { id: 2, result: "B" }], ["a", true, "fetch failed"]]);
+  assert.equal(exchangesOf(lines, "9", 1).length, 1, "at most the limit");
+  assert.deepEqual(exchangesOf(lines, "8").map((e) => e.answered), [false]);
+  assert.deepEqual(exchangesOf(lines, "analysis").map((e) => [e.method, e.map, e.sent]), [["analysis", "shop", { runs: [] }]]);
+});
+
+test("the page serves a session's traffic, the one heard from last by default, and refuses a session that isn't one", async () => {
+  const h = mkdtempSync(join(tmpdir(), "archipelago-page-traffic-"));
+  append({ at: "2026-12-07T10:00:00.000Z", kind: "mcp", dir: "out", pid: 11, client: "codex", map: "shop", method: "tools/list", id: 1, msg: { id: 1 } }, h);
+  append({ at: "2026-12-07T10:00:01.000Z", kind: "mcp", dir: "out", pid: 12, client: "claude-code", map: "shop", method: "tools/call", tool: "search", id: 1, msg: { id: 1 } }, h);
+  append({ at: "2026-12-07T10:00:02.000Z", kind: "mcp", dir: "in", pid: 12, map: "shop", method: "tools/call", tool: "search", id: 1, status: 200, msg: { id: 1, result: { content: [] } } }, h);
+  assert.equal(trafficOf(h).session, "12");
+  assert.equal(trafficOf(h, "11").exchanges[0]!.method, "tools/list");
+  assert.equal(trafficOf(h, "99").session, "12", "a session not in the log: the latest");
+  assert.equal(trafficOf(h, undefined, 10_000).limit, 200, "a page has a limit");
+  const page = await servePage({ home: h, token: "t" });
+  const t = (await (await fetch(`${page.url}traffic?session=12&limit=5`)).json()) as any;
+  assert.deepEqual([t.session, t.exchanges.length, t.exchanges[0].tool, t.exchanges[0].back], ["12", 1, "search", { id: 1, result: { content: [] } }]);
+  assert.equal(t.log, trafficLog(h));
+  assert.equal((await fetch(`${page.url}traffic?session=..%2Fx`)).status, 400);
   await page.close();
   rmSync(h, { recursive: true, force: true });
 });
