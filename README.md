@@ -121,10 +121,13 @@ line is the same). Your next session then reaches the map from any folder.
 ## Connect your AI tools
 
 The empty map has one line: `npm run map -- connect --local`. Run it once
-in this folder. It gives every AI tool on this computer (Claude Code, the
-desktop app, Codex, any MCP client) the relay, at user level, which reaches
-the maps served here ([relay](relay/README.md)); `archipelago disconnect`
-takes it out again. Then start a new session, in any folder.
+in this folder. It gives every AI tool it finds on this computer (Claude
+Code, in a terminal or in the Code tab of the Claude desktop app; Codex;
+Cursor; Gemini CLI) the relay, at user level, which reaches the maps served
+here ([relay](relay/README.md)). `npx archipelago-sdk disconnect` takes it
+out again (`archipelago disconnect` once you've run `npm link`). Then start
+a new session, in any folder. Any other MCP client can be given the relay
+by hand, over stdio: `node <this folder>/relay/relay.ts`.
 
 **A map on app.archipelago.tools** (yours, or your firm's) needs no clone,
 only Node 22.18 or later. Run this once on each computer, in any folder:
@@ -134,14 +137,33 @@ npx archipelago-sdk connect
 ```
 
 It prints a code and opens the site, where you approve this computer while
-signed in. Then it gives every AI tool it finds the relay, as above, reaching
-your account's maps; `npx archipelago-sdk status` says where each folder
-goes, and `npx archipelago-sdk disconnect` takes it out. The first run copies
-the relay to `~/.archipelago/core/<version>` (once per version), and each
-tool runs it from there.
+signed in (`--host <address>` for a map served elsewhere). Then it gives
+every AI tool it finds the relay, as above, reaching your account's maps;
+`npx archipelago-sdk status` says where each folder goes, and
+`npx archipelago-sdk disconnect` takes it out. The first run copies the
+relay to `~/.archipelago/core/<version>` (once per version), and each tool
+runs it from there.
 
-The session gets the map's tools, `recall`, `remember`, `forget` and `do`, and
-each call shows in Activity live (with the
+**A chat app** (claude.ai, ChatGPT) reaches a map served on the internet,
+such as one on app.archipelago.tools, as a custom connector, with no relay:
+
+- **claude.ai**: Settings, Connectors, add a custom connector with the
+  address `https://app.archipelago.tools/mcp` (your host's `/mcp`), and sign
+  in when it asks. A connector added there is in the Claude desktop app's
+  chat too.
+- **ChatGPT**: turn on developer mode (Settings, Apps & Connectors,
+  Advanced), then add a connector with the same address and sign in.
+  ChatGPT calls without an MCP session; each call is made as your standing
+  run, so `recall` and `do` work as they do from any other tool.
+
+A map on your own computer, on `127.0.0.1`, can't be reached from a chat
+app's servers.
+
+The session gets the map's tools: `recall`, `remember`, `forget`, `do` (an
+action `recall` found, its input fitting the schema recall gave) and
+`plugins` (what each plugin adds), with `code` where it is turned on and
+the learning loop's `words` where that loads. Each call shows in Activity
+live (with the
 [learning loop](https://github.com/AlexReiner98/archipelago-loop) loaded,
 the Context interface shows what it was told too). Give it something to
 keep:

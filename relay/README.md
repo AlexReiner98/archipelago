@@ -53,6 +53,23 @@ and whether it came from the repository or the default.
 
 ## Commands
 
+With no clone, from any folder (Node 22.18 or later; the first run copies
+the relay to `~/.archipelago/core/<version>`, and each tool runs it from
+there):
+
+```
+npx archipelago-sdk connect [--host <address>]   this computer linked to your account, and every AI tool found gets the relay
+npx archipelago-sdk connect --no-tools           the account link only
+npx archipelago-sdk disconnect [--forget]        takes out what connect wrote; --forget drops the account link here too
+npx archipelago-sdk use <map>                    the default map
+npx archipelago-sdk status                       where this folder goes, the sessions connected now, accounts and their maps
+```
+
+The AI tools found are Claude Code (in a terminal or in the Code tab of the
+Claude desktop app), Codex, Cursor and Gemini CLI ([tools.ts](tools.ts)).
+In a clone, after `npm link`, `archipelago` runs the same commands and a
+few more (without `npm link`: `npm run map -- <command>`):
+
 ```
 archipelago connect                   every AI tool found gets the relay, and this computer is linked to your account
 archipelago connect --local           the relay only, for maps on this computer
