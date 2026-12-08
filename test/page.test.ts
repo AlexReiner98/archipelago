@@ -5,6 +5,7 @@ import type { GraphCommit, GraphRead } from "../spec/graph.ts";
 import type { LoaderEntries, LoaderEntry } from "../spec/loader.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
+import { unloadAfter } from "./unload.ts";
 import action from "../plugins/action/index.ts";
 import graph from "../plugins/graph/index.ts";
 import types from "../plugins/types/index.ts";
@@ -47,7 +48,7 @@ test("the overlay turns off, lays config over the template's, and moves; the tem
 test("page.set writes one page item, and each call changes its plugins as one change set", async () => {
   const rt = new Runtime();
   const modules: Record<string, Plugin> = { "graph.ts": graph, "action.ts": action, "types.ts": types, "record.ts": record, "page.ts": page };
-  const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5)] }) });
+  const loader = unloadAfter(new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5)] }) }));
   const tree: Entry[] = ["graph", "action", "types", "record", "page"].map((id) => ({ id, plugin: `${id}.ts` }));
   await loader.apply(tree);
   const invoke = rt.root.get<ActionInvoke>("action.invoke");
@@ -63,7 +64,7 @@ test("page.set writes one page item, and each call changes its plugins as one ch
 test("a page item written before spec edition 11 holds its changes as packs: read, and moved to plugins on the next change", async () => {
   const rt = new Runtime();
   const modules: Record<string, Plugin> = { "graph.ts": graph, "action.ts": action, "types.ts": types, "record.ts": record, "page.ts": page };
-  const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5)] }) });
+  const loader = unloadAfter(new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5)] }) }));
   await loader.apply(["graph", "action", "types", "record", "page"].map((id) => ({ id, plugin: `${id}.ts` })));
   const header = { actor: { id: "person:me", kind: "person" as const }, authority: { of: "human" as const }, plugin: { id: "test" }, action: "test", reason: "as edition 10 wrote it", time: "2026-11-20T00:00:00.000Z" };
   await rt.root.get<GraphCommit>("graph.commit").commit({ header, facts: [["+", "p1", "type", TYPE], ["+", "p1", "title", "The page's packs"], ["+", "p1", "packs", { tabs: { off: true } }]] });
@@ -91,7 +92,7 @@ test("the page keeps a plugin added by a swap when its item changes, and lays th
   const one = (id: string): Plugin => ({ id, apply() {} });
   const modules: Record<string, Plugin> = { "find.ts": find, "page.ts": pageView, "map.ts": one("map"), "added.ts": one("added") };
   const rt = new Runtime();
-  const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5)] }) });
+  const loader = unloadAfter(new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5)] }) }));
   await loader.apply(["find", "page", "map"].map((id) => ({ id, plugin: `${id}.ts` })));
   const states = () => Object.fromEntries(loader.status().map((s) => [s.id, s.state]));
   const set = async (next: typeof changes) => {

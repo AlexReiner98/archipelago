@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { ActionInvoke, ActionRegister } from "../spec/action.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
+import { unloadAfter } from "./unload.ts";
 import action from "../plugins/action/index.ts";
 import graph from "../plugins/graph/index.ts";
 import types from "../plugins/types/index.ts";
@@ -28,7 +29,7 @@ const probe: Plugin = { id: "probe", inject: ["action.invoke"], apply() {} };
 async function setupTree(config: Record<string, unknown>) {
   const rt = new Runtime();
   const modules: Record<string, Plugin> = { "graph.ts": graph, "action.ts": action, "types.ts": types, "tokens.ts": tokens, "connect.ts": connect, "probe.ts": probe };
-  const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)] }) });
+  const loader = unloadAfter(new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length)] }) }));
   const tree: Entry[] = [
     { id: "graph", plugin: "graph.ts" },
     { id: "types", plugin: "types.ts" },
