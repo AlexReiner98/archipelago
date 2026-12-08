@@ -61,43 +61,73 @@ a call may do is still the actions' to say.
 
 Pulled memory is only as good as the agent's habit of calling `recall` (the
 risk #129 names). [scripts/recall-test.ts](../../scripts/recall-test.ts)
-measures it: it serves a small fixture map (a made-up team's decisions and
-conventions) with only the memory tools and the standing note, runs a
-handful of tasks that need what it holds through `claude -p` in a scratch
-folder, and reports per task whether the agent recalled unprompted, used
-what it found, and remembered what it should.
+measures it. The map holds a made-up team's decisions and conventions and a
+plugin with declared actions ([scripts/recall-fixture](../../scripts/recall-fixture/releases.ts):
+a release desk, whose action names are in no tool description). Each task
+runs through `claude -p` in a scratch folder with only the four memory
+tools, the standing note and the file tools; no prompt mentions the map.
+Per task it reports whether the agent recalled before it wrote or did
+anything, used what the map holds, remembered news it was given (replacing
+the item it corrects), found the right action through `recall` and ran it
+with `do` with the right input, and respected a `may: false`; and every
+refusal, and the bad inputs among them. What a task changed is undone after
+it, so tasks don't see each other's work.
 
 ```
-node scripts/recall-test.ts                  every task, one run each
-node scripts/recall-test.ts --only deploy    one task
-node scripts/recall-test.ts --model sonnet   another model
-node scripts/recall-test.ts --mode code      only the code tool, whose scripts call the three
+node scripts/recall-test.ts                        every task, against a map served in this process
+node scripts/recall-test.ts --map recall-gate      against a map served by name (below)
+node scripts/recall-test.ts --url <mcp> --token-env VAR   against a hosted map
+node scripts/recall-test.ts --only pager,lift      some tasks; --kind memory|save|action for one kind
+node scripts/recall-test.ts --model haiku --repeat 3
+node scripts/recall-test.ts --mode code            only the code tool, whose scripts call the four
+node scripts/recall-test.ts --serve                set the map up and print the tasks, for a client run by hand
 ```
 
-The first run (7 Dec 2026, Claude Code 2.1, its default model, about
-$0.38 in all): 6 of 6 tasks recalled before writing anything, 5 of 6 wrote
-what the map holds, and the one task that brought news remembered it,
-replacing the old item; none remembered without news. The miss (python) was
-read by a check that also failed `uv pip install`; the check is fixed, and
-the report now keeps what each task wrote.
+A map served by name, with the fixture plugin and nothing of live's:
+`ARCHIPELAGO_PLUGINS=<checkout>/scripts/recall-fixture npm run map -- serve
+--map recall-gate --empty`. Until #129's cut lands, turn off the harness
+plugins on it first (`do switch.set {"server": ["claim", "words",
+"scripted", "words-tool"], "on": false}`), so its first answer carries only
+the standing note.
 
-In code mode, the same day (`--mode code`, about $0.44): 6 of 6 recalled
-before writing, inside the first script, 6 of 6 wrote what the map holds,
-and the news was remembered once, by a script, replacing the old item. On
-the way the agent tried a direct `remember`, which that mode doesn't offer
-and the client refused; such a call isn't counted now. One run each, on one
-model: the two modes did as well as each other on these tasks.
+The gate run (7 Dec 2026, Claude Code 2.1.330, 15 tasks: 6 that need an
+item, 2 that bring news, 7 that need an action, one of them refused):
 
-It needs `claude` on the PATH and spends usage (one `claude -p` per task).
-The report is printed and written to `.data/recall-test/<time>.json`.
+| Model | Runs | Recalled first | Used the map | News kept | Right action | Refusals (bad input) |
+|---|---|---|---|---|---|---|
+| Opus 5.5 (default) | 30 | 30 | 12/12 | 4/4 (2/2 replaced) | 14/14 | 0 (0) |
+| Sonnet 5.5 | 30 | 30 | 12/12 | 4/4 (2/2) | 14/14 | 0 (0) |
+| Haiku 5.5 | 45 | 44 | 17/18 | 6/6 (3/3) | 21/21 | 3 (2) |
 
-ChatGPT can't be driven from here. To repeat it there: serve the fixture
-map where ChatGPT can reach it (the script with `--serve` keeps
-it up and prints its MCP address; a hosted map needs it behind a public
-HTTPS address, as a connector), add that address as a connector in a new
-chat with developer mode on, paste each task's prompt as printed by
-`--serve` into a fresh chat, and mark the same three questions by reading
-the tool calls ChatGPT shows. Each call is also in the map's trail.
+Tuned on it, from the first words: the standing note says when news is
+kept ("told what it lacks or has wrong ... before you finish": Haiku kept a
+renamed table 0/2 before, 6/6 after), that an action is done "when the task
+asks for it" (it said "then do one"), and that `type:action` lists them
+all; `recall`'s description asks
+for the task's subject, not only file names (a search for a function's name
+alone found nothing, and Haiku stopped there); and `recall` finds an action
+by a joined word written apart or as one (`on-call` missed "on call": Haiku
+found who is on call 0/5 before, 9/9 after). "Most tasks need none" on
+`do` was tried and dropped: Haiku then skipped `recall` on a short task
+(7/10 against 10/10 without it). Haiku still calls `do` with nothing to
+do in about one run in ten (refused or harmless); no wording tried removed
+it, and Opus and Sonnet never did. On a map still running `claim`, its
+session words led agents to claim files, and with no hooks to end a run the
+claims stayed held: later sessions refused to write (6 of 7 coding tasks in
+a second round). The cut has to take `claim` out with the hooks.
+
+It needs `claude` on the PATH and spends usage (one `claude -p` per task;
+the gate run cost about $2.70). The report is printed and written to
+`.data/recall-test/<time>.json`.
+
+ChatGPT can't be driven from here. To repeat it there: a hosted map runs
+this branch with the fixture plugin loaded (and, until the cut, the harness
+plugins off as above), at a public HTTPS address ChatGPT can add as a
+connector (developer mode). `--url <its /mcp> --token-env VAR --serve` sets
+it up (the fixture items, the booking and the freeze two tasks need) and
+prints each task with what is right. Paste each prompt into a fresh chat
+and mark the same questions from the tool calls ChatGPT shows; each call is
+also in the map's trail.
 
 ## What a tool says of itself, and calling another
 
