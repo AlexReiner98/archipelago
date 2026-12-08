@@ -27,7 +27,7 @@ import work from "../plugins/work/index.ts";
 import server from "../plugins/bridge/server.ts";
 import remote, { SHARED_KEYS, type BoxCheck } from "../sdk/remote.ts";
 import { entryLines } from "../sdk/shared.ts";
-import { checkFolder } from "../sdk/check.ts";
+import { checkFolder, styleNotes } from "../sdk/check.ts";
 import { testMap } from "../sdk/testing.ts";
 
 const core = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -200,13 +200,13 @@ function folder(files: Record<string, string>): string {
   return dir;
 }
 
-test("a box view imports only its own files and /@box/frame.js; the client is imported for its types only", async () => {
+test("a box view imports only its own files, /@box/frame.js and /@box/ui.js; the client is imported for its types only", async () => {
   const manifest = JSON.stringify({ name: "ferns", server: [{ id: "ferns", plugin: "server.ts" }], box: [{ name: "ferns", slot: "center", title: "Ferns", src: "box/ferns.html" }] });
   const fine = folder({
     "archipelago.json": manifest,
     "server.ts": `import type { BoxCheck } from "archipelago/sdk/remote.ts";\nimport type { Plugin } from "archipelago/sdk/plugin.ts";`,
     "box/ferns.html": "<script type=module src=ferns.js></script>",
-    "box/ferns.js": `import { call } from "/@box/frame.js";\nimport { more } from "./more.js";`,
+    "box/ferns.js": `import { call } from "/@box/frame.js";\nimport { page } from "/@box/ui.js";\nimport { more } from "./more.js";`,
     "box/more.js": "export const more = 1;",
   });
   assert.deepEqual(await checkFolder(fine, core), []);
@@ -219,8 +219,22 @@ test("a box view imports only its own files and /@box/frame.js; the client is im
   });
   const found = await checkFolder(bad, core);
   assert.equal(found.length, 4, found.join("\n"));
-  assert.match(found[0]!, /^box\/ferns\.js:1: archipelago\/sdk\/page\.ts: a box view imports only its own files, in its box's folder, and \/@box\/frame\.js/);
+  assert.match(found[0]!, /^box\/ferns\.js:1: archipelago\/sdk\/page\.ts: a box view imports only its own files, in its box's folder, \/@box\/frame\.js and \/@box\/ui\.js/);
   assert.match(found[1]!, /^box\/ferns\.js:2: node:fs: a box view/);
   assert.match(found[2]!, /^box\/ferns\.js:3: \.\.\/server\.ts: a box view/);
   assert.match(found[3]!, /^server\.ts:1: archipelago\/sdk\/remote\.ts is the bridge's client.*import its types only/);
+});
+
+test("check notes a colour or a typeface of a plugin's own, in a sheet, a page or a string, and leaves tokens, comments and tests alone", async () => {
+  const dir = folder({
+    "archipelago.json": JSON.stringify({ name: "ferns", box: [{ name: "ferns", slot: "center", title: "Ferns", src: "box/ferns.html" }] }),
+    "box/ferns.html": `<!-- #fff in a comment --><p style="color:#ff0000">x</p>`,
+    "box/ferns.css": "/* rgb(1,2,3) */\n.a { color: var(--fg); font-family: var(--font); }\n.b { font-family: Georgia, serif; }",
+    "view.ts": "// #abcdef in a comment\nconst css = `.x { background: rgba(0,0,0,.5); }`;\nconst id = 'issue #12';\nexport default css + id;",
+    "test/view.test.ts": "const c = '#000';",
+  });
+  const notes = await styleNotes(dir);
+  assert.deepEqual(notes.map((n) => n.split(": ")[0]), ["box/ferns.css:3", "box/ferns.html:1", "view.ts:2"], notes.join("\n"));
+  assert.match(notes.join("\n"), /#ff0000.*tokens/);
+  assert.deepEqual(await styleNotes(folder({ "archipelago.json": JSON.stringify({ name: "ok" }), "v.ts": "const s = 'color: var(--pick)';" })), []);
 });

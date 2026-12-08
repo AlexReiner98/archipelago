@@ -1,0 +1,102 @@
+/**
+ * The map's parts (sdk/ui.ts) for a box view (spec/box.md), drawn with
+ * plain DOM: a box has no Preact and imports nothing of the core. The box
+ * server serves this file at `/@box/ui.js`, and the parts' sheet, with the
+ * style's typeface, at `/@box/ui.css`:
+ *
+ *   <link rel="stylesheet" href="/@box/ui.css">
+ *   import { page, head, status, button } from "/@box/ui.js";
+ *
+ * Each part makes the same markup as its namesake in sdk/ui.ts, so a box
+ * looks like the rest of the map and follows its theme. The marks' paths
+ * are defined here once; sdk/ui.ts draws its own from them. No imports.
+ */
+
+/** How far along something is, from the person's side (sdk/ui.ts `Tone`). */
+export type Tone = "todo" | "check" | "done" | "bad" | "off";
+
+/** The drawn marks, one stroke, one size: what goes inside their 12 × 12 `<svg>`. */
+export const MARK_PATHS: Record<Tone | "fold", string> = {
+  todo: '<circle cx="6" cy="6" r="3.2" fill="currentColor" stroke="none"/>',
+  check: '<circle cx="6" cy="6" r="4.2"/>',
+  done: '<path d="M2.2 6.4 4.8 9 9.8 3.4"/>',
+  bad: '<path d="M6 2.5v4.2M6 9.3v.01"/>',
+  off: '<path d="M3 6h6"/>',
+  fold: '<path d="M4.5 2.5 8 6l-3.5 3.5"/>',
+};
+
+/** What a part holds: an element, words, or nothing. */
+type Child = Node | string | null | undefined | false;
+
+/** An element with its attributes (`on…` ones are listeners) and what it holds. */
+export function el(tag: string, attrs: Record<string, unknown> = {}, ...children: Child[]): HTMLElement {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith("on") && typeof v === "function") e.addEventListener(k.slice(2).toLowerCase(), v as EventListener);
+    else e.setAttribute(k, v === true ? "" : String(v));
+  }
+  for (const c of children) if (c !== null && c !== undefined && c !== false) e.append(c);
+  return e;
+}
+
+/** A drawn mark. */
+export function mark(tone: Tone | "fold"): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 12 12", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  svg.innerHTML = MARK_PATHS[tone];
+  return svg;
+}
+
+/** The whole of a view: a centred column of a readable width. Every box starts with one. */
+export const page = (...children: Child[]) => el("div", { class: "ui-page" }, el("div", { class: "ui-col" }, ...children));
+
+/** What the screen is for: its heading, and one short line under it. */
+export const head = (title: string, lead?: Child) => el("div", { class: "ui-head" }, el("h2", {}, title), lead ? el("p", { class: "ui-lead" }, lead) : null);
+
+/** A status in words, with a drawn mark, so it never rests on colour alone. */
+export const status = (tone: Tone, words: string) => el("span", { class: `ui-status ${tone}` }, mark(tone), words);
+
+/** A button. One `primary` per screen: the thing to do next. `link` for a quiet one. */
+export const button = (words: string, onClick: () => unknown, { primary = false, link = false, disabled = false } = {}) =>
+  el("button", { type: "button", class: `ui-btn${primary ? " primary" : ""}${link ? " link" : ""}`, disabled, onClick }, words);
+
+/** A question on the left, its control on the right, a hint under it. The control is given its label's id. */
+export function field(label: string, control: (id: string) => Child, hint?: Child): HTMLElement {
+  const id = `ui-${Math.random().toString(36).slice(2, 9)}`;
+  return el("div", { class: "ui-field" }, el("label", { class: "ui-label", for: id, id: `${id}-label` }, label), el("span", {}, control(id)), hint ? el("span", { class: "ui-hint" }, hint) : null);
+}
+
+/** A list: one panel, a hairline between its rows. */
+export const list = (...rows: Child[]) => el("div", { class: "ui-list" }, ...rows);
+
+/**
+ * One thing in a list: its status first, then what it is, and its figure or
+ * a button on the right. With `onToggle` the whole row opens, and `body`
+ * shows inside it while `open`. A click in `aside` doesn't open the row.
+ */
+export function row({ status: s, title, detail, answer, aside, wide = true, open = false, onToggle, body }: { status: Child; title: Child; detail?: Child; answer?: Child; aside?: Child; wide?: boolean; open?: boolean; onToggle?: () => void; body?: Child }): HTMLElement {
+  const opens = !!onToggle;
+  const headRow = el(
+    "div",
+    { class: "ui-row-head", ...(opens ? { role: "button", tabindex: "0", "aria-expanded": String(open), onClick: onToggle, onKeyDown: (e: KeyboardEvent) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onToggle!()) } : {}) },
+    el("span", {}, s),
+    el("span", {}, el("div", { class: "ui-row-title" }, title), detail ? el("div", { class: "ui-row-detail" }, detail) : null),
+    el("span", { class: "ui-row-answer" }, answer),
+    el("span", { class: "ui-row-aside", onClick: (e: Event) => e.stopPropagation() }, aside),
+    el("span", { class: "ui-row-fold" }, opens ? mark("fold") : null),
+  );
+  return el("div", { class: `ui-row${wide ? " wide" : ""}${open ? " open" : ""}` }, headRow, open && body ? el("div", { class: "ui-row-body" }, body) : null);
+}
+
+/** What came of the last thing done, above the list; `bad` when it went wrong. */
+export const notice = (words: Child, bad = false) => el("div", { class: `ui-notice${bad ? " bad" : ""}`, role: "status", "aria-live": "polite" }, el("span", {}, words));
+
+/** How far along, in two stages: finished, and filled in to look over. */
+export function progress(done: number, total: number, words: Child, check = 0): HTMLElement {
+  const pct = (n: number) => (total ? (n / total) * 100 : 0);
+  return el("div", { class: "ui-progress" }, el("span", { class: "ui-bar", role: "progressbar", "aria-valuenow": Math.round(pct(done)), "aria-valuemin": 0, "aria-valuemax": 100 }, el("i", { class: "done", style: `width:${pct(done)}%` }), el("i", { class: "check", style: `width:${pct(check)}%` })), el("span", {}, words));
+}
+
+/** The bar at the foot: what happened or will happen, and the button that does it. `said` when it reports something just done. */
+export const foot = (words: Child, said = false, ...buttons: Child[]) => el("div", { class: "ui-foot", role: "status", "aria-live": "polite" }, el("span", { class: said ? "said" : "" }, words), ...buttons);

@@ -7,9 +7,10 @@ sample to change into your own.
 |---|---|
 | [archipelago.json](archipelago.json) | What a map loads: the server side and the page side |
 | [server.ts](server.ts) | What a plant is, and the action that waters one |
-| [view.ts](view.ts) | The **Plants** view |
-| [plant.ts](plant.ts) | What both sides know |
+| [view.ts](view.ts) | The **Plants** view, built from the map's parts (`sdk/ui.ts`) |
+| [plant.ts](plant.ts) | What both sides know: the type, and when a plant needs water |
 | [test/](test/plugin.test.ts) | Its tests, on a map in memory |
+| [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) | How an AI agent works here: the map's parts and tokens, a design brief, and the impeccable skill for UI work |
 
 In this folder, with the core's `archipelago` command:
 

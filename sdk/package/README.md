@@ -38,7 +38,13 @@ npm test         # its tests
 ```
 
 `new` makes a small working plugin, named after its folder: a type, an
-action, a check and a view in a box. Change it into your own.
+action, a check and a view in a box, built from the map's own parts so it
+looks like the map. Change it into your own. It also writes `AGENTS.md`
+and `CLAUDE.md` for an AI agent working in the folder: use the map's
+parts and tokens, a short design brief, and the
+[impeccable](https://github.com/pbakaus/impeccable) skill for UI work,
+which you install yourself. `npm run check` notes a colour or a font of
+the plugin's own.
 
 ## Your firm's map
 

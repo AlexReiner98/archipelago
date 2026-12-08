@@ -4,6 +4,10 @@
  * even when opened on its own, no network, framed only by the page.
  *
  * - `/@box/frame.js`: the box's side (frame.ts), types stripped.
+ * - `/@box/ui.js` and `/@box/ui.css`: the map's parts for a box
+ *   (sdk/box-ui.ts, types stripped) and their sheet (sdk/ui.ts `UI_CSS`),
+ *   with the style's typeface from `/@box/fonts/`, so a box looks like the
+ *   rest of the map.
  * - `/<plugin>/<path>`: a plugin folder's file, nothing outside the folder.
  *   TypeScript is served with its types stripped, as the page server does.
  *
@@ -19,6 +23,9 @@ import { stripTypeScriptTypes } from "node:module";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boxPolicy } from "../../spec/box.ts";
+import { sheet } from "../../spec/style.ts";
+import { UI_CSS } from "../../sdk/ui.ts";
+import { FACES, fonts } from "../style/tokens.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { refuse } from "../../runtime/guard.ts";
 
@@ -52,6 +59,16 @@ const TYPES: Record<string, string> = {
 /** The box's own side, as a box imports it. */
 export const FRAME = "/@box/frame.js";
 const frameFile = fileURLToPath(new URL("./frame.ts", import.meta.url));
+/** The map's parts for a box, and their sheet. */
+export const UI_JS = "/@box/ui.js";
+export const UI_SHEET = "/@box/ui.css";
+const FONTS = "/@box/fonts/";
+const uiFile = fileURLToPath(new URL("../../sdk/box-ui.ts", import.meta.url));
+const fontDir = fileURLToPath(new URL("../style/fonts/", import.meta.url));
+
+/** The sheet a box links: the style's typeface, a box's page as the map's views are, and the parts. */
+export const boxSheet = (): string =>
+  [fonts(FONTS.slice(0, -1)), sheet("html, body { margin:0; background:var(--bg); color:var(--fg); font:var(--text)/var(--leading) var(--font); }"), sheet(UI_CSS)].join("\n");
 
 const boxServer: Plugin<BoxServerConfig> = {
   id: "box-server",
@@ -78,9 +95,18 @@ const boxServer: Plugin<BoxServerConfig> = {
       } catch {
         return no(400);
       }
+      if (path === UI_SHEET) {
+        res.writeHead(200, { ...head, "content-type": TYPES[".css"]! });
+        return res.end(req.method === "HEAD" ? undefined : boxSheet());
+      }
       let file: string;
       if (path === FRAME) file = frameFile;
-      else {
+      else if (path === UI_JS) file = uiFile;
+      else if (path.startsWith(FONTS)) {
+        const face = FACES.find((f) => FONTS + f.file === path);
+        if (!face) return no(404);
+        file = join(fontDir, face.file);
+      } else {
         const [, name, ...rest] = path.split("/");
         const dir = name ? folders.get(name) : undefined;
         if (!dir || !rest.length) return no(404);
