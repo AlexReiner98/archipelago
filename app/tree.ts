@@ -56,7 +56,7 @@ export interface TreeOptions {
   data: string;
   /** The page's port: the adapter listens one above it, the bridge two. */
   port: number;
-  /** Whether the server writes files outside its data: a connected folder's hooks and MCP server. */
+  /** Whether the server writes files outside its data: a plugin folder's writers that say so. */
   write: boolean;
   /** More origins the page, the adapter and the bridge answer, besides the page's own (a host in front of them). */
   origins?: string[];
@@ -145,17 +145,9 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     { id: "mcp", plugin: "plugins/mcp/index.ts" },
     // Where an item came from: the change that made it, and the run and call it was told in (plugins/origin).
     { id: "origin", plugin: "plugins/origin/index.ts" },
-    // What a person copies to connect Claude Code: the adapter as this machine reaches it. A host in front sets its own.
-    // A folder's sessions are connected from the page, as an item; its files written only by a server that writes and
-    // has no host in front (a host never writes hooks into folders on its own machine). Behind a host, a folder is on a
-    // member's machine: connecting it records whom its runs act for, the member copies the setup there.
-    { id: "connect", plugin: "plugins/connect/index.ts", config: { hook: `http://127.0.0.1:${PAGE + 1}/hook`, mcp: `http://127.0.0.1:${PAGE + 1}/mcp`, writes: write && !hosted, ...(hosted ? { remote: true } : {}), ...(checkout ? { folder: checkout } : {}), ...(map ? { map } : {}) } },
-    {
-      id: "connect-write",
-      plugin: "plugins/connect/write.ts",
-      config: { hook: `http://127.0.0.1:${PAGE + 1}/hook`, mcp: `http://127.0.0.1:${PAGE + 1}/mcp`, ledger: join(data, "connect.json"), ...(map ? { map } : {}) },
-      disabled: !write || hosted,
-    },
+    // What a person copies to connect an AI tool (plugins/connect): the relay's one line, run in the checkout, or behind
+    // a host the adapter's MCP line. Nothing is written into any folder (#129). A host in front sets its own.
+    { id: "connect", plugin: "plugins/connect/index.ts", config: { mcp: `http://127.0.0.1:${PAGE + 1}/mcp`, ...(hosted ? { remote: true } : {}), ...(checkout ? { folder: checkout } : {}) } },
     // Which map, commit and checkout this is, for the page's header. A host in front shows no folder of its machine.
     { id: "serving", plugin: "plugins/serving/index.ts", config: { port: PAGE, ...(map ? { map } : {}), ...(serving.commit ? { commit: serving.commit } : {}), ...(serving.root && !hosted ? { checkout: serving.root } : {}), ...(serving.folders && !hosted ? { folders: serving.folders } : {}), ...(serving.hot && !hosted ? { hot: serving.hot } : {}), ...(!hosted ? { sayCurrent: true } : {}) } },
     // A failure says to look in the server's log: the file a map started with `npm run map` writes. A host in front names no file of its machine.
@@ -168,7 +160,7 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
       ? [{ id: "code", plugin: "plugins/code/hosted.ts", disabled: true }]
       : [
           { id: "code-process", plugin: "plugins/code/process.ts", disabled: true },
-          { id: "code", plugin: "plugins/code/index.ts", config: { allow: ["query", "get"] }, disabled: true },
+          { id: "code", plugin: "plugins/code/index.ts", config: { allow: ["recall", "remember", "forget"] }, disabled: true },
         ]),
     {
       id: "bridge",

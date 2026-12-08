@@ -1,12 +1,13 @@
 /**
- * A Claude Code transcript as numbers, for the hook to send and the
- * transcript plugin to index (plugins/transcript): each record made `slim` (its
+ * A Claude Code transcript as numbers, for the transcript plugin to index
+ * (archipelago-loop's transcript): each record made `slim` (its
  * kind, time, sizes, tool names and token counts; a hook's context by a hash
  * of its start; never text, a path or an address), and read a page at a time
  * from a byte cursor.
  *
- * Plain Node, no imports from the repository: a server elsewhere serves it
- * beside hook.ts (`/slim.ts`), and the hook imports it from beside itself.
+ * Plain Node, no imports from the repository. The hook script that sent its
+ * pages to a map elsewhere went with the hooks (#129); it stays for the
+ * relay to take up.
  */
 import { createHash } from "node:crypto";
 import { open } from "node:fs/promises";

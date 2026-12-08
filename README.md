@@ -43,7 +43,8 @@ More is coming over the next weeks, built on the map in the open.
 - [Node.js](https://nodejs.org/) 22.18 or later (it runs the TypeScript
   directly and keeps the map in Postgres, run in-process by PGlite or on a
   server; no build step).
-- [Claude Code](https://docs.claude.com/en/docs/claude-code), to connect an
+- An AI tool that speaks MCP, such as
+  [Claude Code](https://docs.claude.com/en/docs/claude-code), to connect an
   agent to it.
 
 ```
@@ -62,28 +63,29 @@ it; for a map you mean to keep, set it up as below.
 ## Set it up to keep
 
 The live map is kept in `~/.archipelago/maps/live/`, and the code that
-serves it in a worktree beside your clone, which is the folder your
-sessions report from. Where the clone lives is your choice: clone into a
+serves it in a worktree beside your clone. Where the clone lives is your choice: clone into a
 folder you keep, such as the one you keep code in. Not the system's temp
 folder, a folder an app made for one session, or a Claude Code session's
 own worktree (`.claude/worktrees/`): those go away with the session, and
-the live code and the connected folder with them. `npm run serve` says so
+the live code with them. `npm run serve` says so
 when it starts in one (its map, in `app/.data/`, would go too), and
 `live:setup` refuses one.
 
-Then run the live copy, the one your sessions report to:
+Then run the live copy, the one your AI tools reach:
 
 ```
 cd <the folder you chose>/archipelago
 npm install
 npm link                  # once: the archipelago command, from any folder
-archipelago               # map live set up and running, this folder connected, its page open
+archipelago               # map live set up and running, its page open
+npm run map -- connect --local   # once: every AI tool on this computer reaches your maps
 ```
 
 `archipelago` is safe to run any time, from any folder you work in: it
-sets live up and starts it only when needed, connects that folder, and
-opens the page. After a restart, run it again. A connected session that
-starts while live is down says so in one line. Its steps, one at a time:
+sets live up and starts it only when needed, and opens the page; until
+your AI tools have the relay, it says the line that gives it to them. It
+writes nothing into the folder you are in. After a restart, run it again.
+Its steps, one at a time:
 
 ```
 npm run live:setup        # once: a worktree at main beside this one (../archipelago-live)
@@ -103,66 +105,53 @@ npm run live:stop; npm run live:start
 
 Open the address `live:start` prints (any free port; `live:status` says it
 again). Live runs a fixed commit with hot reload off, keeps its map in
-`~/.archipelago/maps/live/`, outside any checkout, and offers to
-connect the checkout you set it up from (this one, not its own worktree):
-click **Connect Claude Code in archipelago** on the empty map. Sessions
-started in that folder report to it from then on. Edit and test here
+`~/.archipelago/maps/live/`, outside any checkout. Its empty map shows
+the line that connects your AI tools, to run in the checkout you set it up
+from (this one, not its own worktree). Edit and test here
 (`npm run dev` on 5280 never touches live), and move live to new code with
 `npm run promote` ([Live and dev](guide/live-and-dev.md)).
 
 **If an agent sets it up for you,** these are its steps: it asks you where
 your map should live before it clones anything (your choice, not its),
 never works in a folder that goes away, starts live, adds the plugin
-folders you keep (`npm run map -- plugins add <dir> --map live`), and connects that
-folder with `connect.here { folder }` (the page's line does the same). A
-session that began in a temporary folder then tells you to start your
-next session in the clone, since it is the folder that reports to the map.
+folders you keep (`npm run map -- plugins add <dir> --map live`), and
+connects your AI tools with `npm run map -- connect --local` (the page's
+line is the same). Your next session then reaches the map from any folder.
 
-## Connect Claude Code
+## Connect your AI tools
 
-The empty map has one line: **Connect Claude Code in archipelago**. Click
-it, then start a new Claude Code session in this folder, in a terminal or
-the desktop app. Connecting is an item on the map: the history shows it,
-undo takes it back, and **disconnect** beside it takes it out.
+The empty map has one line: `npm run map -- connect --local`. Run it once
+in this folder. It gives every AI tool on this computer (Claude Code, the
+desktop app, Codex, any MCP client) the relay, at user level, which reaches
+the maps served here ([relay](relay/README.md)); `archipelago disconnect`
+takes it out again. Then start a new session, in any folder.
 
-In a terminal you can instead start one session that writes nothing (the
-way under `npm run dev`, which writes no files):
+The session gets the map's tools, `recall`, `remember`, `forget` and `do`, and
+each call shows in Activity live (with the
+[learning loop](https://github.com/AlexReiner98/archipelago-loop) loaded,
+the Context interface shows what it was told too). Give it something to
+keep:
 
-```
-claude --settings plugins/claude-code/settings.json --mcp-config plugins/claude-code/mcp.json
-```
+> Plan the next release of this project, and remember each step on the
+> map, linked in the order they depend on each other.
 
-Either way, its hooks report each prompt, tool call and answer, and its MCP server gives
-the agent the map's tools. Activity shows the run live (with the
-[learning loop](https://github.com/AlexReiner98/archipelago-loop) loaded, the Context interface shows what it was told
-too). Give the session something to plan:
-
-> Plan the next release of this project on the map: each step an item,
-> linked in the order they depend on each other.
-
-The steps appear on the **Landscape** as the agent adds them.
-
-To have every session report, add the hooks to `~/.claude/settings.json`
-and the MCP server to your user config
-([plugins/claude-code](plugins/claude-code/README.md));
+The steps appear on the **Landscape** as the agent remembers them.
 [First run](guide/first-run.md) has more.
 
 ## Your data
 
-- Everything stays on your machine. The hooks post to your own server on
-  `127.0.0.1`, and the server calls nothing outside it: no telemetry, no
-  account.
-- The map is kept in `app/.data/`. Delete that folder and the map is gone.
-- A file outside it is written only once you put it on the map: a folder
-  connected from the page gets the map's hooks and MCP server in its
-  `.claude/settings.local.json` and `.mcp.json`, kept out of git (the
-  [learning loop](https://github.com/AlexReiner98/archipelago-loop), when loaded, also writes the skill and memory
-  files adopted onto the map, and what a context filter leaves out). Each is taken out again, leaving what
-  was there, when it is undone or the server shuts down (Ctrl+C). `npm run dev` writes
-  none of them.
-- Connecting every session adds Archipelago's hooks to
-  `~/.claude/settings.json` and its MCP server to Claude Code's user config,
-  and keeps everything else in them.
+- Everything stays on your machine. Your AI tools reach your own server on
+  `127.0.0.1` through the relay, and the server calls nothing outside it:
+  no telemetry, no account.
+- The map is kept in `~/.archipelago/maps/<name>/` (`app/.data/` for
+  `npm run serve`). Delete that folder and the map is gone.
+- What a connected tool sends the map is only its calls of the map's tools
+  and what it put in them: never your files, prompts or its other work.
+- Nothing is written into a repository. Connecting writes the relay into
+  each AI tool's user-level settings and keeps everything else in them (the
+  [learning loop](https://github.com/AlexReiner98/archipelago-loop), when
+  loaded, also writes the skill and memory files adopted onto the map).
+  `npm run dev` writes none of them.
 
 ## How it is built
 

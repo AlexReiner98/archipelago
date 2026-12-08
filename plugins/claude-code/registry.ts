@@ -1,7 +1,6 @@
 /**
  * Where a map's server is: the registry of servers on this machine, read by
- * the hook script (hook.ts `--map`) and the MCP proxy (proxy.ts) on every
- * call, so a session connected to a map by name follows it to whatever port
+ * the MCP proxy (proxy.ts) on every call, so a session connected to a map by name follows it to whatever port
  * it runs on, and does nothing while it isn't running.
  *
  * - The home: `ARCHIPELAGO_HOME`, else `~/.archipelago`.
@@ -13,8 +12,7 @@
  * - The switch: `<home>/current`, the one map a session given `current`
  *   reaches (`reachOf`), set with `npm run map -- use <name>`.
  *
- * Plain Node, no imports from the repository: hook.ts loads it only when a
- * hook names a map.
+ * Plain Node, no imports from the repository.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -87,8 +85,7 @@ export function adapterOf(name: string, home = homeOf()): string | undefined {
 }
 
 /**
- * The name that follows the switch: a hook (`--map current`) or proxy
- * (`proxy.ts current`) given it reaches whichever map `<home>/current`
+ * The name that follows the switch: a proxy (`proxy.ts current`) given it reaches whichever map `<home>/current`
  * names, read again at every call. Never a map's own name.
  */
 export const CURRENT = "current";
@@ -107,7 +104,7 @@ export function currentOf(home = homeOf()): string | undefined {
 
 /**
  * A map served elsewhere, reached by its address (`<home>/remotes/<name>.json`):
- * its `/mcp` and `/hook` under `url`. The token is never in the file: it is
+ * its `/mcp` under `url`. The token is never in the file: it is
  * read from the variable `token_env` names, at each call.
  */
 export interface Remote {
@@ -180,12 +177,11 @@ export function accountMapOf(name: string, home = homeOf()): { account: Account;
   return undefined;
 }
 
-/** Where a map is reached now: its MCP and hook endpoints, and the token a remote one takes. */
+/** Where a map is reached now: its MCP endpoint, and the token a remote one takes. */
 export interface Reach {
   /** The map's own name (the switch's, for `current`). */
   map: string;
   mcp: string;
-  hook: string;
   token?: string;
   remote?: true;
 }
@@ -203,10 +199,10 @@ export function reachOf(name: string, home = homeOf(), env: Record<string, strin
   if (r) {
     const base = r.url.replace(/\/+$/, "");
     const token = r.token_env ? env[r.token_env] : undefined;
-    return { map, mcp: `${base}/mcp`, hook: `${base}/hook`, ...(token ? { token } : {}), remote: true };
+    return { map, mcp: `${base}/mcp`, ...(token ? { token } : {}), remote: true };
   }
   const held = accountMapOf(map, home);
-  if (held) return { map, mcp: held.map.mcp, hook: `${held.account.url.replace(/\/+$/, "")}/hook`, token: held.account.token, remote: true };
+  if (held) return { map, mcp: held.map.mcp, token: held.account.token, remote: true };
   const a = adapterOf(map, home);
-  return a ? { map, mcp: `${a}/mcp`, hook: `${a}/hook` } : undefined;
+  return a ? { map, mcp: `${a}/mcp` } : undefined;
 }

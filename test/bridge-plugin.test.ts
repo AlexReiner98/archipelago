@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ActionInvoke, ActionList, ActionRefusals } from "../spec/action.ts";
+import type { ActionHintsRead, ActionInvoke, ActionList, ActionRefusals } from "../spec/action.ts";
 import type { GraphRead } from "../spec/graph.ts";
 import type { TypesRead } from "../spec/types.ts";
 import { Runtime, type Context, type Plugin } from "../runtime/core.ts";
@@ -22,7 +22,7 @@ const stub: Plugin = {
     for (const k of ["agent.tree", "exchange.read", "exchange.watch", "exchange.person", "docs.read", "claim.read"]) ctx.provide(k, () => ({}));
   },
 };
-const probe: Plugin = { id: "probe", inject: ["action.invoke", "action.list", "action.refusals", "graph.read", "types.read"], apply() {} };
+const probe: Plugin = { id: "probe", inject: ["action.invoke", "action.list", "action.hints", "action.refusals", "graph.read", "types.read"], apply() {} };
 const modules: Record<string, Plugin> = { graph, action, types, work, links, items, stub, probe, bridge: server as Plugin };
 
 async function setup(plugins: object | null = { wait: 300 }) {
@@ -41,6 +41,7 @@ async function setup(plugins: object | null = { wait: 300 }) {
     url: `http://127.0.0.1:${port}/`,
     invoke: ctx.get<ActionInvoke>("action.invoke"),
     actions: ctx.get<ActionList>("action.list"),
+    hints: ctx.get<ActionHintsRead>("action.hints"),
     refusals: ctx.get<ActionRefusals>("action.refusals"),
     read: ctx.get<GraphRead>("graph.read"),
     types: ctx.get<TypesRead>("types.read"),
@@ -112,6 +113,9 @@ test("a plugin at a distance defines a type, registers an action and refuses a c
     assert.equal((await remote.add("action", { name: "acme.ask", title: "Ask a question", input: { type: "object", properties: { q: { type: "string" } }, required: ["q"] } })).error, undefined);
     assert.match((await remote.add("action", { name: "items.sneak", title: "x" })).error ?? "", /acme may only register actions named acme\./);
     assert.equal(s.actions.list().find((a) => a.name === "acme.ask")?.plugin, "acme");
+    // Hints (edition 22) cross the bridge as booleans; anything else is left out, and none is said for an action without.
+    assert.equal((await remote.add("action", { name: "acme.peek", title: "Peek", readOnly: true, destructive: "very" })).error, undefined);
+    assert.deepEqual(s.hints.hints(["acme.peek", "acme.ask"]), [{ readOnly: true }, {}]);
     // A check on its type.
     assert.equal((await remote.add("check", { name: "question", types: ["acme.rfi"] })).error, undefined);
 

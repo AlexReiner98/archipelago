@@ -11,12 +11,10 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
-import { addRemote, claim, defaultMap, freePort, holdPort, letPortGo, nameFrom, release, remotes, removeRemote, reporting, servers, snapshot, useMap } from "../scripts/maps.ts";
+import { addRemote, claim, defaultMap, freePort, holdPort, letPortGo, nameFrom, release, remotes, removeRemote, servers, snapshot, useMap } from "../scripts/maps.ts";
 import { remember, remembered } from "../runtime/folders.ts";
-import { saveLedger } from "../plugins/project-files/write.ts";
 import { adapterOf, currentFile, currentOf, entryOf, reachOf, serverFile, type Served } from "../plugins/claude-code/registry.ts";
 import { proxy } from "../plugins/claude-code/proxy.ts";
-import { wanted } from "../plugins/connect/here.ts";
 import { foldersOf, hotOf, lineOf } from "../plugins/serving/view.ts";
 // @ts-expect-error: plain JavaScript, read before any TypeScript runs; no types of its own.
 import { newEnough } from "../bin/node-min.mjs";
@@ -40,7 +38,7 @@ const put = (e: Served) => {
 };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** A fake adapter: answers /hook and /mcp, and records what it was sent. */
+/** A fake adapter: answers /mcp, and records what it was sent. */
 async function adapter(sessionId = "s1") {
   const seen: { path: string; body: any; session?: string; auth?: string }[] = [];
   const known = new Set<string>();
@@ -54,7 +52,6 @@ async function adapter(sessionId = "s1") {
     const session = req.headers["mcp-session-id"] as string | undefined;
     const auth = req.headers.authorization;
     seen.push({ path: req.url!, body, ...(session ? { session } : {}), ...(auth ? { auth } : {}) });
-    if (req.url === "/hook") return res.end(JSON.stringify({ heard: sessionId }));
     if (session && !known.has(session)) {
       res.statusCode = 404;
       return res.end("{}");
@@ -76,20 +73,6 @@ async function adapter(sessionId = "s1") {
     server.close(() => ok());
     server.closeAllConnections();
   }) };
-}
-
-/** Runs the hook script for a map, as a connected folder's hook would. */
-function hook(map: string, input: object, env: Record<string, string> = {}): Promise<{ out: string; code: number | null }> {
-  return new Promise((ok) => {
-    const child = spawn(process.execPath, [join(root, "plugins", "claude-code", "hook.ts"), "--map", map], {
-      env: { ...process.env, ARCHIPELAGO_HOME: home, ARCHIPELAGO_TRANSCRIPT: "off", ARCHIPELAGO_TOKEN: "", ...env },
-      windowsHide: true,
-    });
-    let out = "";
-    child.stdout.on("data", (c) => (out += c));
-    child.on("exit", (code) => ok({ out, code }));
-    child.stdin.end(JSON.stringify(input));
-  });
 }
 
 /** Starts app/server.ts for a map; resolves with its registry entry once its page answers, or its exit and output. */
@@ -207,19 +190,6 @@ test("a server on fixed ports that are taken says so in one line, and writes not
   }
 });
 
-test("ls names the folders that report to a map, read from the ledger its writer keeps", async () => {
-  const data = join(home, "maps", "reported");
-  const proj = join(home, "reporting-proj");
-  mkdirSync(join(proj, ".claude"), { recursive: true });
-  // The ledger as the connect writer saves it.
-  await saveLedger(join(data, "connect.json"), {
-    [join(proj, ".claude", "settings.local.json")]: { entries: [] },
-    [join(proj, ".mcp.json")]: { entries: [] },
-  });
-  assert.deepEqual(reporting(data), [proj]);
-  assert.deepEqual(reporting(join(home, "maps", "none")), [], "no ledger: none");
-});
-
 test("sync with no map named says what it sends and what undo leaves, and sends nothing", async () => {
   const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", join(root, "scripts", "archipelago.ts"), "sync"], { cwd: root, env: { ...process.env, ARCHIPELAGO_HOME: home } });
   let out = "";
@@ -237,15 +207,24 @@ test("the archipelago command says which Node it needs", () => {
   assert.equal(newEnough("20.19.0"), false);
 });
 
-test("go with map live running sets nothing up again: it connects the folder it is run in and says where live is", async () => {
+test("go with map live running sets nothing up again: it says where live is, and how to connect the AI tools here", async () => {
   const live = await serveMap("live");
   assert.ok(live.served, live.out);
   const proj = join(home, "proj");
   mkdirSync(proj, { recursive: true });
+  // Its own user folder: go reads ~/.claude/settings.json for old hooks (relay/unhook.ts).
+  const user = join(home, "user");
+  mkdirSync(user, { recursive: true });
+  // A folder connected before #129, its hook still there.
+  const old = join(home, "old-proj");
+  mkdirSync(join(old, ".claude"), { recursive: true });
+  const hooked = join(old, ".claude", "settings.local.json");
+  writeFileSync(hooked, JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command: 'node "/home/me/archipelago/plugins/claude-code/hook.ts" --map live' }] }] } }));
+  writeFileSync(join(home, "maps", "live", "connect.json"), JSON.stringify({ files: { [hooked]: { entries: [] } } }));
   const go = (...args: string[]) =>
     new Promise<{ code: number | null; out: string }>((ok) => {
       let out = "";
-      const child = spawn(process.execPath, [join(root, "bin", "archipelago.mjs"), "go", "--no-open", ...args], { cwd: proj, env: { ...process.env, ARCHIPELAGO_HOME: home, INIT_CWD: "" }, windowsHide: true });
+      const child = spawn(process.execPath, [join(root, "bin", "archipelago.mjs"), "go", "--no-open", ...args], { cwd: proj, env: { ...process.env, ARCHIPELAGO_HOME: home, HOME: user, USERPROFILE: user, INIT_CWD: "" }, windowsHide: true });
       child.stdout.on("data", (c) => (out += c));
       child.stderr.on("data", (c) => (out += c));
       // A go that hangs ends at a minute, and fails the test with what it said.
@@ -259,17 +238,23 @@ test("go with map live running sets nothing up again: it connects the folder it 
       });
     });
   const page = `map live: http://127.0.0.1:${live.served.port}/app/`;
-  // A server that writes no files can't connect a folder: said in one line, and go still says where live is.
+  // No AI tool here has the relay yet: go says the one line that gives it, and writes nothing into the folder (#129).
   const r = await go();
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /not connected: This server writes no files/);
+  assert.match(r.out, /No AI tool here reaches your maps yet: .*connect --local/);
   assert.ok(r.out.includes(page), r.out);
   assert.doesNotMatch(r.out, /live worktree|testing|npm ci/, "nothing set up again");
-  // Run inside the checkout that serves live: never connected.
-  const own = await go("--folder", root);
-  assert.equal(own.code, 0, own.out);
-  assert.doesNotMatch(own.out, /connected|not connected/);
-  assert.ok(own.out.includes(page));
+  assert.equal(existsSync(join(proj, ".mcp.json")), false, "nothing written into the folder");
+  assert.equal(existsSync(join(proj, ".claude")), false);
+  // The old hook is taken out, once.
+  assert.match(r.out, /took 1 old Archipelago hook \(SessionStart\) out of .*settings\.local\.json/);
+  assert.deepEqual(JSON.parse(readFileSync(hooked, "utf8")), {});
+  // --no-connect: not a word of it.
+  const quiet = await go("--no-connect");
+  assert.equal(quiet.code, 0, quiet.out);
+  assert.doesNotMatch(quiet.out, /connect --local/);
+  assert.doesNotMatch((await go()).out, /old Archipelago hook/, "a second pass takes nothing");
+  assert.ok(quiet.out.includes(page));
 });
 
 test("the registry refuses a second claim on a running map and takes over one whose process is gone", () => {
@@ -331,31 +316,6 @@ test("two servers taking over the same abandoned hold at once: only one gets it"
   assert.equal(readFileSync(file, "utf8"), String(process.ppid), "the other server still holds it");
   assert.equal(existsSync(`${file}.999999`), false, "no takeover left behind");
   letPortGo(5600, process.ppid, home);
-});
-
-test("a connected session's hook follows its map to a new port, and says nothing while it is down", async () => {
-  const map = "moving";
-  assert.deepEqual((await hook(map, { hook_event_name: "UserPromptSubmit", session_id: "x", cwd: home })), { out: "", code: 0 });
-  // But a session starting while it is down hears one line, with the command that starts it.
-  const start = await hook(map, { hook_event_name: "SessionStart", source: "startup", session_id: "x", cwd: home });
-  assert.equal(start.code, 0);
-  const said = JSON.parse(start.out);
-  assert.match(said.systemMessage, /^Map moving isn't running.*archipelago/);
-  assert.equal(said.hookSpecificOutput.hookEventName, "SessionStart");
-  assert.deepEqual(await hook(map, { hook_event_name: "SessionStart", source: "resume", session_id: "x", cwd: home }), { out: "", code: 0 }, "a resumed session: nothing");
-  const one = await adapter("one");
-  put(entry(map, one.page));
-  assert.match((await hook(map, { hook_event_name: "UserPromptSubmit", session_id: "x", cwd: home })).out, /"one"/);
-  const two = await adapter("two");
-  put(entry(map, two.page));
-  assert.match((await hook(map, { hook_event_name: "UserPromptSubmit", session_id: "x", cwd: home })).out, /"two"/);
-  assert.equal(one.seen.length, 1);
-  assert.equal(two.seen.length, 1);
-  // Its process gone: nothing, exit 0.
-  put(entry(map, two.page, 999999));
-  assert.deepEqual((await hook(map, { hook_event_name: "UserPromptSubmit", session_id: "x", cwd: home })), { out: "", code: 0 });
-  await one.close();
-  await two.close();
 });
 
 test("the MCP proxy follows its map to a new port, opening a new session there with the client's initialize", async () => {
@@ -421,43 +381,13 @@ test("the switch names one map: kept here or remote, refused otherwise, and neve
   const file = readFileSync(join(home, "remotes", "far.json"), "utf8");
   assert.deepEqual(JSON.parse(file), { url: "https://maps.example.org", token_env: "FAR_TOKEN" });
   assert.deepEqual(useMap("far", home), { ok: true, was: "second", remote: true });
-  assert.deepEqual(reachOf("current", home, { FAR_TOKEN: "t0ken" }), { map: "far", mcp: "https://maps.example.org/mcp", hook: "https://maps.example.org/hook", token: "t0ken", remote: true });
-  assert.deepEqual(reachOf("far", home, {}), { map: "far", mcp: "https://maps.example.org/mcp", hook: "https://maps.example.org/hook", remote: true }, "its variable unset: no token");
+  assert.deepEqual(reachOf("current", home, { FAR_TOKEN: "t0ken" }), { map: "far", mcp: "https://maps.example.org/mcp", token: "t0ken", remote: true });
+  assert.deepEqual(reachOf("far", home, {}), { map: "far", mcp: "https://maps.example.org/mcp", remote: true }, "its variable unset: no token");
   assert.deepEqual(remotes(home).map((r) => r.map), ["far"]);
   // Forgetting the current remote leaves no map current, rather than a name that leads nowhere.
   assert.equal(removeRemote("far", home), true);
   assert.equal(currentOf(home), undefined);
   assert.equal(removeRemote("far", home), false);
-});
-
-test("a hook connected to current follows the switch from one map to the next, and says when none is current", async () => {
-  rmSync(currentFile(home), { force: true });
-  const start = await hook("current", { hook_event_name: "SessionStart", source: "startup", session_id: "x", cwd: home });
-  assert.match(JSON.parse(start.out).systemMessage, /^No map is current.*npm run map -- use/);
-  const a = await adapter("a");
-  const b = await adapter("b");
-  kept("hook-a");
-  kept("hook-b");
-  put(entry("hook-a", a.page));
-  put(entry("hook-b", b.page));
-  useMap("hook-a", home);
-  assert.match((await hook("current", { hook_event_name: "UserPromptSubmit", session_id: "x", cwd: home })).out, /"a"/);
-  useMap("hook-b", home);
-  assert.match((await hook("current", { hook_event_name: "UserPromptSubmit", session_id: "x", cwd: home })).out, /"b"/);
-  assert.deepEqual([a.seen.length, b.seen.length], [1, 1]);
-  // The current map stopped: the line names it.
-  put(entry("hook-b", b.page, 999999));
-  assert.match(JSON.parse((await hook("current", { hook_event_name: "SessionStart", source: "startup", session_id: "x", cwd: home })).out).systemMessage, /^Map hook-b isn't running/);
-  // A remote one: its /hook, with the token from its variable.
-  const far = await adapter("far");
-  addRemote("hook-far", `http://127.0.0.1:${far.port}`, "HOOK_FAR_TOKEN", home);
-  useMap("hook-far", home);
-  assert.match((await hook("current", { hook_event_name: "UserPromptSubmit", session_id: "x", cwd: home }, { HOOK_FAR_TOKEN: "t0ken" })).out, /"far"/);
-  assert.equal(far.seen[0]!.auth, "Bearer t0ken");
-  removeRemote("hook-far", home);
-  await a.close();
-  await b.close();
-  await far.close();
 });
 
 test("the MCP proxy connected to current opens a session on the map the switch moves to, a remote one with its token", async () => {
@@ -499,17 +429,6 @@ test("the header says whether its map is the current one", () => {
   assert.match(other.title, /Not the current map\. Connected sessions report to live\. To move them here, run: npm run map -- use try/);
   assert.match(lineOf({ ...a, switch: {} })!.title, /No map is current/);
   assert.equal(lineOf(a)!.current, undefined, "a server that doesn't say the switch: nothing about it");
-});
-
-test("a folder connected to a map by name holds the map's name, never a port", () => {
-  const repo = { hooks: { SessionStart: [{ hooks: [{ type: "command", command: "x" }] }], PreToolUse: [{ matcher: "*", hooks: [{ type: "http", url: "x" }] }] } };
-  const w = wanted(repo, { hook: "http://127.0.0.1:5301/hook", mcp: "http://127.0.0.1:5301/mcp", command: 'node "/home/me/code/plugins/claude-code/hook.ts" --map live', byMap: { map: "live", proxy: "/home/me/code/plugins/claude-code/proxy.ts" } });
-  const text = JSON.stringify(w);
-  assert.doesNotMatch(text, /5301/);
-  assert.ok(w.settings.filter((e) => "at" in e && e.at[0] === "hooks").every((e) => JSON.stringify(e).includes('"type":"command"')));
-  assert.deepEqual(w.mcp[0], { at: ["mcpServers"], key: "archipelago", value: { type: "stdio", command: "node", args: ["/home/me/code/plugins/claude-code/proxy.ts", "live"] } });
-  // Without a map, as before: the adapter's address.
-  assert.match(JSON.stringify(wanted(repo, { hook: "http://127.0.0.1:5181/hook", mcp: "http://127.0.0.1:5181/mcp", command: "c" }).mcp), /5181/);
 });
 
 test("the header says the map in words, commit and checkout on hover", () => {

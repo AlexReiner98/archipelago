@@ -78,7 +78,7 @@ test("words: each answer says what is known, and never more", () => {
 const BASE = "mem:/plugins/";
 const RUN = "run-1";
 const AGENT = { id: "claude-code", kind: "agent" as const };
-const TELL = "tool:mcp__archipelago__tell";
+const TELL = "tool:mcp__archipelago__remember";
 const ALL = ["graph", "action", "types", "work", "question", "record", "actor", "links", "items", "schema", "history", "sync", "exchange", "agent", "host", "mcp", "origin", "fake", "probe"];
 
 async function setup(ids = ALL) {
@@ -127,8 +127,9 @@ async function setup(ids = ALL) {
     /** What an adapter records of a call. */
     record: (run: string, place: string, output: Json, over: { input?: Json; ok?: boolean } = {}) =>
       agentIn(run).act({ run, place, time: new Date().toISOString(), kind: "tool", by: "agent", input: over.input ?? { said: "private words" }, output, ok: over.ok ?? true }),
-    tell: async (input: Json, run: string | undefined = RUN) => {
-      const out = await act("mcp.tell", input, run);
+    /** An item remembered in a run, as the remember tool makes it. */
+    tell: async (input: { said: string }, run: string | undefined = RUN) => {
+      const out = await act("mcp.remember", { title: input.said, text: input.said }, run);
       return { id: out.output.id as string, change: out.change as string };
     },
     of: async (item: string) => (await act("origin.of", { item })).output as Origin,
@@ -152,7 +153,7 @@ test("origin.of: a told claim's run and call, by both ids in its result, with no
 
     const before = (await s.act("history.state", {})).output;
     const got = await s.of(one.id);
-    assert.deepEqual([got.state, got.run, got.made?.change, got.made?.action, got.made?.actor, got.edited], ["call", RUN, one.change, "mcp.tell", AGENT, false]);
+    assert.deepEqual([got.state, got.run, got.made?.change, got.made?.action, got.made?.actor, got.edited], ["call", RUN, one.change, "mcp.remember", AGENT, false]);
     assert.deepEqual([got.call?.place, got.call?.seq], [TELL, 6], "the fifth act, after the run's begin");
     assert.doesNotMatch(JSON.stringify(got), /private/, "no reason, basis, input, output or title");
     assert.deepEqual((await s.act("history.state", {})).output, before, "nothing was written");
@@ -166,7 +167,7 @@ test("origin.of: a told claim's run and call, by both ids in its result, with no
   }
 });
 
-test("origin.of: a call through the act tool counts, and a copy of it in a replay's run never does", async () => {
+test("origin.of: an older map's tell, or act with mcp.tell, counts, and a copy in a replay's run never does", async () => {
   const s = await setup();
   try {
     await s.begin();
@@ -180,6 +181,11 @@ test("origin.of: a call through the act tool counts, and a copy of it in a repla
     await s.record(RUN, "tool:mcp__archipelago__act", JSON.stringify({ output: { id: told.id }, change: told.change }), { input: { action: "mcp.tell" } });
     const got = await s.of(told.id);
     assert.deepEqual([got.state, got.run, got.call?.place], ["call", RUN, "tool:mcp__archipelago__act"]);
+
+    // The tell tool itself, as a run before #129 called it.
+    const older = await s.tell({ said: "older words" });
+    await s.record(RUN, "tool:mcp__archipelago__tell", JSON.stringify(older));
+    assert.deepEqual([(await s.of(older.id)).state, (await s.of(older.id)).call?.place], ["call", "tool:mcp__archipelago__tell"]);
   } finally {
     await s.close();
   }
@@ -205,9 +211,9 @@ test("origin.of: a run with no saved events, a tell outside a run, and one made 
     const lost = await s.tell({ said: "private words" }, "run-gone");
     assert.deepEqual([(await s.of(lost.id)).state, (await s.of(lost.id)).run, (await s.of(lost.id)).read], ["run", "run-gone", { events: 0, whole: true }]);
 
-    const alone = (await s.act("mcp.tell", { said: "private words" })).output.id;
+    const alone = (await s.act("mcp.remember", { title: "private words", text: "private words" })).output.id;
     const a = await s.of(alone);
-    assert.deepEqual([a.state, a.run, a.made?.action], ["other", undefined, "mcp.tell"]);
+    assert.deepEqual([a.state, a.run, a.made?.action], ["other", undefined, "mcp.remember"]);
 
     const made = (await s.act("items.create", { type: "record", title: "private words", fields: { kind: "said" } }, RUN)).output.id;
     const m = await s.of(made);

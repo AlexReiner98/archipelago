@@ -95,6 +95,14 @@ A refusal says, in words, what the roles the caller is in would need:
 "“Approve an invoice” is for Approvers, on any invoice, when amount under
 10,000." It never names a role the caller is not in, or an item.
 
+Before any input (`action.may`, edition 22), the guard answers the same
+way: an action no grant holds, or a caller who runs any, nothing; one a
+grant of the caller's names, yes, with where and when in the grant's words
+("on any invoice, when amount under 10,000", "on what you were lent")
+unless one of their grants holds everywhere and always; one held from
+them, no, in the refusal's words. An agent lent less than `edit` has none
+of its person's grants of actions here either.
+
 What an action run under its grant writes is not checked against the
 caller's levels: its target and condition were checked before it ran, and
 the action writes as it says. Rules still apply. Share's own actions
@@ -221,28 +229,51 @@ share it, and so add people to it. A map's config may name agents that act
 for a person without a link (`agents`): the server names Claude Code on its
 own machine for the person at it.
 
-An agent's run in a connected folder acts for the person who connected it
-(decided 7 Dec 2026), with their rights and no more (edition 20):
+An agent's run in a connected folder acted for the person who connected it
+(decided 7 Dec 2026, edition 20). Connected folders went with the hooks
+(#129): nothing makes a connection or its agent now, and nothing asks
+which agent a folder's run acts as. The `acts_for` lendings made with them stay on the map
+until revoked, and removing the person from the map (`signin.remove`)
+still takes away every `acts_for` that leads to them.
 
-- A connection has an agent of its own, `agent:<connection>`. Connecting a
-  folder writes an `acts_for` from it to whoever connects, in the same
-  change set: undone like any, seen by the person. An agent that connects
-  a folder lends it its own rights, which are its person's at most.
-- A run in the folder acts as that agent, asked once a run of the plugin
-  that keeps connections (`connect.runs_as`). A run a host in front names a
-  person for acts so only in a folder whose agent acts for that person
-  alone; anywhere else it acts for no one, never as the agent the config
-  lends the person at the machine. Two people's folders of the same name
-  are each their own.
-- Taken away, it ends at once: disconnecting the folder takes the lending
-  away, as `share.revoke` of it does, and removing the person from the map
-  (`signin.remove`) takes away every `acts_for` that leads to them.
-- A run in a folder connected before connections had agents, or in none,
-  on the server's own machine, acts for the person at it, as before.
+An MCP session's agent is the client's name only for a request from the
+server's own machine with no person named; through a host in front, it is
+`<client>:<person>`, or `<client>:unnamed` with no person, and acts for no
+one until it is lent rights.
 
-Shares given to a folder's agent itself (`shared_with`, `member_of`) add
-to what its runs may, as they would to any agent's: that is sharing, by
-someone who may share.
+### A person's AI client (edition 22, proposed)
+
+A session a host names a person for gets that person's rights on its first
+call, through a declared action run as the person: `share.agent {client}`
+makes the agent `<client>:<person>` (the person's id without `person:`)
+and an `acts_for` from it to them, with no `can`, `until` or `on`, in one
+change set by them. So it has their rights exactly, never more: their
+shares, groups and roles, grants of actions included, and rules bind it as
+they bind everyone.
+
+- **Once.** An agent of that name the person made already is left as it
+  is: what they narrowed or took back stands for every later session. An
+  agent of that name someone else made is refused (`share.not_yours`), not
+  taken over.
+- **Narrowed** with `share.act_for`: given for an agent that already acts
+  for the caller, it changes that lending to the one given (what isn't
+  given is taken off it), rather than adding a second, which would give
+  the wider of the two.
+- **Taken back** with `share.revoke`: it ends at once, and the next
+  session isn't lent again. Undoing the first lending takes the agent away
+  with it, and its next session lends again.
+- **Seen** by its person: `share.agents {}` gives the agents that act for
+  the caller, each with `can`, `until` (and whether it has `ended`) and
+  `on`, and their clients they took their rights back from; an agent the
+  caller can't see is named only by its id.
+
+The host's own link of a computer to an account (its device link) says who
+the person is; it doesn't lend rights. Revoking the link stops the client
+reaching the map at all; Your agents narrows what it may do there.
+
+Shares given to an agent itself (`shared_with`, `member_of`) add to what
+its runs may, as they would to any agent's: that is sharing, by someone
+who may share.
 
 The exchange needs nothing more: a run is its person's, and
 `exchange.person` gives each person only their own runs (edition 17). An

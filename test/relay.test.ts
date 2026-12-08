@@ -201,7 +201,7 @@ test("a computer is linked once the person approves: pending and slow down are w
   assert.equal(accounts(home).length, 1);
 
   // The map is reached by name, with the account's token, from any relay.
-  assert.deepEqual(reachOf("pat-s-map", home), { map: "pat-s-map", mcp: `${HOSTED}/mcp/pat-s-map`, hook: `${HOSTED}/hook`, token: "tok-1", remote: true });
+  assert.deepEqual(reachOf("pat-s-map", home), { map: "pat-s-map", mcp: `${HOSTED}/mcp/pat-s-map`, token: "tok-1", remote: true });
   assert.equal(accountMapOf("someone-elses", home), undefined);
 
   // A refresh keeps the host's list; a revoked token says so.

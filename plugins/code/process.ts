@@ -83,7 +83,7 @@ const proc: Plugin = {
   effects: [
     {
       does: "Starts a Node process for each script. A script can use the network, so it can change things outside the map.",
-      starts: "When an agent with Claude Code's hooks calls the code tool.",
+      starts: "When an agent calls the code tool on this map, in a call the server can make as its own.",
       undo: "no",
     },
   ],

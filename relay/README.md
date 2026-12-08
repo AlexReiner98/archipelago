@@ -23,6 +23,7 @@ AI tool ─ stdio ─▶ relay (in the session's folder)
 | [relay.ts](relay.ts) | The MCP server: records the session, routes each message through [proxy.ts](../plugins/claude-code/proxy.ts) |
 | [accounts.ts](accounts.ts) | Linking this computer to an account on a host by device code; the account kept in `<home>/accounts/<host>.json`, readable by its owner only |
 | [tools.ts](tools.ts) | The AI tools found here and the one entry each gets; what was written kept in `<home>/installed.json`, for `disconnect` |
+| [unhook.ts](unhook.ts) | The hooks connect wrote before #129, taken out once, by `connect` and `go` ([below](#old-hooks)) |
 
 ## Repositories, not folders
 
@@ -101,14 +102,44 @@ files, by name.
    | Claude Code (terminal and desktop app) | the `claude` command | `claude mcp add --scope user archipelago` |
    | Codex | `~/.codex` | `[mcp_servers.archipelago]` in `config.toml`, between two marked lines |
    | Cursor | `~/.cursor` | `mcpServers.archipelago` in `mcp.json` |
-   | Gemini CLI | `~/.gemini` | `mcpServers.archipelago` in `settings.json` |
+   | Gemini CLI | `~/.gemini` | `mcpServers.archipelago` in its settings.json |
 
    An `archipelago` entry that isn't its own is left as it is, and said. Run
    again, it changes nothing.
 3. With no default map yet, the account's first map becomes it.
+4. Takes out the hooks connect wrote before #129 ([Old hooks](#old-hooks)),
+   unless `--no-tools`.
 
 It writes into no repository. The host's side of the link is in
 `archipelago-hosted`.
+
+## Old hooks
+
+Before #129, connecting a folder wrote the map's hooks into its
+`.claude/settings.local.json`, and the served script's one-line setup wrote
+them into `~/.claude/settings.json`. Those hooks run
+plugins/claude-code/hook.ts, which is gone, or post to an adapter's
+`/hook`, which no longer answers. `archipelago connect` (unless
+`--no-tools`) and `archipelago go` (unless `--no-connect`) take them out
+([unhook.ts](unhook.ts)):
+
+- **Where**: the settings of each folder a map connected, read from the
+  map's connect ledger (connect.json in `<home>/maps/<map>/`), and the
+  user-level `~/.claude/settings.json`.
+- **What**: only a `command` hook that runs our hook.ts
+  (plugins/claude-code/hook.ts or .archipelago/hook.ts), and an `http`
+  hook posting to `/hook` on this computer (127.0.0.1, localhost, ::1).
+  A group, an event or `hooks` left empty goes with them; every other key
+  and hook stays.
+- **Backup**: each file changed is copied first to
+  `<home>/backups/unhook-<time>/`, with where.json naming where each copy
+  came from. Each file changed is said, with how many hooks, their events
+  and where the copy is.
+- **Again**: a file with nothing of ours isn't touched, so a second run
+  changes nothing and says nothing. A file that holds ours but isn't JSON
+  is left as it is, and said.
+
+The ledgers themselves stay as they are.
 
 ## Accounts
 

@@ -2,8 +2,11 @@
  * The action plugin: the one way anyone changes anything. Provides
  * action.register, action.list, action.invoke, action.attest (edition
  * 11: a change on a test's word), action.refusals (edition 13: the
- * record of every refused call) and action.guard (edition 20: checks a
- * call passes before it runs) (spec/action.md), and is the only plugin
+ * record of every refused call), action.guard (edition 20: checks a
+ * call passes before it runs) and action.may (edition 22: whether the
+ * caller may run an action, from what the guards say), action.hints
+ * (edition 22: the hints each action was declared with) (spec/action.md),
+ * and is the only plugin
  * given graph.commit. An input that doesn't fit its action's schema is
  * refused with how to fix it (input.ts, edition 11).
  *
@@ -12,7 +15,8 @@
  * writes, with the actions it calls, is one change set, committed when the
  * outermost action returns, or nothing at all.
  */
-import type { ActionAttest, ActionContext, ActionDef, ActionGuard, ActionInfo, ActionInvoke, ActionList, ActionRefusals, ActionRegister, GuardCall, Outcome } from "../../spec/action.ts";
+import type { ActionAttest, ActionContext, ActionDef, ActionGuard, ActionInfo, ActionInvoke, ActionHintsRead, ActionList, ActionMay, ActionRefusals, ActionRegister, GuardCall, HintedActionDef, May, MayCall, Outcome } from "../../spec/action.ts";
+import { LIMIT_MAX } from "../../spec/graph.ts";
 import type { Fact } from "../../spec/changeset.ts";
 import type { Actor, Authority, Caller, Dispose, Json, Refusal } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
@@ -68,6 +72,8 @@ const action: Plugin<ActionConfig> = {
     const actions = new Map<string, Registered>();
     /** Checks every outermost call passes before its action runs (edition 20). */
     const guards = new Set<(call: GuardCall) => void | Promise<void>>();
+    /** What each guard says of an action before its input is given (edition 22), for action.may. */
+    const mays = new Set<(call: MayCall) => May | undefined | Promise<May | undefined>>();
     const watchers = new Set<() => void>();
     const changed = () => {
       for (const on of [...watchers]) {
@@ -171,11 +177,62 @@ const action: Plugin<ActionConfig> = {
     };
 
     ctx.provide<ActionGuard>("action.guard", (_caller, from) => ({
-      guard(check): Dispose {
+      guard(check, may): Dispose {
         return from.effect(() => {
           guards.add(check);
-          return () => guards.delete(check);
+          if (may) mays.add(may);
+          return () => {
+            guards.delete(check);
+            if (may) mays.delete(may);
+          };
         });
+      },
+    }));
+
+    // The hints each action was declared with (edition 22), only as booleans.
+    ctx.provide<ActionHintsRead>("action.hints", () => ({
+      hints: (names) =>
+        names.slice(0, LIMIT_MAX).map((name) => {
+          const r = actions.get(name);
+          if (!r) return null;
+          const d = r.def as HintedActionDef<any, any>;
+          return {
+            ...(typeof d.readOnly === "boolean" ? { readOnly: d.readOnly } : {}),
+            ...(typeof d.destructive === "boolean" ? { destructive: d.destructive } : {}),
+          };
+        }),
+    }));
+
+    // Whether the caller may run each action, before its input is given: no if a guard says no, else yes, narrowed by
+    // each where. A guard that can't say (it throws) is taken as no, in its own words.
+    ctx.provide<ActionMay>("action.may", (caller: Caller) => ({
+      async may(names) {
+        const out: (May | null)[] = [];
+        for (const name of names.slice(0, LIMIT_MAX)) {
+          const r = actions.get(name);
+          if (!r) {
+            out.push(null);
+            continue;
+          }
+          const where: string[] = [];
+          let no: May | undefined;
+          for (const m of [...mays]) {
+            let said: May | undefined;
+            try {
+              said = await m({ action: name, title: r.def.title, caller });
+            } catch (err) {
+              said = { may: false, why: refusalOf(err, name).message };
+            }
+            if (!said) continue;
+            if (!said.may) {
+              no = said;
+              break;
+            }
+            if (said.where) where.push(said.where);
+          }
+          out.push(no ?? (where.length ? { may: true, where: where.join("; and ") } : { may: true }));
+        }
+        return out;
       },
     }));
 

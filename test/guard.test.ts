@@ -96,16 +96,15 @@ async function load(plugin: Plugin, keys: readonly string[], config: Record<stri
   return { port, close: () => loader.apply([]) };
 }
 
-test("the adapter's /hook, /mcp and /health refuse a foreign Host or Origin; Claude Code's own requests go through", async () => {
+test("the adapter's /mcp and /health refuse a foreign Host or Origin; Claude Code's own requests go through", async () => {
   const { port, close } = await load(claudeCode, ["agent.run", "agent.tree", "action.invoke", "action.list", "exchange.read", "exchange.append"], access);
   try {
     await cases(port, "/health");
     // A cross-site simple POST (text/plain, no preflight) is refused before its body is read.
-    await cases(port, "/hook", "POST", "{}");
     await cases(port, "/mcp", "POST", JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }));
-    // With no Origin, a hook is read: this one is told what it lacks.
-    const hook = await call(port, "/hook", { "content-type": "application/json" }, "POST", "{}");
-    assert.equal(hook.status, 400);
+    // With no Origin, a client's call is read.
+    const ping = await call(port, "/mcp", { "content-type": "application/json" }, "POST", JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }));
+    assert.equal(ping.status, 200);
   } finally {
     await close();
   }

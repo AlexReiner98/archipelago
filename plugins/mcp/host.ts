@@ -1,8 +1,8 @@
 /**
  * `mcp.host`: an MCP server a harness adapter runs, which other plugins add
- * tools to. The adapter provides it (Claude Code's serves `/mcp` beside its
- * hooks) and knows the harness: what a tool is called there, and which run
- * a call belongs to. A tool knows neither: it gets the run, if one is known.
+ * tools to. The adapter provides it (plugins/claude-code serves `/mcp`) and
+ * knows the client: what a tool is called there, and which run a call
+ * belongs to. A tool knows neither: it gets the run, if one is known.
  *
  * A plugin-own key, like `verdict.read`: the mcp plugin and the adapters agree
  * on it here. A candidate for the spec once a second adapter provides it.
@@ -20,17 +20,11 @@ export interface ToolRun {
   agent: AgentRun;
   invoke: ActionInvoke;
   /**
-   * True only when the call's own tool use id is one Claude Code's PreToolUse
-   * hook saw, used once. Never for a run that was guessed, an MCP session or an
-   * inner call: a tool that needs the hooks refuses without it.
-   */
-  hooked?: boolean;
-  /**
    * Calls another tool this host serves, in the same run: its places are
    * reached and it is recorded, as a call of its own. One at a time, in the
    * order made. Every failure is answered as `isError`; it never rejects. It
-   * works until the call this was handed to is over. Absent when the run was
-   * guessed, and in an inner call: calls don't nest.
+   * works until the call this was handed to is over. Absent in an inner
+   * call: calls don't nest.
    */
   call?(tool: string, args: { [key: string]: Json }): Promise<InnerResult>;
 }
@@ -50,21 +44,38 @@ export interface ToolResult {
 export type InnerResult = ToolResult & { said?: string };
 
 export interface ToolDef {
-  /** Short, unique on the host: `get`. */
+  /** Short, unique on the host: `recall`. */
   name: string;
   /** Said to the agent in the tool list; read each time the list is asked for. */
   description(): string | Promise<string>;
   inputSchema: { [key: string]: Json };
   /** The shape of the JSON in a result's `text`. Not in the tool list yet. */
   outputSchema?: { [key: string]: Json };
+  /**
+   * MCP's hints about what a call does, sent in the tool list: a client may run a read-only tool without asking,
+   * and ask before one that changes or retires things. Hints, not guarantees. Absent: a client assumes it may write.
+   */
+  annotations?: ToolHints;
   /** `run` is absent when the host can't tell whose call it is. */
   call(args: { [key: string]: Json }, run: ToolRun | undefined): Promise<ToolResult>;
+}
+
+/** MCP's tool annotations (2025-06-18): what a call does, for a client deciding whether to ask the person first. */
+export interface ToolHints {
+  /** Changes nothing. */
+  readOnlyHint?: boolean;
+  /** May change or retire what is there (true), rather than only add (false). Read only when it doesn't read only. */
+  destructiveHint?: boolean;
+  /** The same call twice does no more than once. */
+  idempotentHint?: boolean;
+  /** Reaches outside the map (the web, other systems). */
+  openWorldHint?: boolean;
 }
 
 export interface McpHost {
   /** Which harness serves it: `claude-code`. */
   harness: string;
-  /** The place where the agent is about to call a tool of this host: `tool:mcp__archipelago__get`. */
+  /** The place where the agent is about to call a tool of this host: `tool:mcp__archipelago__recall`. */
   place(tool: string): Place;
   /** Serves a tool, as the calling plugin's; a taken name is refused. */
   add(def: ToolDef): Dispose;

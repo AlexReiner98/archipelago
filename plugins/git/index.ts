@@ -155,8 +155,8 @@ const git: Plugin<GitConfig> = {
     ctx.get<AgentFacts>("agent.facts").source({
       name: "repo",
       async facts(info) {
-        // A remote the run's start gave (the hook read it where the session runs): used as it is, so a
-        // server that can't see the folder still finds the repo item. Else git reads the folder here.
+        // A remote the run's start gave: used as it is, so a server that can't see the folder still finds
+        // the repo item. Else git reads the folder here.
         // So is a branch it gave: git reads the folder only for what the start didn't say.
         const given = givenRemote(info.facts?.remote);
         const givenBranch = typeof info.facts?.branch === "string" && info.facts.branch ? info.facts.branch : undefined;

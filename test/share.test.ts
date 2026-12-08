@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ActionInvoke, ActionRefusals, Outcome } from "../spec/action.ts";
+import type { ActionInvoke, ActionMay, ActionRefusals, Outcome } from "../spec/action.ts";
 import type { Committed, Fact } from "../spec/changeset.ts";
 import type { Actor, Json } from "../spec/common.ts";
 import type { GraphRead, GraphWatch, Item } from "../spec/graph.ts";
@@ -23,9 +23,9 @@ import record from "../plugins/record/index.ts";
 import role, { ADMIN } from "../plugins/role/index.ts";
 import rule from "../plugins/rule/index.ts";
 import share from "../plugins/share/index.ts";
-import connect from "../plugins/connect/index.ts";
 import { holds, sayWhen } from "../plugins/share/when.ts";
 import { sayRole, sayWho } from "../plugins/share/view.ts";
+import { sayAgent, type Agents } from "../plugins/share/agents-view.ts";
 import { sayMembers, whenOf } from "../plugins/role/view.ts";
 import { sightOf } from "../plugins/share/sight-view.ts";
 import type { PluginDoc } from "../plugins/docs/read.ts";
@@ -41,13 +41,14 @@ const TESS = "person:tess@example.org";
 const UMA = "person:uma@example.org";
 const HELPER = "agent:sam-helper";
 
-const person = (id: string): Actor => ({ id, kind: id.startsWith("agent:") ? "agent" : "person" });
+/** A person is `person:<email>`; anything else here is an agent: `agent:<name>`, or a person's AI client `<client>:<email>`. */
+const person = (id: string): Actor => ({ id, kind: id.startsWith("person:") ? "person" : "agent" });
 
 /** The plugins, with share's owners as given; a probe that writes raw facts as whoever it is told. */
-async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, string>, more: { connect?: boolean } = {}) {
+async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, string>) {
   const probe: Plugin = {
     id: "probe",
-    inject: ["action.invoke", "action.register", "action.refusals", "graph.read", "graph.watch", "types.define"],
+    inject: ["action.invoke", "action.register", "action.refusals", "action.may", "graph.read", "graph.watch", "types.define"],
     apply(ctx) {
       // Northwind's invoices: a kind of work with an amount and a client.
       ctx.get<{ flavour(d: unknown): void }>("types.define").flavour({ name: "invoice", base: "work", doc: "A bill.", fields: { amount: { kind: "number" }, client: { kind: "text" } } });
@@ -102,15 +103,13 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
       });
     },
   };
-  const modules: Record<string, Plugin> = { graph, action, types, work, record, actor, links, items, share, role, rule, history, probe, asks, connect };
-  const ids0 = ["graph", "action", "types", "work", "record", "actor", "links", "items", "share", "role", "rule", "history", "probe", "asks", ...(more.connect ? ["connect"] : [])];
+  const modules: Record<string, Plugin> = { graph, action, types, work, record, actor, links, items, share, role, rule, history, probe, asks };
+  const ids0 = ["graph", "action", "types", "work", "record", "actor", "links", "items", "share", "role", "rule", "history", "probe", "asks"];
   const tree: Entry[] = ids0.map((id) => ({
     id,
     plugin: `${id}.ts`,
     ...(id === "share" && owners ? { config: { owners, ...(agents ? { agents } : {}) } } : {}),
     ...(id === "role" && owners ? { config: { admin: true } } : {}),
-    // Behind a host: each member's folders are on their own machine, recorded, never written here.
-    ...(id === "connect" ? { config: { remote: true } } : {}),
   }));
   const rt = new Runtime();
   const errors: unknown[] = [];
@@ -122,7 +121,7 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
   assert.deepEqual(loader.status().filter((s) => s.state !== "active"), []);
   const as = (id: string) => loader.fiber("probe")!.ctx.intercept({ actor: person(id) });
   const invoke = (id: string, a: string, input: unknown): Promise<Outcome> =>
-    as(id).get<ActionInvoke>("action.invoke").invoke({ action: a, input: input as Json, authority: { of: id.startsWith("agent:") ? "agent" : "human", basis: "test" }, reason: `test: ${a}` });
+    as(id).get<ActionInvoke>("action.invoke").invoke({ action: a, input: input as Json, authority: { of: id.startsWith("person:") ? "human" : "agent", basis: "test" }, reason: `test: ${a}` });
   const ok = async (id: string, a: string, input: unknown) => {
     const r = await invoke(id, a, input);
     assert.ok(r.ok, JSON.stringify(r));
@@ -133,6 +132,8 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
     return r.ok ? "ok" : r.refused.code;
   };
   const read = (id: string) => as(id).get<GraphRead>("graph.read");
+  /** Whether a person may run actions, before any input (action.may). */
+  const may = (id: string, names: string[]) => as(id).get<ActionMay>("action.may").may(names);
   /** What a person's watch hears, from now on. */
   const hears = (id: string) => {
     const heard: Committed[] = [];
@@ -143,13 +144,7 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
   const can = (who: string, ids: string[]) => loader.fiber("asks")!.ctx.intercept({ actor: person(who) }).get<ShareCan>("share.can").can(ids);
   /** The same tree without share, and what asks it. */
   const unshare = () => loader.apply(tree.filter((e) => e.id !== "share" && e.id !== "role" && e.id !== "rule" && e.id !== "asks"));
-  /** What the adapter asks, as a plugin: which agent a run in this folder, for this person, acts as. */
-  const runsAs = async (folder: string, person?: string): Promise<string | undefined> => {
-    const r = await loader.fiber("probe")!.ctx.get<ActionInvoke>("action.invoke").invoke({ action: "connect.runs_as", input: { folder, ...(person ? { person } : {}) }, authority: { of: "agent", basis: "test" }, reason: "test" });
-    assert.ok(r.ok, JSON.stringify(r));
-    return ((r as Extract<Outcome, { ok: true }>).output as { agent?: string }).agent;
-  };
-  return { as, invoke, ok, refused, read, hears, ids, can, unshare, runsAs, errors, stop: () => loader.apply([]) };
+  return { as, invoke, ok, refused, read, may, hears, ids, can, unshare, errors, stop: () => loader.apply([]) };
 }
 
 const node = (id: string, type: string, title: string, more: Record<string, Json> = {}): Fact[] => [
@@ -465,60 +460,6 @@ test("agents the config names act for their person: an agent on the machine has 
   }
 });
 
-test("a member's connected folder: its runs act for them, see and do what they may and no more; another's, or a lent one, never", async () => {
-  const m = await setup([OLIVE], undefined, { connect: true });
-  try {
-    await northwind(m);
-    const FOLDER = String.raw`C:\Users\me\northwind`;
-    // Sam connects a folder on his own computer: the connection, its agent, and the agent acting for him, in one set.
-    const out = (await m.ok(SAM, "connect.here", { folder: FOLDER })) as { connection: string; agent: string };
-    const agent = out.agent;
-    assert.equal(agent, `agent:${out.connection}`);
-    const [lent] = (await m.read(SAM).links(agent, { type: "acts_for", dir: "out" })).items;
-    assert.equal(lent?.to, SAM, "Sam sees whom his folder's runs act for");
-    assert.deepEqual(await m.ok(SAM, "connect.folder", { folder: FOLDER }), { folder: FOLDER, connected: true, writes: true, connection: out.connection, acts_for: SAM, acts_for_name: "sam", acts_for_you: true });
-    // The adapter's question: a run of Sam's in that folder, or below it, acts as the agent; Tess's there, as no one.
-    assert.equal(await m.runsAs("c:/users/me/northwind/src", SAM), agent);
-    assert.equal(await m.runsAs(FOLDER, TESS), undefined);
-    assert.equal(await m.runsAs(String.raw`C:\Users\me\elsewhere`, SAM), undefined);
-    assert.equal(await m.refused(SAM, "connect.runs_as", { folder: FOLDER }), "connect.plugins_only", "only the adapter asks");
-    // What it sees and may do is Sam's, no more.
-    assert.deepEqual(m.ids(await m.read(agent).get(FOUR)), m.ids(await m.read(SAM).get(FOUR)));
-    assert.deepEqual(await m.can(agent, ["r_val", "r_h_sam", "w_books", "w_plan"]), ["see", "see", null, null]);
-    assert.equal(await m.refused(agent, "items.set", { id: "r_val", fields: { value: 1 } }), "share.denied");
-    assert.equal(await m.refused(agent, "share.grant", { item: "r_h_sam", to: TESS, can: "see" }), "share.denied");
-    // Tess connects a folder of the same name on her machine: hers, apart. Her run there acts for her.
-    const tess = (await m.ok(TESS, "connect.here", { folder: FOLDER })) as { agent: string };
-    assert.notEqual(tess.agent, agent);
-    assert.equal(await m.runsAs(FOLDER, TESS), tess.agent);
-    assert.deepEqual(m.ids(await m.read(tess.agent).get(FOUR)), ["r_val", null, "r_h_tess", null]);
-    // Someone lends the agent more (Olive, the owner, her own rights): it no longer acts for Sam alone, so his runs act for no one.
-    const { link: more } = (await m.ok(OLIVE, "share.act_for", { agent })) as { link: string };
-    assert.equal(await m.runsAs(FOLDER, SAM), undefined, "a run never gains more than its person has");
-    await m.ok(OLIVE, "share.revoke", { link: more });
-    assert.equal(await m.runsAs(FOLDER, SAM), agent);
-    // Disconnected: the lending goes with it, and the agent sees nothing. Undone, it is back.
-    const away = await m.invoke(SAM, "connect.away", { folder: FOLDER });
-    assert.ok(away.ok, JSON.stringify(away));
-    assert.equal(await m.runsAs(FOLDER, SAM), undefined);
-    assert.deepEqual(m.ids(await m.read(agent).get(FOUR)), [null, null, null, null]);
-    await m.ok(SAM, "history.undo", { change: (away as { change: string }).change });
-    assert.equal(await m.runsAs(FOLDER, SAM), agent);
-    assert.deepEqual(m.ids(await m.read(agent).get(FOUR)), m.ids(await m.read(SAM).get(FOUR)));
-    // Sam takes the lending away himself (share.revoke): its runs act for no one, at once.
-    const [again] = (await m.read(SAM).links(agent, { type: "acts_for", dir: "out" })).items;
-    await m.ok(SAM, "share.revoke", { link: again!.id });
-    assert.equal(await m.runsAs(FOLDER, SAM), undefined);
-    assert.deepEqual(m.ids(await m.read(agent).get(FOUR)), [null, null, null, null]);
-    // A folder named as no full path is refused, in words.
-    assert.equal(await m.refused(SAM, "connect.here", { folder: "northwind" }), "connect.folder");
-    assert.equal(await m.refused(SAM, "connect.here", { folder: "C:\\" }), "connect.folder");
-    assert.deepEqual(m.errors, []);
-  } finally {
-    await m.stop();
-  }
-});
-
 test("lending as someone with no node of their own (the person at a map without sign-in) makes it with the link", async () => {
   const m = await setup(null);
   try {
@@ -715,6 +656,7 @@ test("grants on actions: Approvers approve under 10,000, refused over it in thei
     await invoices(m);
     // Before any grant names it, anyone who sees the invoice may run it.
     assert.equal(await m.refused(ARI, "probe.pay", { id: "w_inv7" }), "ok");
+    assert.deepEqual(await m.may(ARI, ["probe.approve", "probe.nothing"]), [{ may: true }, null], "no grant holds it yet; no such action");
     const approvers = (await m.ok(OLIVE, "role.make", {
       title: "Approvers",
       grants: [
@@ -728,6 +670,11 @@ test("grants on actions: Approvers approve under 10,000, refused over it in thei
     const big = await m.invoke(ARI, "probe.approve", { id: "i_big" });
     assert.ok(!big.ok && big.refused.code === "share.denied", JSON.stringify(big));
     assert.equal(big.refused.message, "“Approve an invoice” is for Approvers, on any invoice, when amount under 10,000.");
+    // Before any input: Ari may approve where the grant says, in its words; Sam may not, in the refusal's.
+    assert.deepEqual(await m.may(ARI, ["probe.approve", "probe.pay"]), [{ may: true, where: "on any invoice, when amount under 10,000" }, { may: true }]);
+    const [samMay] = await m.may(SAM, ["probe.approve"]);
+    assert.ok(samMay && !samMay.may && /you are in none of them/.test(samMay.why) && !/Approvers/.test(samMay.why), JSON.stringify(samMay));
+    assert.deepEqual(await m.may(OLIVE, ["probe.approve", "share.grant"]), [{ may: true }, { may: true }], "the owner, and share's own actions");
     // Held: Sam is in no role that grants it, and is told so without a role's name.
     const sam = await m.invoke(SAM, "probe.approve", { id: "r_h_sam" });
     assert.ok(!sam.ok && /you are in none of them/.test(sam.refused.message) && !/Approvers/.test(sam.refused.message), JSON.stringify(sam));
@@ -746,8 +693,10 @@ test("grants on actions: Approvers approve under 10,000, refused over it in thei
     await m.ok(OLIVE, "probe.facts", { facts: node(AGENT, "actor", "Ari's agent", { kind: "agent", status: "active" }) });
     await m.ok(ARI, "share.act_for", { agent: AGENT, can: "see" });
     assert.equal(await m.refused(AGENT, "probe.approve", { id: "i_small" }), "share.denied");
+    assert.equal((await m.may(AGENT, ["probe.approve"]))[0]?.may, false, "may says so before any input");
     await m.ok(ARI, "share.act_for", { agent: AGENT, can: "edit" });
     assert.equal(await m.refused(AGENT, "probe.approve", { id: "i_small" }), "ok");
+    assert.deepEqual(await m.may(AGENT, ["probe.approve"]), [{ may: true, where: "on any invoice, when amount under 10,000" }]);
     assert.deepEqual(m.errors, []);
   } finally {
     await m.stop();
@@ -964,4 +913,130 @@ test("the Roles view's words: members, and a condition from its form", () => {
   assert.deepEqual(whenOf("client", "in", "c_acme, c_bolt"), { client: { in: ["c_acme", "c_bolt"] } });
   assert.deepEqual(whenOf("client", "in", "$my.clients"), { client: { in: "$my.clients" } });
   assert.equal(whenOf("", "<", "1"), undefined);
+});
+
+/** Sam's AI client, as the Claude Code adapter names a session the host names Sam for. */
+const SAMS_CLIENT = "claude-code:sam@example.org";
+
+test("a person's AI client: lent their rights on its first call, once; narrowed in place; taken back, it stays back; undone, gone", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    // Before: it acts for no one, and can't be lent rights, since it isn't on the map.
+    assert.deepEqual(m.ids(await m.read(SAMS_CLIENT).get(FOUR)), [null, null, null, null]);
+    assert.equal(await m.refused(SAM, "share.act_for", { agent: SAMS_CLIENT }), "share.not_an_actor");
+    // Its first call: made and lent Sam's rights, by Sam, in one change set. It reads as Sam does, no more.
+    const first = await m.invoke(SAM, "share.agent", { client: "claude-code" });
+    assert.ok(first.ok, JSON.stringify(first));
+    const made = first.output as { agent: string; link: string; made: boolean };
+    assert.equal(made.agent, SAMS_CLIENT);
+    assert.equal(made.made, true);
+    assert.deepEqual(m.ids(await m.read(SAMS_CLIENT).get(FOUR)), m.ids(await m.read(SAM).get(FOUR)));
+    assert.deepEqual(await m.can(SAMS_CLIENT, FOUR), await m.can(SAM, FOUR));
+    const [agent, lent] = await m.read(SAM).get([SAMS_CLIENT, made.link]);
+    assert.equal(agent?.fields.title, "sam's claude-code");
+    assert.deepEqual([lent?.fields.from, lent?.fields.to, lent?.fields.can], [SAMS_CLIENT, SAM, undefined], "his rights, all of them");
+    // Its next sessions: nothing changes.
+    assert.deepEqual((await m.ok(SAM, "share.agent", { client: "claude-code" })) as unknown, { agent: SAMS_CLIENT, made: false });
+    // Never more than his: what he can't change, it can't; what he can, it can, in its own name.
+    assert.equal(await m.refused(SAMS_CLIENT, "items.set", { id: "r_val", fields: { value: 1 } }), "share.denied");
+    assert.equal(await m.refused(SAMS_CLIENT, "share.grant", { item: "r_h_sam", to: TESS, can: "see" }), "share.denied");
+    // Narrowed: the same lending changes, so it is narrower, not one more beside it.
+    const narrowed = (await m.ok(SAM, "share.act_for", { agent: SAMS_CLIENT, can: "see", on: ["r_h_sam"] })) as { link: string };
+    assert.equal(narrowed.link, made.link);
+    assert.equal((await m.read(SAM).links(SAMS_CLIENT, { type: "acts_for", dir: "out" })).items.length, 1);
+    assert.deepEqual(m.ids(await m.read(SAMS_CLIENT).get(["r_h_sam", "r_val"])), ["r_h_sam", null]);
+    assert.deepEqual(await m.can(SAMS_CLIENT, ["r_h_sam"]), ["see"]);
+    // And widened again: what isn't given is taken off.
+    await m.ok(SAM, "share.act_for", { agent: SAMS_CLIENT, can: "edit" });
+    assert.deepEqual(m.ids(await m.read(SAMS_CLIENT).get(["r_h_sam", "r_val"])), ["r_h_sam", "r_val"]);
+    // The Agents view's list: his client, what it may do.
+    const mine = (await m.ok(SAM, "share.agents", {})) as unknown as Agents;
+    const row = mine.agents.find((a) => a.id === SAMS_CLIENT)!;
+    assert.deepEqual([row.name, row.client, row.link, row.can], ["sam's claude-code", "claude-code", made.link, "edit"]);
+    assert.ok(mine.agents.some((a) => a.id === HELPER), "and the agent Olive's map lent his rights to");
+    assert.equal(((await m.ok(TESS, "share.agents", {})) as unknown as Agents).agents.length, 0, "only his own");
+    // Taken back: it acts for no one, and its next first call doesn't lend again.
+    await m.ok(SAM, "share.revoke", { link: made.link });
+    assert.deepEqual(m.ids(await m.read(SAMS_CLIENT).get(FOUR)), [null, null, null, null]);
+    assert.deepEqual((await m.ok(SAM, "share.agent", { client: "claude-code" })) as unknown, { agent: SAMS_CLIENT, made: false });
+    assert.deepEqual(m.ids(await m.read(SAMS_CLIENT).get(FOUR)), [null, null, null, null]);
+    const back = ((await m.ok(SAM, "share.agents", {})) as unknown as Agents).agents.find((a) => a.id === SAMS_CLIENT)!;
+    assert.equal(back.link, undefined, "listed, lending nothing");
+    // Lent again from the view, as he chooses.
+    await m.ok(SAM, "share.act_for", { agent: SAMS_CLIENT, can: "see" });
+    assert.deepEqual(m.ids(await m.read(SAMS_CLIENT).get(["r_h_sam"])), ["r_h_sam"]);
+    assert.deepEqual(m.errors, []);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("a person's AI client: only a person gives theirs; another's squatted name isn't taken over; the first lending undone is gone", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    assert.equal(await m.refused(HELPER, "share.agent", { client: "claude-code" }), "share.no_one", "an agent gives no one rights");
+    assert.equal(await m.refused(SAM, "share.agent", { client: "Claude Code" }), "share.client");
+    assert.equal(await m.refused(SAM, "share.agent", { client: "a:b" }), "share.client");
+    // Tess puts an agent named for Uma's client on the map first: Uma's client isn't given Uma's rights through it.
+    await m.ok(TESS, "probe.facts", { facts: node("claude-code:uma@example.org", "actor", "Uma's claude-code", { kind: "agent", status: "active" }) });
+    assert.equal(await m.refused(UMA, "share.agent", { client: "claude-code" }), "share.not_yours");
+    assert.deepEqual(m.ids(await m.read("claude-code:uma@example.org").get(["r_h_uma"])), [null]);
+    // Undoing the first lending takes the agent away with it.
+    const first = await m.invoke(SAM, "share.agent", { client: "claude-code" });
+    assert.ok(first.ok && first.committed, JSON.stringify(first));
+    await m.ok(SAM, "history.undo", { change: first.committed!.id });
+    assert.deepEqual(m.ids(await m.read(OLIVE).get([SAMS_CLIENT])), [null]);
+    assert.deepEqual(m.ids(await m.read(SAMS_CLIENT).get(["r_h_sam"])), [null]);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("a person's AI client: roles, grants on actions and rules hold for it exactly as for them", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    await invoices(m);
+    const approvers = (await m.ok(OLIVE, "role.make", {
+      title: "Approvers",
+      grants: [
+        { can: "see", on: { kind: "invoice" }, when: { amount: { "<": 10_000 } } },
+        { can: "probe.approve", on: { kind: "invoice" }, when: { amount: { "<": 10_000 } } },
+      ],
+    })).role as string;
+    await m.ok(OLIVE, "role.join", { actor: SAM, role: approvers });
+    await m.ok(SAM, "share.agent", { client: "claude-code" });
+    // Sight through his role: the same invoices as Sam.
+    assert.deepEqual(m.ids(await m.read(SAMS_CLIENT).get(INVOICES)), m.ids(await m.read(SAM).get(INVOICES)));
+    assert.deepEqual(m.ids(await m.read(SAMS_CLIENT).get(INVOICES)), ["i_small", null, null]);
+    // A grant of an action: it approves what Sam may, and is refused over it in the same words.
+    assert.equal(await m.refused(SAMS_CLIENT, "probe.approve", { id: "i_small" }), "ok");
+    const [him, it] = [await m.invoke(SAM, "probe.approve", { id: "i_big" }), await m.invoke(SAMS_CLIENT, "probe.approve", { id: "i_big" })];
+    assert.ok(!him.ok && !it.ok && him.refused.code === it.refused.code, JSON.stringify([him, it]));
+    // Lent below edit, it has his sight but not his grants of actions.
+    await m.ok(SAM, "share.act_for", { agent: SAMS_CLIENT, can: "see" });
+    assert.equal(await m.refused(SAMS_CLIENT, "probe.approve", { id: "i_small" }), "share.denied");
+    await m.ok(SAM, "share.act_for", { agent: SAMS_CLIENT });
+    // A rule binds it as it binds everyone.
+    const says = "Nothing is approved this week.";
+    await m.ok(OLIVE, "rule.make", { says, applies: "probe.approve", on: { kind: "invoice" }, when: {} });
+    const paid = await m.invoke(SAMS_CLIENT, "probe.approve", { id: "i_small" });
+    assert.ok(!paid.ok && paid.refused.code === "rule.refused" && paid.refused.message === says, JSON.stringify(paid));
+    // Out of the role: what it gave his client goes with it.
+    await m.ok(OLIVE, "role.leave", { actor: SAM, role: approvers });
+    assert.deepEqual(m.ids(await m.read(SAMS_CLIENT).get(INVOICES)), [null, null, null]);
+    assert.deepEqual(m.errors, []);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("the Agents view's words: what each agent may do, ended, taken back", () => {
+  assert.equal(sayAgent({ id: "a", name: "a", link: "l", can: "share" }), "Does what you may, sharing included");
+  assert.equal(sayAgent({ id: "a", name: "a", link: "l", can: "edit" }), "Sees and changes what you may, and shares nothing");
+  assert.equal(sayAgent({ id: "a", name: "a", link: "l", can: "see", on: 2 }), "Sees what you may, on 2 items and what is in them");
+  assert.match(sayAgent({ id: "a", name: "a", link: "l", can: "see", until: "2020-01-01", ended: true }), /^Worked for you until /);
+  assert.equal(sayAgent({ id: "a", name: "a" }), "Works for no one: you took your rights back");
 });

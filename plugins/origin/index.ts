@@ -1,8 +1,9 @@
 /**
  * The origin plugin, server side: where an item came from. The action
  * `origin.of` finds the change that first made it, in the journal
- * (`history.list`), and, when `mcp.tell` made it in a run, the call in that
- * run's events (`exchange.read`).
+ * (`history.list`), and, when `mcp.remember` (or, on an older map,
+ * `mcp.tell`) made it in a run, the call in that run's events
+ * (`exchange.read`).
  *
  * The run is the one the journal names, never one found by its calls: a
  * replay's run holds a copy of them. The call is the one whose result names
@@ -26,7 +27,8 @@ import { EVENTS_MAX, firstMade, isTell, JOURNAL_MAX, type JournalEntry } from ".
 
 /** The actions that bring items in from another map or file: their change sets don't name the first run. */
 const COPIES = ["sync.apply", "interchange.import"];
-const TELL = "mcp.tell";
+/** The actions an agent makes an item with in a run: `mcp.tell` is the older tools' (#129). */
+const TOLD = ["mcp.remember", "mcp.tell"];
 /** What an item says. A change to anything else, such as its status, isn't an edit. */
 const SAYS = ["title", "note", "value"];
 const JOURNAL_PAGE = 100;
@@ -96,7 +98,7 @@ const origin: Plugin = {
       name: "origin.of",
       title: "Where an item came from",
       doc:
-        "The change that first made an item, who made it and how; when tell made it in a run, that run and the call. `state`: call, run (the call wasn't found: `read` says how much was looked through), " +
+        "The change that first made an item, who made it and how; when remember made it in a run, that run and the call. `state`: call, run (the call wasn't found: `read` says how much was looked through), " +
         "copied (by a sync or an import: the first run isn't in the copy), other, or unknown (`why`). `edited`: its title, note or value has changed since. Where it was made, not what it rests on. Ids, times and who only, no words. Writes nothing.",
       input: { type: "object", properties: { item: { type: "string", description: "An item's id." } }, required: ["item"] },
       async run({ item }: { item: Id }, call: ActionContext) {
@@ -120,7 +122,7 @@ const origin: Plugin = {
           ...(now ? { edited: SAYS.some((f) => !same(now.fields[f], then.get(f))) } : {}),
         };
         if (COPIES.includes(action)) return answer({ state: "copied", ...about });
-        if (action !== TELL || !run) return answer({ state: "other", ...about, ...(run ? { run } : {}) });
+        if (!TOLD.includes(action) || !run) return answer({ state: "other", ...about, ...(run ? { run } : {}) });
         const found = await callIn(run, item, first.id);
         return answer({ state: found.call ? "call" : "run", ...about, run, ...found });
       },

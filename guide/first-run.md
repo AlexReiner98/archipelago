@@ -38,31 +38,29 @@ app made for one session, or a session's own worktree.
 - Nothing is locked. Every change is an action, and `history.undo` takes
   any one back.
 
-## Connect Claude Code
+## Connect your AI tools
 
-A map with no run opens on an empty canvas, with one line: **Connect Claude
-Code in <folder>**. Click it, start a new Claude Code session in the folder
-(a terminal or the desktop app), and the first run shows as it begins. It
-puts the map's hooks and MCP server into the folder's
-`.claude/settings.local.json` and `.mcp.json`, kept out of git, as a
-`connection` item on the map: undo, **disconnect**, or shutting the server
-down (Ctrl+C) takes them out; after a crash, they stay until it next starts. Under `npm run dev`, which writes no files, the line is
-instead the one session that writes nothing:
+A map with no run opens on an empty canvas, with one card: **Connect your
+AI tools**. On a map on this computer it is one line to run once in the
+checkout:
 
 ```
-claude --settings plugins/claude-code/settings.json --mcp-config plugins/claude-code/mcp.json
+npm run map -- connect --local
 ```
 
-A session that connected without the hooks (only the MCP server) is told so
-by the map, and asks you to restart it with them.
+It gives every AI tool here (Claude Code, the desktop app, Codex, any MCP
+client) the relay, in its user-level settings, never in a repository
+([relay](../relay/README.md)); `archipelago disconnect` takes it out. A map
+elsewhere shows its MCP address instead, with a token where it takes one.
+Start a new session, in any folder, and the first run shows as it begins.
 
-The session's hooks report each prompt, tool call and answer to the
-adapter, and its MCP server gives the agent the map's tools. Open
-**Activity**: the run appears live, with what it changed. With the
-learning loop (`archipelago-loop`) loaded, the **Context interface** shows what the map
+The session gets the map's tools, `recall`, `remember`, `forget` and `do`, and
+sends the map only those calls and what it put in them. Open **Activity**:
+the run appears live, with what it changed. With the learning loop
+(`archipelago-loop`) loaded, the **Context interface** shows what the map
 said to it and where.
 [plugins/claude-code/README.md](../plugins/claude-code/README.md) has the
-details, and how to report every session.
+details.
 
 ## Next
 

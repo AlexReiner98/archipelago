@@ -6,12 +6,9 @@ import { Loader, type Entry } from "../runtime/loader.ts";
 import action from "../plugins/action/index.ts";
 import graph from "../plugins/graph/index.ts";
 import types from "../plugins/types/index.ts";
-import connect, { folderSession, localCommand, MAKE_TOKEN, SETUP } from "../plugins/connect/index.ts";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
-import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { EVENTS, FOLDER, install, sends, setup, TOKEN, withToken, type Setup } from "../plugins/connect/setup.ts";
+import connect, { CHECKOUT, MAKE_TOKEN, SETUP } from "../plugins/connect/index.ts";
+import { readFileSync } from "node:fs";
+import { LOCAL, sends, setup, TOKEN, withToken, type Setup } from "../plugins/connect/setup.ts";
 import { runName } from "../plugins/connect/view.ts";
 
 const BASE = "mem:/plugins/";
@@ -45,41 +42,41 @@ async function setupTree(config: Record<string, unknown>) {
 }
 
 const call = (invoke: ActionInvoke, name: string) => invoke.invoke({ action: name, input: {}, authority: { of: "human", basis: "test" }, reason: "test" });
+/** What an action answered; it throws when it was refused. */
+const out = async (invoke: ActionInvoke, name: string) => {
+  const o = await call(invoke, name);
+  if (!o.ok) throw new Error(o.refused.message);
+  return o.output;
+};
 
-test("the setup names this server's adapter, with every hook through the command", () => {
-  const s = setup({ hook: "http://127.0.0.1:5181/hook", mcp: "http://127.0.0.1:5181/mcp", command: "node hook.ts http://127.0.0.1:5181/hook", token: false });
+test("the setup is this server's MCP line, and on a checkout the line that connects every AI tool: never a hook", () => {
+  const s = setup({ mcp: "http://127.0.0.1:5181/mcp", token: false, folder: "/home/me/archipelago" });
   assert.equal(s.mcp, "claude mcp add --scope user --transport http archipelago http://127.0.0.1:5181/mcp");
-  const parsed = JSON.parse(s.hooks);
-  assert.deepEqual(Object.keys(parsed.hooks), [...EVENTS]);
-  assert.equal(parsed.hooks.PreToolUse[0].matcher, "*");
-  assert.equal(parsed.hooks.Stop[0].matcher, undefined);
-  assert.equal(parsed.hooks.Stop[0].hooks[0].command, "node hook.ts http://127.0.0.1:5181/hook");
-  assert.equal(parsed.env, undefined);
-  assert.ok(!s.hooks.includes(TOKEN) && !s.mcp.includes(TOKEN));
+  assert.deepEqual(s.local, { line: LOCAL, folder: "/home/me/archipelago" });
+  assert.ok(!s.mcp.includes(TOKEN));
+  assert.doesNotMatch(JSON.stringify(s), /hook/i, "nothing of hooks is left in it (#129)");
+  assert.equal(setup({ mcp: "https://map.example/mcp", token: true }).local, undefined, "a map elsewhere: no line for this computer");
 });
 
-test("before connecting, the page says what the hooks send, where, and that undo can't take it back", () => {
-  const local = sends("http://127.0.0.1:5181/hook");
+test("before connecting, the page says what a tool sends, where: only its calls of the map's tools", () => {
+  const local = sends("http://127.0.0.1:5181/mcp");
   assert.match(local, /on this computer/);
-  assert.match(local, /read the transcript itself/);
-  const far = sends("https://map.example/hook");
-  assert.match(far, /at map\.example:/);
-  assert.doesNotMatch(far, /this computer|read the transcript itself/);
-  for (const s of [local, far]) assert.match(s, /prompts.*replies.*tool calls and their results.*branch.*token counts.*Undo can't take back/);
+  const far = sends("https://map.example/mcp");
+  assert.match(far, /at map\.example,/);
+  assert.doesNotMatch(far, /this computer/);
+  for (const s of [local, far]) assert.match(s, /only its calls of the map's tools.*never your files, prompts or its other work/);
 });
 
 test("where a token is taken, the texts hold its placeholder until the person's own goes in", () => {
-  const s = setup({ hook: "https://map.example/hook", mcp: "https://map.example/mcp", command: "node hook.ts https://map.example/hook", token: true });
+  const s = setup({ mcp: "https://map.example/mcp", token: true });
   assert.ok(s.mcp.endsWith(`--header "Authorization: Bearer ${TOKEN}"`));
-  assert.equal(JSON.parse(s.hooks).env.ARCHIPELAGO_TOKEN, TOKEN);
   const mcp = withToken(s.mcp, "abc");
   assert.ok(mcp.includes("Bearer abc") && !mcp.includes(TOKEN));
-  assert.equal(JSON.parse(withToken(s.hooks, "abc")).env.ARCHIPELAGO_TOKEN, "abc");
   assert.equal(withToken(s.mcp, undefined), s.mcp);
 });
 
 test("a guest map's setup says where to save it; any other says nothing", () => {
-  const base = { hook: "h", mcp: "m", command: "c", token: false };
+  const base = { mcp: "m", token: false };
   assert.equal(setup({ ...base, save: "/signup?save=1" }).save, "/signup?save=1");
   assert.ok(!("save" in setup(base)));
   assert.equal(setup({ ...base, signin: "/sign-in" }).signin, "/sign-in");
@@ -87,50 +84,29 @@ test("a guest map's setup says where to save it; any other says nothing", () => 
 });
 
 test("a map behind a host's sign-in says where the account page is; a local one says nothing", () => {
-  const base = { hook: "h", mcp: "m", command: "c", token: false };
+  const base = { mcp: "m", token: false };
   assert.equal(setup({ ...base, account: "/account" }).account, "/account");
   assert.ok(!("account" in setup(base)));
 });
 
-test("the local command runs this checkout's hook script", () => {
-  const c = localCommand("http://127.0.0.1:5181/hook");
-  assert.match(c, /^node ".*\/plugins\/claude-code\/hook\.ts" http:\/\/127\.0\.0\.1:5181\/hook$/);
-  assert.ok(!c.includes("\\"));
-});
-
 test("connect.setup answers what to copy, and with no token action there is no connect.token", async () => {
-  const { person } = await setupTree({ hook: "http://127.0.0.1:5281/hook", mcp: "http://127.0.0.1:5281/mcp" });
-  const out = await call(person, SETUP);
-  assert.ok(out.ok);
-  const s = out.output as unknown as Setup;
+  const { person } = await setupTree({ mcp: "http://127.0.0.1:5281/mcp" });
+  const s = (await out(person, SETUP)) as unknown as Setup;
   assert.equal(s.token, false);
   assert.ok(s.mcp.includes("http://127.0.0.1:5281/mcp"));
-  assert.ok(s.hooks.includes("http://127.0.0.1:5281/hook"));
-  const none = await call(person, MAKE_TOKEN);
-  assert.equal(none.ok, false);
-  // On this machine, from a checkout: its folder (the page connects it), and the terminal command that writes nothing.
-  assert.equal(s.session, FOLDER);
-  assert.ok(s.folder);
-});
-
-test("the checkout's folder is named on any local port; the terminal command only where its mcp.json reaches", async () => {
-  const dev = folderSession("http://127.0.0.1:5281/mcp");
-  assert.ok(dev?.folder);
-  assert.equal(dev?.session, FOLDER, "the dev port, as the files name it");
-  const other = folderSession("http://127.0.0.1:5181/mcp");
-  assert.deepEqual([!!other?.folder, other?.session], [true, undefined], "another port: the files would miss it");
-  assert.equal(folderSession("https://map.example.test/mcp"), undefined, "an adapter elsewhere");
-  assert.equal(folderSession("http://127.0.0.1:5281/mcp", join(tmpdir(), "no-such-checkout")), undefined, "no checkout");
-  const tokened = await setupTree({ hook: "http://127.0.0.1:5281/hook", mcp: "http://127.0.0.1:5281/mcp", token: "tokens.make" });
-  const o = await call(tokened.person, SETUP);
-  assert.ok(o.ok);
-  const s = o.output as unknown as Setup;
-  assert.equal(s.folder, undefined, "a server with tokens: no folder of its own to connect");
-  assert.ok(readFileSync(new URL("../README.md", import.meta.url), "utf8").includes(FOLDER), "the README says the terminal command");
+  assert.deepEqual(s.local, { line: LOCAL, folder: CHECKOUT }, "on this machine: the line, run in this checkout");
+  assert.equal((await call(person, MAKE_TOKEN)).ok, false);
+  const named = (await out((await setupTree({ mcp: "http://127.0.0.1:5281/mcp", folder: "/home/me/work" })).person, SETUP)) as unknown as Setup;
+  assert.equal(named.local?.folder, "/home/me/work", "the checkout people work in, when the server runs from another");
+  for (const config of [{ mcp: "http://127.0.0.1:5281/mcp", remote: true }, { mcp: "http://127.0.0.1:5281/mcp", token: "tokens.make" }, { mcp: "https://map.example/mcp" }]) {
+    const o = (await out((await setupTree(config)).person, SETUP)) as unknown as Setup;
+    assert.equal(o.local, undefined, `${JSON.stringify(config)}: no line for this computer`);
+  }
+  assert.ok(readFileSync(new URL("../README.md", import.meta.url), "utf8").includes(LOCAL), "the README says the line");
 });
 
 test("connect.token makes a token for a person, and refuses an agent", async () => {
-  const { person, agent } = await setupTree({ hook: "https://map.example/hook", mcp: "https://map.example/mcp", command: "node hook.ts", token: "tokens.make" });
+  const { person, agent } = await setupTree({ mcp: "https://map.example/mcp", token: "tokens.make" });
   const s = (await call(person, SETUP)) as { ok: true; output: unknown };
   assert.equal((s.output as Setup).token, true);
   const made = await call(person, MAKE_TOKEN);
@@ -141,46 +117,12 @@ test("connect.token makes a token for a person, and refuses an agent", async () 
   assert.equal(!refused.ok && refused.refused.code, "person_only");
 });
 
-test("with a served script, the hooks are one command; a token path goes to the page, not to an action", async () => {
-  const { person } = await setupTree({ hook: "https://map.example/hook", mcp: "https://map.example/mcp", token: "/account/token", script: "https://map.example/hook.ts" });
-  const s = (await call(person, SETUP)) as { ok: true; output: unknown };
-  const out = s.output as Setup;
-  assert.equal(out.token, true);
-  assert.equal(out.tokenAt, "/account/token");
-  assert.ok(out.install?.startsWith('node -e "') && out.install.includes("https://map.example/hook.ts") && out.install.includes(TOKEN));
+test("a token path goes to the page, not to an action", async () => {
+  const { person } = await setupTree({ mcp: "https://map.example/mcp", token: "/account/token" });
+  const made = (await out(person, SETUP)) as unknown as Setup;
+  assert.equal(made.token, true);
+  assert.equal(made.tokenAt, "/account/token");
   assert.equal((await call(person, MAKE_TOKEN)).ok, false, "no connect.token when the host makes tokens");
-  assert.throws(() => install("https://x/hook.ts?a=$(rm)", "https://x/hook", false));
-});
-
-test("the install command fetches the script and merges the hooks, keeping what was there, once", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "connect-"));
-  const home = join(dir, "home");
-  mkdirSync(join(home, ".claude"), { recursive: true });
-  writeFileSync(join(home, ".claude", "settings.json"), JSON.stringify({ model: "x", hooks: { Stop: [{ hooks: [{ type: "command", command: "other-tool" }] }] } }));
-  const server = createServer((_q, r) => r.end("// the hook script"));
-  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
-  const port = (server.address() as { port: number }).port;
-  try {
-    const cmd = withToken(install(`http://127.0.0.1:${port}/hook.ts`, "https://map.example/hook", true), "tok_1");
-    const js = cmd.slice('node -e "'.length, -1);
-    const env = { ...process.env, HOME: home, USERPROFILE: home };
-    for (let k = 0; k < 2; k++) {
-      await new Promise<void>((ok, no) => {
-        import("node:child_process").then(({ execFile }) => execFile(process.execPath, ["-e", js], { env }, (e) => (e ? no(e) : ok())));
-      });
-    }
-    assert.equal(readFileSync(join(home, ".archipelago", "hook.ts"), "utf8"), "// the hook script");
-    const c = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8"));
-    assert.equal(c.model, "x");
-    assert.deepEqual(Object.keys(c.hooks).sort(), [...EVENTS].sort());
-    assert.equal(c.hooks.Stop.length, 2, "the other tool's hook stays, and ours is there once");
-    assert.equal(c.hooks.PreToolUse[0].matcher, "*");
-    assert.match(c.hooks.Stop[1].hooks[0].command, /^node ".*\/\.archipelago\/hook\.ts" https:\/\/map\.example\/hook$/);
-    assert.equal(c.env.ARCHIPELAGO_TOKEN, "tok_1");
-  } finally {
-    server.close();
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 test("a run is named by its title, else its folder, else its id", () => {

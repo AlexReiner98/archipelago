@@ -52,6 +52,11 @@ is what the harness view and verdicts need:
 | `tool_result:<name>` | a tool has returned (its result is the input) | no | PostToolUse |
 | `reply_end` | the agent is about to finish its reply | yes (it keeps going) | Stop |
 
+The last column is how a harness's hooks map to places, for an adapter that
+has them. Since #129 the Claude Code adapter has none: its MCP sessions
+reach `session_start`, `tool:<name>` and `tool_result:<name>` only
+(`MCP_REACHES`), and the other places are reached by no adapter here.
+
 Edition 2 adds two places (20 Nov 2026: skills and memory are
 something the map writes). The map speaks there through the files the
 harness loads, once it writes them; what the harness loaded is the moment's
@@ -80,7 +85,7 @@ it is a run whose `parent` is the run that started it, reaching
 
 A reached place is concrete; a node's `at` may use `*` in the argument
 (`tool:*`, `file:plugins/*/page/*.js`). The adapter decides which places it can
-reach (the Claude Code adapter maps them to its hooks); the vocabulary says
+reach (`RunStart.reaches`); the vocabulary says
 what each one means, so a node written for one adapter works under another.
 The vocabulary is open: an edition can add a place, and a node may listen at
 a place no adapter reaches yet. It stays quiet, and the tree shows it as not

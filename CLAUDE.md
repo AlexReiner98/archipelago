@@ -82,13 +82,14 @@ keep, follow the README's "Set it up to keep":
   workspace), or a session's own worktree (`.claude/worktrees/`). If your
   session started in one, say so when you ask.
 - `npm install`, `npm link`, then `archipelago` in the clone: it runs
-  `live:setup` and `live:start` when needed, connects the folder it is run
-  in, and opens the page (any free port; `npm run live:status` says it
-  again). Without `npm link`: `npm run go`.
-- Connect the clone, not the live worktree: `connect.here { folder: <the
-  clone> }`, or the empty map's line. `connect.here` writes the folder's
-  hooks and MCP server; to look first, `connect.folder` reads.
-- Tell them to start their next session in the clone: that folder reports
-  to the map, and your own session may not.
+  `live:setup` and `live:start` when needed and opens the page (any free
+  port; `npm run live:status` says it again). Without `npm link`:
+  `npm run go`.
+- Connect their AI tools once, from the clone: `npm run map -- connect
+  --local` (the empty map's line). It writes the relay into each tool's
+  user-level settings, never into a repository; `archipelago status` says
+  where sessions go, `archipelago disconnect` takes it out.
+- Tell them to start a new session: the relay reaches the map from any
+  folder, and your own session, started before it, may not.
 - Their own folders stay theirs: don't touch a server, branch or folder
   another session is using.

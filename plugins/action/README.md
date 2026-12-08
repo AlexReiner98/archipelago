@@ -2,8 +2,8 @@
 
 The one way anyone changes anything. Provides `action.register`,
 `action.list`, `action.invoke`, `action.attest` (edition 11),
-`action.refusals` (edition 13) and `action.guard` (edition 20)
-([spec](../../spec/action.md)); injects `graph.commit`, and should be the
+`action.refusals` (edition 13), `action.guard` (edition 20),
+`action.may` and `action.hints` (edition 22) ([spec](../../spec/action.md)); injects `graph.commit`, and should be the
 only plugin given it, `graph.read`, to find an attestation's test, and
 `graph.sight` (edition 18), to tell whose refusals a reader is given.
 
@@ -32,6 +32,14 @@ only plugin given it, `graph.read`, to find an attestation's test, and
   every guard added with `action.guard` is asked; one that throws refuses
   the call, recorded like any refusal. The share plugin guards with what
   roles grant.
+- `action.may` asks each guard's second function, if it gave one, whether
+  the caller may run each named action before any input: no if one says
+  no (or throws, in its words), else yes with every `where` joined. Null
+  for an action not declared now. The mcp plugin's `recall` says it of
+  each action it finds ([mcp](../mcp/README.md)). A guard's answer goes
+  when it unloads, with its check.
+- `action.hints` gives the `readOnly` and `destructive` hints an action
+  was declared with (`hinted`), only booleans, `{}` when it said none.
 - `action.attest` runs an action on a test's word: the actor is
   `test:<id>` and the authority's basis `test <id> at <version>`. It is
   refused (`action.attest`) when the test isn't on the graph or the

@@ -56,7 +56,7 @@ async function serve(t: TestContext) {
       plugin: id,
       ...(id === "claude-code" ? { config: { port: 0, onListen: (p: number) => (port = p) } } : {}),
       // The most time there is: what is tested doesn't depend on the machine's speed.
-      ...(id === "code" ? { config: { limits: { time: 60_000 } } } : {}),
+      ...(id === "code" ? { config: { allow: ["query", "get"], limits: { time: 60_000 } } } : {}),
     })),
   );
   const read = loader.fiber("probe")!.ctx.get<ExchangeRead>("exchange.read");
@@ -68,31 +68,28 @@ async function serve(t: TestContext) {
     });
     return { session: r.headers.get("mcp-session-id") ?? "", json: (await r.json()) as any };
   };
-  const hook = (event: string, more: object) => post("/hook", { hook_event_name: event, session_id: "sess-1", cwd: "/home/me/repo", ...more });
-  const call = async (script: string, from: { id?: string; session?: string } = {}) => {
-    const params = { name: "code", arguments: { script }, ...(from.id ? { _meta: { "claudecode/toolUseId": from.id } } : {}) };
+  const call = async (script: string, from: { session?: string } = {}) => {
+    const params = { name: "code", arguments: { script } };
     const { json } = await post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params }, from.session);
     const text = json.result.content[0].text as string;
     const at = text.indexOf("\n\n");
     const head = at < 0 ? text : text.slice(0, at);
     return { text, isError: json.result.isError === true, said: at < 0 ? "" : text.slice(at + 2), body: head.startsWith("{") ? (JSON.parse(head) as any) : undefined };
   };
-  let n = 0;
+  const open = async () => (await post("/mcp", { jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "Claude AI" } } })).session;
+  let session = "";
   return {
     got,
     call,
-    /** A script as Claude Code sends it: its hook sees the call first. */
+    open,
+    /** A script as a client's MCP session sends it: one session for the test. */
     async script(source: string) {
-      const id = `toolu_${++n}`;
-      const seen = { tool_name: `${P}code`, tool_input: { script: source }, tool_use_id: id };
-      await hook("PreToolUse", seen);
-      const out = await call(source, { id });
-      await hook("PostToolUse", { ...seen, tool_response: out.text });
-      return { ...out, id };
+      session ||= await open();
+      return call(source, { session });
     },
+    run: () => `mcp-${session}`,
     list: async () => (await post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" })).json.result.tools as { name: string; description: string }[],
-    open: async () => (await post("/mcp", { jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "Claude AI" } } })).session,
-    acts: async () => (await read.events("sess-1", { limit: 500 })).items.filter((e) => e.kind === "act").map((e) => [(e.place ?? "").replace(`tool:${P}`, ""), e.act!.ok]),
+    acts: async () => (await read.events(`mcp-${session}`, { limit: 500 })).items.filter((e) => e.kind === "act").map((e) => [(e.place ?? "").replace(`tool:${P}`, ""), e.act!.ok]),
   };
 }
 
@@ -103,7 +100,7 @@ test("a script uses one call's result in the next, and each call is the run's ow
   assert.deepEqual(out.body.value, ["Title of i_1", "Title of i_2"]);
   assert.deepEqual(out.body.calls.map((c: any) => [c.tool, c.ok]), [["query", true], ["get", true], ["get", true]]);
   assert.match(out.said, /Ask for less\./, "what a node said reaches the agent");
-  assert.deepEqual(h.got.map((g) => [g.tool, g.run?.run, g.run?.hooked, g.run?.call]), ["query", "get", "get"].map((name) => [name, "sess-1", undefined, undefined]));
+  assert.deepEqual(h.got.map((g) => [g.tool, g.run?.run, g.run?.call]), ["query", "get", "get"].map((name) => [name, h.run(), undefined]));
   assert.deepEqual(await h.acts(), [["query", true], ["get", true], ["get", true], ["code", true]]);
 });
 
@@ -131,14 +128,14 @@ test("a script has no act, and the description lists only what it can call", asy
   assert.doesNotMatch(said, /\bact\(args/);
 });
 
-test("only a call the hook saw can run a script, and only once", async (t) => {
+test("a client's MCP session runs a script; a call outside a session never does", async (t) => {
   const h = await serve(t);
   const first = await h.script("return 1");
   assert.equal(first.body?.value, 1, first.text);
-  const refused = { "a used id": { id: first.id }, "an unknown id": { id: "toolu_unknown" }, "no id": {}, "an MCP session": { session: await h.open() } };
-  for (const [who, from] of Object.entries(refused)) {
-    const out = await h.call("return 1", from);
-    assert.equal(out.isError, true, who);
-    assert.match(out.text, /only works in a Claude Code session/, who);
-  }
+  const outside = await h.call("return 1");
+  assert.equal(outside.isError, true);
+  assert.match(outside.text, /can't tell|can't make a script's calls as yours/);
+  const session = await h.call("return 2", { session: await h.open() });
+  assert.equal(session.isError, false, session.text);
+  assert.match(session.text, /^\{"value":2/);
 });

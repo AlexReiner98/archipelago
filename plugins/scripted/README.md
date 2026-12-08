@@ -64,7 +64,7 @@ The [replay](https://github.com/AlexReiner98/archipelago-loop/blob/main/replay/R
 past runs where its place came up.
 
 A call Claude Code rejected before any hook ran (read back from the
-transcript at Stop) reached nothing in the recorded run; replayed, it
+transcript at Stop, while the adapter had hooks) reached nothing in the recorded run; replayed, it
 reaches its places like any call.
 
 ## Where it shows

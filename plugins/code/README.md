@@ -1,9 +1,13 @@
 # code
 
-A trial of one more MCP tool, `code`, beside the others. An agent sends one
-script that makes several reads of the map and returns only what it needs,
-so it takes fewer round trips. **It is off by default, and never runs on a
-hosted map.**
+A trial of one more MCP tool, `code`, beside the others: code mode for the
+team's shared memory ([memory](../../spec/memory.md)). An agent sends one
+script that calls `recall`, `remember` and `forget` as often as it needs
+and returns only what it needs, so work across many items (several
+searches, each item's links, many items remembered or retired at once)
+takes one round trip. For one search or one item, the agent calls the
+memory tools themselves; the description says so. **It is off by default,
+and never runs on a hosted map.**
 
 **It is not a security boundary.** Each script runs in a process of its own
 that can be killed, but the process can still do
@@ -11,8 +15,8 @@ that can be killed, but the process can still do
 same agent run commands.
 
 ```
-agent ─▶ code { script } ─▶ has hooks? ─▶ code.executor ─▶ a process
-                                               │ query, get, by message
+agent ─▶ code { script } ─▶ run.call? ─▶ code.executor ─▶ a process
+                                               │ recall, remember, forget, by message
                              allowed? ◀────────┘
                                 └─▶ run.call ─▶ its places, the record, the tool
 ```
@@ -28,9 +32,9 @@ agent ─▶ code { script } ─▶ has hooks? ─▶ code.executor ─▶ a pro
 | [log.ts](log.ts), [words.ts](words.ts) | both, page | What the page is told, and how it says it |
 | [view.ts](view.ts) | page | The view Scripts. Injects `action.invoke`, `action.list`, `exchange.watch`, `here.declare`, `here.read`, `here.set` and `slot.fill` |
 
-It needs three optional parts of `mcp.host`
-([host.ts](../mcp/host.ts)): `tools`, and for each call, `hooked` and
-`call`. Claude Code's adapter has them
+It needs two optional parts of `mcp.host`
+([host.ts](../mcp/host.ts)): `tools`, and for each call, `call`. Claude
+Code's adapter has them
 ([claude-code](../claude-code/README.md), "A tool that calls other
 tools"). On a host with no `tools`, turning the plugin on adds no tool, and
 the view says so.
@@ -38,9 +42,11 @@ the view says so.
 ## Writing a script
 
 ```js
-const { items } = await tools.query({ find: "is:open type:work" });
-const whole = await Promise.all(items.map((i) => tools.get({ ids: [i.id] })));
-return whole.map((w) => w.items[0].title);
+const { items } = await tools.recall({ find: "staging port" });
+for (const i of items.filter((i) => i.text?.includes("8080"))) {
+  await tools.forget({ id: i.id, reason: "Staging moved to 8443." });
+}
+return items.map((i) => i.title);
 ```
 
 - **Plain JavaScript:** the script is the body of an async function, so
@@ -78,11 +84,15 @@ same words again in this context.
 
 ## Who can use it, and what a script can call
 
-- **Only Claude Code with Archipelago's hooks:** it refuses unless
-  `run.hooked` is `true`, so a chat client or a remote one can't use it. It
-  also refuses without `run.call`.
-- **Only the tools in `allow`,** checked for each call. `act`, `tell`, `run`
-  and `code` are never allowed, whatever the config says.
+- **Any run whose calls the host makes as its own:** it refuses without
+  `run.call`. The adapter gives it to every client's MCP session (Claude
+  Code, Codex, Cursor, through the relay), never to a call outside a
+  session. A chat in a browser reaches only hosted maps, which have no tool.
+- **Only the tools in `allow`,** checked for each call: by default
+  `recall`, `remember` and `forget`, so a script changes the map only
+  through `mcp.remember` and `mcp.forget`, each call one change set that
+  undo takes back. `code` itself is never allowed, nor `act`, `tell` and
+  `run` (tools of maps before #129), whatever the config says.
 - **Each call is the run's own:** it goes through `run.call`, whose provider
   reaches its places and records it. A message from a script can only hold
   an id, a tool's name and its arguments, so the script is never given the
@@ -114,7 +124,7 @@ the process is never started.
 
 A tool's answer to a script isn't limited here: each tool limits its own.
 
-The other config keys are `allow` (default `query` and `get`), `scripts`
+The other config keys are `allow` (default `recall`, `remember` and `forget`), `scripts`
 (how many run at once for every agent together, default 2), `keep` (how
 many scripts the record keeps, default 20) and `grace` (how many ms the
 answer waits for calls still running after the script, default 30,000, at

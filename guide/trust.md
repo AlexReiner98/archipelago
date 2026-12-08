@@ -35,10 +35,10 @@ little. It doesn't stop a malicious or stuck plugin.
 | Enforcement | `ctx.get` refuses a key a plugin didn't inject | Imports and globals aren't limited: any plugin can import `node:fs` |
 | At a distance | A box view runs in a sandboxed frame with no network; a plugin's server side can run outside the map and add through the bridge ([Plugins for a shared map](shared-maps.md)) | Isolating its server side is the host's job: here it is only a protocol |
 
-Claude Code's hooks and map sync's command aren't plugins, so they're
-described where you use them. The map says what hooks send before you
-connect a folder there, and `npm run map -- sync` with no map named says
-what a sync sends and what undo leaves.
+An AI client and map sync's command aren't plugins, so they're described
+where you use them. The map says what a connected client sends before you
+connect it, and `npm run map -- sync` with no map named says what a sync
+sends and what undo leaves.
 
 Declared effects and scoped reads are proposed edition 13 of the
 [spec](../spec/README.md). It isn't accepted yet, so they can still change.

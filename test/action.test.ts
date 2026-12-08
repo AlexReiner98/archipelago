@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ActionAttest, ActionInvoke } from "../spec/action.ts";
-import { attested } from "../spec/action.ts";
+import type { ActionAttest, ActionGuard, ActionHintsRead, ActionInvoke, ActionList, ActionMay, ActionRegister } from "../spec/action.ts";
+import { attested, hinted } from "../spec/action.ts";
 import type { Json } from "../spec/common.ts";
+import { Refused } from "../spec/common.ts";
 import type { GraphRead } from "../spec/graph.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
@@ -123,4 +124,80 @@ test("check: kinds, enums, lists, unknown keys and nesting each give a fix at th
   // Written after a refusal's words, and read back by the harness.
   assert.deepEqual(fixIn(`Refused (action.input): ${message("x.y", r)}\n${fixLine(r)}`), r);
   assert.equal(fixIn("Refused (items.set): no"), undefined);
+});
+
+test("action.hints (edition 22): an action's hints as it declared them; one without, none; no such action, null", async () => {
+  const hintsPlugin: Plugin = {
+    id: "hinted",
+    inject: ["action.register"],
+    apply(ctx) {
+      const r = ctx.get<ActionRegister>("action.register");
+      r.register(hinted({ name: "hinted.look", title: "Look", input: { type: "object" }, readOnly: true, destructive: false, run: async () => null }));
+      r.register({ name: "hinted.plain", title: "Plain", input: { type: "object" }, run: async () => null });
+    },
+  };
+  const lister: Plugin = { id: "lister", inject: ["action.list", "action.hints"], apply() {} };
+  const rt = new Runtime();
+  const mods: Record<string, Plugin> = { ...modules, hinted: hintsPlugin, lister };
+  const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: mods[url.slice(BASE.length, -3)] }) });
+  await loader.apply([...TREE, { id: "hinted", plugin: "hinted.ts" }, { id: "lister", plugin: "lister.ts" }]);
+  await rt.settle();
+  try {
+    const lctx = loader.fiber("lister")!.ctx;
+    assert.deepEqual(lctx.get<ActionHintsRead>("action.hints").hints(["hinted.look", "hinted.plain", "hinted.nothing"]), [{ readOnly: true, destructive: false }, {}, null]);
+    // action.list is as it was accepted: no hints in it.
+    const look = lctx.get<ActionList>("action.list").list().find((a) => a.name === "hinted.look")!;
+    assert.ok(!("readOnly" in look) && !("destructive" in look));
+  } finally {
+    await loader.apply([]);
+  }
+});
+
+test("action.may: whether the caller may run each action before any input, from what every guard says; a guard gone says nothing", async () => {
+  const SAM = { id: "person:sam", kind: "person" as const };
+  // A guard that holds items.set from Sam, and narrows items.create to work; and one that can't say of items.link.
+  const gate: Plugin = {
+    id: "gate",
+    inject: ["action.guard"],
+    apply(ctx) {
+      ctx.get<ActionGuard>("action.guard").guard(
+        (call) => {
+          if (call.action === "items.set" && call.caller.actor?.id === SAM.id) throw new Refused({ code: "gate.no", message: "Not Sam's to set.", by: { plugin: "gate" } });
+        },
+        (call) => {
+          if (call.caller.actor?.id !== SAM.id) return undefined;
+          if (call.action === "items.set") return { may: false, why: `“${call.title}” isn't Sam's.` };
+          if (call.action === "items.create") return { may: true, where: "on work only" };
+          if (call.action === "items.link") throw new Refused({ code: "gate.unsure", message: "Can't say.", by: { plugin: "gate" } });
+          return undefined;
+        },
+      );
+    },
+  };
+  const asker: Plugin = { id: "asker", inject: ["action.may", "action.invoke"], apply() {} };
+  const rt = new Runtime();
+  const mods: Record<string, Plugin> = { ...modules, gate, asker };
+  const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: mods[url.slice(BASE.length, -3)] }) });
+  const tree: Entry[] = [...TREE, { id: "gate", plugin: "gate.ts" }, { id: "asker", plugin: "asker.ts" }];
+  await loader.apply(tree);
+  await rt.settle();
+  try {
+    const may = (actor?: { id: string; kind: "person" }) => (actor ? loader.fiber("asker")!.ctx.intercept({ actor }) : loader.fiber("asker")!.ctx).get<ActionMay>("action.may");
+    const sam = await may(SAM).may(["items.set", "items.create", "items.link", "nope.nothing"]);
+    assert.ok(sam[0] && !sam[0].may && /^“.+” isn't Sam's\.$/.test(sam[0].why), JSON.stringify(sam[0]));
+    assert.deepEqual(sam[1], { may: true, where: "on work only" });
+    assert.deepEqual(sam[2], { may: false, why: "Can't say." }, "a guard that throws is a no, in its words");
+    assert.equal(sam[3], null, "no such action");
+    // The guard's check agrees when it runs.
+    const set = await loader.fiber("asker")!.ctx.intercept({ actor: SAM }).get<ActionInvoke>("action.invoke").invoke({ action: "items.set", input: { id: "w_x", fields: {} }, authority: { of: "human", basis: "test" }, reason: "test" });
+    assert.ok(!set.ok && set.refused.code === "gate.no", JSON.stringify(set));
+    // Anyone else: every action, plainly.
+    assert.deepEqual(await may().may(["items.set", "items.create"]), [{ may: true }, { may: true }]);
+    // The guard gone, what it said goes with it.
+    await loader.apply(tree.filter((e) => e.id !== "gate"));
+    await rt.settle();
+    assert.deepEqual(await may(SAM).may(["items.set"]), [{ may: true }]);
+  } finally {
+    await loader.apply([]);
+  }
 });

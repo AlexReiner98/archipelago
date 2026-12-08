@@ -19,7 +19,28 @@
 import type { Act, RunStart } from "../../spec/agent.ts";
 import type { Json, Time } from "../../spec/common.ts";
 import type { ExchangeAppend, ExchangeRead } from "../../spec/exchange.ts";
-import { promptTitle } from "./mapping.ts";
+
+/** Most of a title: a few words, as an item's title is. */
+const TITLE_MOST = 60;
+
+/**
+ * A run's title from a prompt: a slash command as itself (`/review 12`),
+ * else the words outside any tagged block the harness wraps around pasted or
+ * injected text, on one line, cut at a word to 60 characters. Undefined when
+ * nothing is left: the next prompt is asked.
+ */
+export function promptTitle(prompt: string): string | undefined {
+  const cmd = /<command-name>([^<]*)<\/command-name>/.exec(prompt);
+  const args = /<command-args>([^<]*)<\/command-args>/.exec(prompt);
+  const text = cmd
+    ? `${cmd[1]!.trim()} ${args?.[1] ?? ""}`
+    : prompt.replace(/<([\w-]+)[^>]*>[\s\S]*?<\/\1>/g, " ").replace(/<[^>]*>/g, " ");
+  const s = text.replace(/\s+/g, " ").trim();
+  if (!s) return undefined;
+  if (s.length <= TITLE_MOST) return s;
+  const cut = s.slice(0, TITLE_MOST - 1);
+  return `${cut.includes(" ") ? cut.slice(0, cut.lastIndexOf(" ")) : cut}…`;
+}
 
 /** The method the relay calls. */
 export const RUNS_METHOD = "archipelago/runs";
