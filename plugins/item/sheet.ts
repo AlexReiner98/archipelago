@@ -12,6 +12,10 @@ export const STYLE = sheet(`
 .ip-sub { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1) var(--space-4); padding:0 var(--space-5) var(--space-4); color:var(--dim); font-size:var(--text-m); }
 .ip-acts { padding:var(--space-3) var(--space-5) 0; display:flex; flex-wrap:wrap; gap:var(--space-3); }
 .ip-acts:empty { display:none; }
+/* What another plugin offers for the item (merge, share, forget): quiet words in a row, not a wall of buttons; a fill's own primary button keeps its look. */
+.ip-acts { column-gap:var(--space-5); }
+.ip-acts .ui-btn:not(.primary) { background:none; border:0; padding:var(--space-1) 0; color:var(--dim); }
+.ip-acts .ui-btn:not(.primary):hover:not(:disabled) { color:var(--fg); }
 .ip-fields { display:grid; grid-template-columns:minmax(6rem, max-content) minmax(0, 1fr); gap:var(--space-2) var(--space-4); margin:0; padding:0 var(--space-5) var(--space-2); font-size:var(--text-m); }
 .ip-fields dt { color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:10rem; }
 .ip-fields dd { margin:0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-variant-numeric:tabular-nums; }
@@ -61,7 +65,7 @@ export const STYLE = sheet(`
 .ip-undo { font:inherit; font-size:var(--text-s); background:none; border:0; color:var(--pick); padding:0; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
 .ip-undo:hover { color:var(--fg); }
 .ip-dim { color:var(--dim); }
-.ip-foot { display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:center; margin-top:var(--space-4); padding:var(--space-4) var(--space-5) 0; border-top:1px solid var(--line); }
+.ip-foot { margin-top:var(--space-4); border-top:1px solid var(--line); }
 .ip-id { padding:var(--space-4) var(--space-5) 0; color:var(--quiet); font-size:var(--text-xs); font-family:var(--mono); }
 .ip-btn { font:inherit; background:var(--bg); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:var(--space-2) var(--space-4); cursor:pointer; }
 .ip-btn:hover { border-color:var(--fg); }
