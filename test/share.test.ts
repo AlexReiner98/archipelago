@@ -994,6 +994,42 @@ test("a person's AI client: only a person gives theirs; another's squatted name 
   }
 });
 
+/** People as a host that signs them in names them: by an account id, with nothing on the map to call them by. */
+const PAT = "person:a_7c1e";
+const JO = "person:a_9d2f";
+
+test("a person's AI client: named as the host calls them, never by a bare id; one named from the id is renamed once, a chosen name stays", async () => {
+  const m = await setup();
+  try {
+    await northwind(m);
+    const title = async (id: string) => (await m.read(OLIVE).get([id]))[0]?.fields.title;
+    // The host says what it calls Pat: their node and their client's agent are made with it.
+    await m.ok(PAT, "share.agent", { client: "claude-code", name: "  pat@example.org " });
+    assert.deepEqual([await title(PAT), await title("claude-code:a_7c1e")], ["pat@example.org", "pat@example.org's claude-code"]);
+    // Jo came through a host that didn't say: named from the id, as before.
+    await m.ok(JO, "share.agent", { client: "claude-code" });
+    assert.deepEqual([await title(JO), await title("claude-code:a_9d2f")], ["A_9d2f", "A_9d2f's claude-code"]);
+    // Their next session's host says: Jo and every client of theirs named from the id are renamed, in one change.
+    const again = await m.invoke(JO, "share.agent", { client: "claude-code", name: "jo@example.org" });
+    assert.ok(again.ok && again.committed, JSON.stringify(again));
+    assert.deepEqual((again as Extract<Outcome, { ok: true }>).output as unknown, { agent: "claude-code:a_9d2f", made: false });
+    assert.deepEqual([await title(JO), await title("claude-code:a_9d2f")], ["jo@example.org", "jo@example.org's claude-code"]);
+    await m.ok(JO, "share.agent", { client: "codex", name: "jo@example.org" });
+    assert.equal(await title("codex:a_9d2f"), "jo@example.org's codex");
+    // A name chosen on the map stays: the host's is only for one still named from the id.
+    await m.ok(JO, "items.set", { id: JO, fields: { title: "Jo" } });
+    const quiet = await m.invoke(JO, "share.agent", { client: "claude-code", name: "jo@example.org" });
+    assert.ok(quiet.ok && !quiet.committed, "nothing changes");
+    assert.equal(await title(JO), "Jo");
+    // Sam, a person named by email, keeps his name whatever a host says.
+    await m.ok(SAM, "share.agent", { client: "claude-code", name: "Sam Example" });
+    assert.equal(await title(SAM), "sam");
+    assert.deepEqual(m.errors, []);
+  } finally {
+    await m.stop();
+  }
+});
+
 test("a person's AI client: roles, grants on actions and rules hold for it exactly as for them", async () => {
   const m = await setup();
   try {

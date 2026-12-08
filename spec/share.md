@@ -251,6 +251,12 @@ change set by them. So it has their rights exactly, never more: their
 shares, groups and roles, grants of actions included, and rules bind it as
 they bind everyone.
 
+- **Named** as the host calls the person, when it says (`share.agent
+  {client, name}`): a person with no node yet is made with that name, and
+  their agent `<name>'s <client>`; never a host's bare account id. A
+  person still named only from their id (as share made them before a host
+  said) is renamed with it, and their clients' agents named from it, once;
+  a name given on the map stays.
 - **Once.** An agent of that name the person made already is left as it
   is: what they narrowed or took back stands for every later session. An
   agent of that name someone else made is refused (`share.not_yours`), not

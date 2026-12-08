@@ -46,7 +46,7 @@ Each is one change set, undone like any (`history.undo`).
 | `share.group {title}` | Makes a group | (anyone; its maker may share it, and so add people) |
 | `share.join {actor, group}` | Adds someone to a group | `share` on the group |
 | `share.act_for {agent, can?, until?, on?}` | Lends your rights to an agent, on some items only with `on`; lent already, that lending becomes this one (what isn't given is taken off it), so narrowing narrows; makes your own node when you have none (the person at a map without sign-in) | (your own rights only; `on`, what you see) |
-| `share.agent {client}` | Makes your AI client's agent `<client>:<you>` and lends it your rights, the first time; once it is there, changes nothing | a person; an agent of that name someone else made is refused (`share.not_yours`) |
+| `share.agent {client, name?}` | Makes your AI client's agent `<client>:<you>` and lends it your rights, the first time; once it is there, changes nothing. `name`: what the host calls you, for your node while it has only your id's name | a person; an agent of that name someone else made is refused (`share.not_yours`) |
 | `share.agents {}` | The agents that act for you, each with `can`, `until` (`ended`), `on`; and your AI clients you took your rights back from | (only yours; an agent you can't see is named by its id) |
 | `share.who {item}` | Who it is shared with, at what level, directly or `through` a whole it is part of; what you may do; with `share`, who it could be shared with; a group's `members`, an agent's `lent`; the `roles` whose grants reach it and whose condition holds, each in words |  `see` on the item; others' shares, members, lendings and roles only with `share` (else only your own roles) |
 | `share.roles {}` | The roles, each grant in words, their members, who may join them, and the conditions plugins wrote in code; `may`, whether you change them | (what you see; roles are seen by their members, owners and admins) |
@@ -69,6 +69,11 @@ grants of actions included, and every rule binds it. Never more, since an
   again.
 - **Undone** like any change: undoing the first lending takes the agent
   away, and its next session lends again. To stop it, take it back.
+- **Named.** The adapter passes what the host calls the person (`name`):
+  a person with no node yet is made with it, so a host's account id
+  (`person:a_…`) never names them on the map. One share named from the id
+  before is renamed with it, and their clients' agents with it, once; a
+  name given on the map stays.
 - **Only theirs.** Only a person runs `share.agent`, and only for an agent
   named for them. An agent of that name someone else put on the map isn't
   taken over (`share.not_yours`); an owner can remove it.

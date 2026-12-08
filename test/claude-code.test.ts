@@ -171,8 +171,25 @@ test("on a shared map, each run is the person the host in front names: ChatGPT's
 });
 
 /** A shared map's runs, with a tool that answers whose run it was called in. */
-async function sharedMap(personHeader?: string) {
+async function sharedMap(personHeader?: string, nameHeader?: string) {
   const probe: Plugin = { id: "probe", inject: ["exchange.read"], apply() {} };
+  /** share.agent as the adapter calls it: for whom, with what. */
+  const lent: { by?: string; input: unknown; reason: string }[] = [];
+  const share: Plugin = {
+    id: "share",
+    inject: ["action.register"],
+    apply(ctx) {
+      ctx.get<{ register(d: unknown): void }>("action.register").register({
+        name: "share.agent",
+        title: "Give your AI client your rights",
+        input: { type: "object" },
+        run: async (input: unknown, call: { caller: { actor?: { id: string } }; reason: string }) => {
+          lent.push({ by: call.caller.actor?.id, input, reason: call.reason });
+          return {};
+        },
+      });
+    },
+  };
   const who: Plugin = {
     id: "who",
     inject: ["mcp.host"],
@@ -182,26 +199,48 @@ async function sharedMap(personHeader?: string) {
   };
   const rt = new Runtime();
   let port = 0;
-  const modules: Record<string, Plugin> = { "graph.ts": graph, "action.ts": action, "agent.ts": agent, "exchange.ts": exchange, "cc.ts": claudeCode, "probe.ts": probe, "who.ts": who };
+  const modules: Record<string, Plugin> = { "graph.ts": graph, "action.ts": action, "agent.ts": agent, "exchange.ts": exchange, "cc.ts": claudeCode, "probe.ts": probe, "who.ts": who, "share.ts": share };
   const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5)]! }) });
   await loader.apply([
     { id: "graph", plugin: "graph.ts" },
     { id: "action", plugin: "action.ts" },
     { id: "exchange", plugin: "exchange.ts" },
     { id: "agent", plugin: "agent.ts" },
-    { id: "claude-code", plugin: "cc.ts", config: { port: 0, ...(personHeader ? { personHeader } : {}), onListen: (p: number) => (port = p) } },
+    { id: "share", plugin: "share.ts" },
+    { id: "claude-code", plugin: "cc.ts", config: { port: 0, ...(personHeader ? { personHeader } : {}), ...(nameHeader ? { nameHeader } : {}), onListen: (p: number) => (port = p) } },
     { id: "who", plugin: "who.ts" },
     { id: "probe", plugin: "probe.ts" },
   ]);
   const as = (person?: string): Record<string, string> => (person ? { "x-archipelago-person": person } : {});
-  const mcp = (person: string | undefined, body: unknown, session?: string, method = "POST") =>
-    fetch(`http://127.0.0.1:${port}/mcp`, { method, headers: { "content-type": "application/json", ...as(person), ...(session ? { "mcp-session-id": session } : {}) }, ...(method === "POST" ? { body: JSON.stringify(body) } : {}) });
+  const mcp = (person: string | undefined, body: unknown, session?: string, method = "POST", more: Record<string, string> = {}) =>
+    fetch(`http://127.0.0.1:${port}/mcp`, { method, headers: { "content-type": "application/json", ...as(person), ...more, ...(session ? { "mcp-session-id": session } : {}) }, ...(method === "POST" ? { body: JSON.stringify(body) } : {}) });
   /** A call outside any session. */
   const whose = async (person: string | undefined) =>
     ((await (await mcp(person, { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "whose", arguments: {} } })).json()) as any).result.content[0].text as string;
   const events = async (run: string) => (await loader.fiber("probe")!.ctx.get<ExchangeRead>("exchange.read").events(run)).items;
-  return { loader, mcp, whose, events };
+  return { loader, mcp, whose, events, lent };
 }
+
+test("on a shared map, a person's client is lent their rights with the name the host calls them by, never their bare id", async () => {
+  const m = await sharedMap("X-Archipelago-Person", "X-Archipelago-Person-Name");
+  try {
+    const session = async (person: string, name?: string) => {
+      const more: Record<string, string> = name === undefined ? {} : { "x-archipelago-person-name": name };
+      const init = await m.mcp(person, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" } } }, undefined, "POST", more);
+      await m.mcp(person, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "whose", arguments: {} } }, init.headers.get("mcp-session-id")!);
+    };
+    await session("a_7c1e", encodeURIComponent("Pat Doe <pat@example.org>"));
+    await session("a_9d2f");
+    await session("a_0b3a", "%E0%A4%A");
+    assert.deepEqual(m.lent, [
+      { by: "person:a_7c1e", input: { client: "claude-code", name: "Pat Doe <pat@example.org>" }, reason: "Lend Pat Doe <pat@example.org>'s rights to their claude-code, on its first call" },
+      { by: "person:a_9d2f", input: { client: "claude-code" }, reason: "Lend a_9d2f's rights to their claude-code, on its first call" },
+      { by: "person:a_0b3a", input: { client: "claude-code" }, reason: "Lend a_0b3a's rights to their claude-code, on its first call" },
+    ], "the header's name, decoded; none, or one that won't decode, gives none");
+  } finally {
+    await m.loader.apply([]);
+  }
+});
 
 test("on a shared map, an MCP session is its person's: another member's request with its id is a session not found", async () => {
   const m = await sharedMap("X-Archipelago-Person");
