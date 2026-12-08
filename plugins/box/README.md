@@ -15,7 +15,9 @@ reaches the map only through messages to the page, as the plugin.
   judgment. The style tokens go to the frame on `ready` and whenever they
   change. One entry per folder with boxes (`boxEntries` in
   [runtime/folders.ts](../../runtime/folders.ts)); the page adds the
-  bridge's address ([app/boot.ts](../../app/boot.ts)).
+  bridge's address ([app/boot.ts](../../app/boot.ts)). A host that knows
+  the plugin's repository gives it as `config.repo` (`acme/job-search`),
+  and the views menu names it beside the plugin's views.
 - [server.ts](server.ts), the server side (`box-server`): serves the
   folders' files on an origin of their own, three ports above the page
   ([app/server.ts](../../app/server.ts)), each with `boxPolicy`: a

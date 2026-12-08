@@ -23,7 +23,10 @@ it.
   [command line](../command/README.md) draws it on Ctrl+K), and `jump(id)`.
 - Provides `find.offer`: another plugin puts rows in the command line, between
   the terms and the items, each run when picked and gone with its plugin. The
-  views plugin offers its views there.
+  views plugin offers its views there. A row may name a `group`: the line
+  draws its title as a quiet heading where the group changes (with a muted
+  `note` at the right, and `detail` as the tooltip), and no heading when
+  every row is in one group. Headings aren't rows: the arrows pass them.
 
 ## Suggestions
 

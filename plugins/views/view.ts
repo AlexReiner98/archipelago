@@ -21,6 +21,7 @@ import htm from "htm";
 import type { Id } from "../../spec/common.ts";
 import type { HereDeclare, HereRead, HereSet } from "../../spec/here.ts";
 import { KEYS } from "../../spec/here.ts";
+import type { LoaderTree } from "../../spec/loader.ts";
 import type { SlotArrange, SlotFill, SlotRead } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { sheet } from "../../spec/style.ts";
@@ -28,7 +29,7 @@ import { MARKS, TOP } from "../../sdk/ui.ts";
 import type { FindIndex, FindOffer } from "../find/index.ts";
 import { SHOWN, shower } from "./apply.ts";
 import { faded, FADE_STYLE } from "./fade.ts";
-import { byHash, firstView, search, sections, TYPE, views, type Config, type View } from "./pick.ts";
+import { byHash, firstView, groups, plainName, search, sections, sources, TYPE, views, type Config, type From, type View } from "./pick.ts";
 
 /** The command line's open state (the command plugin's `command.open`), read by name: a key, not an import. */
 const COMMAND_OPEN = "command.open";
@@ -54,7 +55,7 @@ const views_: Plugin<Config> = {
   id: "views",
   about: "Pick a view, and the whole page changes to it.",
   category: "views",
-  inject: ["slot.fill", "slot.read", "slot.arrange", "here.declare", "here.read", "here.set", "find.index", "find.offer"],
+  inject: ["slot.fill", "slot.read", "slot.arrange", "here.declare", "here.read", "here.set", "find.index", "find.offer", "loader.tree"],
   apply(ctx: Context, config: Config = {}) {
     const read = ctx.get<SlotRead>("slot.read");
     const here = ctx.get<HereRead>("here.read");
@@ -69,7 +70,10 @@ const views_: Plugin<Config> = {
       const row = up && index.item(up.to);
       return row ? { id: row.id, title: String(row.fields.title ?? row.id) } : undefined;
     };
-    const list = (): View[] => views(read.fills("center"), index.ready() ? index.run(`type:${TYPE}`, 200).items : [], parent, config);
+    // Where each view came from: read only, from the page's config tree (pick.ts `sources`).
+    const loader = ctx.get<LoaderTree>("loader.tree");
+    const list = (): View[] =>
+      views(read.fills("center"), index.ready() ? index.run(`type:${TYPE}`, 200).items : [], parent, config, sources(loader.tree(), loader.status()));
 
     // Listeners: a list that changes.
     const heard = new Set<() => void>();
@@ -188,18 +192,38 @@ const views_: Plugin<Config> = {
       </button>`;
     };
 
-    // The views in the command line: every one, by section, while nothing is typed; else those the words find.
+    /** What a view's source says in a tooltip. */
+    const said = (from: From) => `Added by the plugin ${from.name}${from.repo ? `, from ${from.repo}` : ""}`;
+    // The views in the command line: every one, grouped by where it came from and by section, while nothing
+    // is typed (built in, then a group for each plugin that added views); else those the words find, each
+    // added one naming its plugin.
     ctx.get<FindOffer>("find.offer").offer({
       of: "view",
       list: (words, limit) => {
         const now = show.shown();
-        const found = words.length ? search(list(), words.join(" ")).slice(0, limit) : sections(list()).flatMap((s) => s.views);
-        return found.map((v) => ({
-          key: `view:${v.id}`,
-          title: v.title,
-          hint: v.id === now?.id ? "shown" : v.home ? "home" : v.pinned ? "pinned" : v.section?.title,
-          run: () => switchTo(v),
-        }));
+        const state = (v: View) => (v.id === now?.id ? "shown" : v.home ? "home" : v.pinned ? "pinned" : undefined);
+        if (words.length)
+          return search(list(), words.join(" "))
+            .slice(0, limit)
+            .map((v) => ({
+              key: `view:${v.id}`,
+              title: v.title,
+              hint: state(v) ?? (v.from ? plainName(v.from.name) : v.section?.title),
+              ...(v.from ? { detail: said(v.from) } : {}),
+              run: () => switchTo(v),
+            }));
+        return groups(list()).flatMap((g) =>
+          sections(g.views)
+            .flatMap((s) => s.views)
+            .map((v) => ({
+              key: `view:${v.id}`,
+              title: v.title,
+              hint: state(v) ?? v.section?.title,
+              ...(g.from ? { detail: said(g.from) } : {}),
+              group: g.from ? { title: g.title, note: g.from.repo ? `Added from ${g.from.repo}` : "Added", detail: said(g.from) } : { title: g.title, detail: "Built in: these come with Archipelago" },
+              run: () => switchTo(v),
+            })),
+        );
       },
     });
     ctx.effect(() => {

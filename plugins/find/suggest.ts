@@ -19,7 +19,22 @@ export type Kind = "key" | "side" | "type" | "status" | "item";
 export type Suggestion =
   | { kind: "term"; of: Kind; term: string; line: string; hint?: string }
   | { kind: "item"; id: Id; title: string; type: string; status: string }
-  | { kind: "offer"; key: string; of: string; title: string; hint?: string; run: () => void };
+  | ({ kind: "offer"; of: string } & OfferRow);
+
+/**
+ * A row another plugin offers. `group` puts it under a quiet heading, drawn
+ * where the group changes (the views by where they came from); `note` is the
+ * heading's second, muted part, and `detail` both their tooltip.
+ */
+export interface OfferRow {
+  key: string;
+  title: string;
+  hint?: string;
+  /** The row's tooltip, else its hint. */
+  detail?: string;
+  group?: { title: string; note?: string; detail?: string };
+  run: () => void;
+}
 
 /**
  * What another plugin offers the command line (`find.offer`): rows for the
@@ -30,7 +45,7 @@ export interface Offer {
   /** A word or two for the kind of row, shown at its left, e.g. `view`. */
   of: string;
   /** The rows for these words, at most `limit`. */
-  list(words: string[], limit: number): { key: string; title: string; hint?: string; run: () => void }[];
+  list(words: string[], limit: number): OfferRow[];
 }
 
 /** Every offer's rows for `line`, as suggestions. */

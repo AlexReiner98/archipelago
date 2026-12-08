@@ -32,7 +32,7 @@ import { makeLine, STYLE, type LineProps } from "./line.ts";
 
 export { parse, run, closed } from "./query.ts";
 export type { Result, Row, Wire } from "./query.ts";
-export { suggest, jumpQuery, complete, offered, type Suggestion, type Offer } from "./suggest.ts";
+export { suggest, jumpQuery, complete, offered, type Suggestion, type Offer, type OfferRow } from "./suggest.ts";
 export type { LineProps } from "./line.ts";
 
 export const QUERY = "find.query";
