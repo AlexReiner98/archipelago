@@ -67,11 +67,13 @@ npx archipelago-sdk connect --host <its address>
 approve this computer on the site, and every AI tool it finds gets the
 relay as above. The card also shows the map's MCP address, `<host>/mcp`,
 for a client set up by hand, with a token where it takes one. A chat app
-reaches the same address as a custom connector: on claude.ai under
-Settings, Connectors (it carries over to the Claude desktop app's chat),
-and on ChatGPT once developer mode is on. ChatGPT calls without an MCP
-session, so its calls are made as your standing run, and `recall` and `do`
-work there as anywhere.
+reaches the same address as a custom connector, at a public HTTPS address:
+on claude.ai under Customize, Connectors, **Add custom connector** (it is
+then in every Claude app, the desktop app included), and on ChatGPT
+(Business, Enterprise or Edu, on the web) under Plugins, **Add custom MCP
+server**, with no developer mode. ChatGPT calls without an MCP session, so
+its calls are made as your standing run, and `recall` and `do` work there
+as anywhere.
 
 Start a new session, in any folder, and the first run shows as it begins.
 

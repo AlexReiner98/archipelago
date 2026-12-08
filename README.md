@@ -147,17 +147,21 @@ runs it from there.
 **A chat app** (claude.ai, ChatGPT) reaches a map served on the internet,
 such as one on app.archipelago.tools, as a custom connector, with no relay:
 
-- **claude.ai**: Settings, Connectors, add a custom connector with the
-  address `https://app.archipelago.tools/mcp` (your host's `/mcp`), and sign
-  in when it asks. A connector added there is in the Claude desktop app's
-  chat too.
-- **ChatGPT**: turn on developer mode (Settings, Apps & Connectors,
-  Advanced), then add a connector with the same address and sign in.
-  ChatGPT calls without an MCP session; each call is made as your standing
-  run, so `recall` and `do` work as they do from any other tool.
+- **claude.ai** (any plan; Free allows one): Customize, Connectors, then
+  **+ Add**, **Add custom connector**, with the address
+  `https://app.archipelago.tools/mcp` (your host's `/mcp`), and sign in when
+  it asks. On a Team or Enterprise plan an Owner adds it under Organization
+  settings, Connectors, and each member connects. A connector added there
+  is in every Claude app: the Claude desktop app, mobile and Claude Code.
+- **ChatGPT** (Business, Enterprise or Edu, on the web): Plugins, the plus
+  button, **Add custom MCP server**, with the same address, then
+  **Create as a plugin**. Developer mode isn't needed. ChatGPT calls
+  without an MCP session; each call is made as your standing run, so
+  `recall` and `do` work as they do from any other tool.
 
-A map on your own computer, on `127.0.0.1`, can't be reached from a chat
-app's servers.
+Either app reaches the server from its own cloud, at a public HTTPS
+address (claude.ai only on port 443), so a map on your own computer, on
+`127.0.0.1`, can't be added.
 
 The session gets the map's tools: `recall`, `remember`, `forget`, `do` (an
 action `recall` found, its input fitting the schema recall gave) and
