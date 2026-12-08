@@ -58,7 +58,7 @@ body { background:var(--surface) fixed; color:var(--fg); font:var(--text)/var(--
 .fr-head svg { transform:rotate(90deg); }
 .fr-shut { flex:none; padding:var(--space-2) var(--space-4); color:var(--dim); font-size:var(--text-s); cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .fr-part + .fr-shut, .fr-shut + .fr-shut, .fr-shut + .fr-part { border-top:1px solid var(--line); }
-.fr-center { grid-area:center; min-height:0; min-width:0; display:flex; }
+.fr-center { grid-area:center; min-height:0; min-width:0; display:flex; overflow:auto; }
 .fr-center > * { flex:1; min-width:0; }
 .fr-fold { position:absolute; top:50%; z-index:3; width:14px; height:40px; margin-top:-20px; padding:0; font:inherit; font-size:var(--text-xs); line-height:1; color:var(--dim); background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); cursor:pointer; opacity:.55; }
 .fr-fold:hover { opacity:1; color:var(--fg); }
