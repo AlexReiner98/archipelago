@@ -6,9 +6,12 @@
  *   change sets it made (from the journal, `history.list`), and the changes
  *   made outside a run, grouped by who made them. A change set shows its
  *   action, reason and the items it touched; undo runs `history.undo`.
- * - `bottom`, the status line: the live runs (begun or heard from in the
- *   last 15 minutes; a run not ended but quiet longer is only open), whether the page reaches the
- *   server (`bridge.link`), and the newest change with its undo.
+ * - `bottom`, the status line, saying only what is so and matters: the agents
+ *   working (live runs: begun or heard from in the last 15 minutes; a run not
+ *   ended but quiet longer is only open) while there are any, that the page
+ *   lost the server (`bridge.link`) while it has, and the newest change, which
+ *   opens Activity. It has no undo: a change is undone in Activity, where it
+ *   shows what it touched.
  *
  * It meets the harness through `here.run`: a run picked here is the run the
  * harness shows, and `⇢` opens it there, when the learning loop's harness is
@@ -77,12 +80,9 @@ const STYLE = sheet(`
 .as > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .as .go { cursor:pointer; }
 .as .go:hover { color:var(--fg); }
-.as .up { color:var(--held); } .as .down { color:var(--failed); }
+.as .down { color:var(--failed); }
 .as .sp { flex:1; }
 .as .av-open { color:var(--fire); }
-.av-btn { font:inherit; font-size:var(--text-s); background:var(--control); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:0 var(--space-3); cursor:pointer; flex:none; }
-.av-btn:hover { border-color:var(--dim); }
-.av-btn:disabled { opacity:.5; cursor:default; }
 .av-dim { color:var(--dim); }
 `);
 
@@ -215,11 +215,6 @@ const activity: Plugin = {
       await loadChanges();
     };
 
-    const UndoButton = ({ c }: { c: Change }) => {
-      const s = standing(c);
-      if (!s.button) return html`<span class="av-dim" title=${`undone by ${c.undoneBy}`}>by ${c.undoneBy}</span>`;
-      return html`<button class="av-btn" disabled=${busy.has(c.id)} title=${s.button === "redo" ? `Bring back ${c.header.undoes}` : `Take back ${c.id}`} onClick=${(e: Event) => (e.stopPropagation(), void undo(c))}>${s.button}</button>`;
-    };
     /** Undo in the view: a quiet link, or what undid it. */
     const UndoLink = ({ c }: { c: Change }) => {
       const s = standing(c);
@@ -384,18 +379,20 @@ const activity: Plugin = {
       const { live, open, last } = status(store.runs, store.changes, heard, store.now);
       const newest = live[0];
       const t = last && touches(last.facts);
+      // Only what is so and matters: agents at work while there are any, the server only when the page lost it,
+      // and the newest change, which opens Activity, where each change is undone.
       return html`
         <div class="as">
-          <span class="go" onClick=${() => set.set(KEYS.view, VIEW)} title=${`${live.length} live, ${open.length} open but quiet`}>
-            <span class=${live.length ? "av-open" : ""}>●</span> ${live.length}${newest ? html` · ${runName(newest)}` : " live"}
-          </span>
-          <span class=${up === "open" ? "up" : "down"} title=${up === "open" ? "The page reaches the server" : "The page lost the server. It keeps trying."}>${up === "open" ? "● connected" : "✕ not connected"}</span>
+          ${newest &&
+          html`<span class="go" onClick=${() => set.set(KEYS.view, VIEW)} title=${`${plural(live.length, "agent")} working now${open.length ? `, ${open.length} open but quiet` : ""}. Open Activity`}>
+            <span class="av-open">●</span> ${plural(live.length, "agent")} working · ${runName(newest)}
+          </span>`}
+          ${up !== "open" && html`<span class="down" title="The page lost the server. It keeps trying, and catches up when it is back.">✕ Not connected: trying again</span>`}
           <span class="sp"></span>
           ${last &&
-          html`<span class="go" onClick=${() => set.set(KEYS.view, VIEW)} title=${`${last.id} · ${last.header.reason}`}>
+          html`<span class="go" onClick=${() => set.set(KEYS.view, VIEW)} title=${`The newest change: ${last.header.reason}. Open Activity to see or undo it`}>
               ${standing(last).mark} ${last.header.action} · ${t && t.length === 1 ? (t[0]!.title ?? (titles.get(t[0]!.id) || t[0]!.id)) : plural(t?.length ?? 0, "item")} · ${clock(last.committed)}
-            </span>
-            <${UndoButton} c=${last} />`}
+            </span>`}
         </div>
       `;
     };
