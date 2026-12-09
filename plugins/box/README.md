@@ -38,7 +38,8 @@ shows each person what they may see, and changes only what they may.
   `page` entries isn't served on the page's origin at all.
 - [frame.ts](frame.ts), the box's side, at `/@box/frame.js`: `call` and
   `invoke`, the tokens set on the box's root as they come (firing
-  `style:changed`), and the frame sized to its content.
+  `style:changed`), and the frame sized to its content. The host puts the
+  frame in a box that fills the slot and scrolls when the content is taller.
 - The map's parts for a box: `/@box/ui.js` ([sdk/box-ui.ts](../../sdk/box-ui.ts),
   the markup of `sdk/ui.ts` in plain DOM) and `/@box/ui.css` (the parts'
   sheet, `UI_CSS`, with the style's typeface from `/@box/fonts/`), so a
