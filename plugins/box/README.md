@@ -8,7 +8,9 @@ person at the page (edition 24): their sight and rights apply, so a view
 shows each person what they may see, and changes only what they may.
 
 - [host.ts](host.ts), the page side (`box`): fills each box's slot with
-  `<iframe sandbox="allow-scripts">` from the box server's origin, and
+  `<iframe sandbox="allow-scripts">` from the box server's origin
+  (`allow-scripts allow-downloads` for a box that declares `download`,
+  `boxSandbox`), and
   answers the frame's messages. A message is the box's by the window it
   came from. Only `BOX_CALLS` pass (`graph.read` `get`, `of`, `links`;
   `action.invoke`), to the bridge's `/call` naming the actor
@@ -43,7 +45,10 @@ shows each person what they may see, and changes only what they may.
   page's origins. A box that declares `"wasm": true` has its page served
   with `boxPolicy(ancestors, { wasm: true })`, so it may compile
   WebAssembly (`wasm` in its config, `wasmBoxes` in runtime/folders.ts;
-  [spec/box.md](../../spec/box.md) "WebAssembly"). Nothing outside a folder. A folder with boxes and no
+  [spec/box.md](../../spec/box.md) "WebAssembly"). One that declares
+  `"download": true` has its page served with `{ download: true }`,
+  `allow-downloads` in its `sandbox` (`download` in its config,
+  `downloadBoxes` in runtime/folders.ts; "Saving a file"). Nothing outside a folder. A folder with boxes and no
   `page` entries isn't served on the page's origin at all.
 - [frame.ts](frame.ts), the box's side, at `/@box/frame.js`: `call`,
   `invoke`, `state.get` and `state.set` (the view's state, with
@@ -72,7 +77,7 @@ note.oninput = () => void state.set({ note: note.value });
 document.addEventListener("state:changed", (e) => (note.value = e.detail?.note ?? ""));
 ```
 
-Tested in `test/box.test.ts` (the calls, the policy, a folder's boxes, an
+Tested in `test/box.test.ts` (the calls, the policy and the sandbox, a folder's boxes, an
 action through a real bridge credited to the plugin, the plugin's own
 action tried again while it reloads, and a view's state),
 `test/box-state.test.ts` (in headless Chrome or Edge: a draft typed in a
@@ -83,4 +88,6 @@ headless Chrome or Edge: the one before shows until the new one has loaded,
 and a version that isn't there leaves it) and
 `test/box-browser.test.ts` (in headless Chrome or Edge: the box draws in
 its slot, gets the tokens, reads and acts as the plugin, and reaches none
-of the page's DOM, cookies, storage or network).
+of the page's DOM, cookies, storage or network; only the box that declares
+`wasm` compiles WebAssembly, and only the one that declares `download`
+gets a file saved).

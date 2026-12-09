@@ -19,8 +19,6 @@ export interface Mark {
   value: string;
   /** The whole value, for its tooltip. */
   full: string;
-  /** For an `id` field: the item it names, to open. */
-  id?: Id;
 }
 
 const SHORT = 32;
@@ -54,7 +52,6 @@ export function marks(fields: Record<string, Json>, defs: Record<string, FieldDe
     }
     const full = shown(def, v);
     const m: Mark = { field, text: `${field} ${cut(full)}`, value: cut(full), full: `${field}: ${full}` };
-    if (def?.kind === "id" && typeof v === "string") m.id = v;
     out.push(m);
   }
   return out;

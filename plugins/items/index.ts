@@ -58,7 +58,6 @@ export function fits(f: FieldDef, v: Json): boolean {
   if (v === null) return true;
   switch (f.kind) {
     case "text":
-    case "id":
       return typeof v === "string";
     case "number":
       return typeof v === "number" && Number.isFinite(v);
@@ -70,6 +69,9 @@ export function fits(f: FieldDef, v: Json): boolean {
       return typeof v === "string" && (!f.values || f.values.includes(v));
     case "json":
       return true;
+    case "id":
+      // Retired (types edition 28): no type declares it, so nothing fits it.
+      return false;
   }
 }
 
@@ -249,7 +251,7 @@ const items: Plugin = {
     register.register({
       name: "items.batch",
       title: "Make many edits as one change",
-      doc: `Up to ${BATCH_MAX} steps, in order, each one of create, set, link or unlink with that action's input and checks. A step sees what earlier ones did. A create can name its item ("as"); later steps give { "new": "<name>" } where an item's id goes, id fields included. One change set: all of it is written, or a refusal names the step and nothing is. One history.undo takes it all back. Answers each step's id, in order.`,
+      doc: `Up to ${BATCH_MAX} steps, in order, each one of create, set, link or unlink with that action's input and checks. A step sees what earlier ones did. A create can name its item ("as"); later steps give { "new": "<name>" } where an item's id goes. One change set: all of it is written, or a refusal names the step and nothing is. One history.undo takes it all back. Answers each step's id, in order.`,
       input: INPUT,
       output: OUTPUT,
       async run({ steps }: { steps: Step[] }, call: ActionContext) {
@@ -281,24 +283,21 @@ const items: Plugin = {
           });
         }
 
-        const defs = (type: string) => types.get(type)?.fields;
         const edit = async (s: Step, i: number): Promise<Edit> => {
           if (s.create) {
             const { as: _, part_of, ...rest } = s.create;
             return create(draft.get, {
               ...rest,
-              ...(rest.fields ? { fields: names.fields(rest.fields, defs(rest.type), i) } : {}),
               part_of: part_of && names.id(part_of, i),
             } as CreateInput);
           }
           if (s.set) {
             const id = names.id(s.set.id, i);
-            const { type } = await one(id, draft.get);
-            return set(draft.get, { id, fields: names.fields(s.set.fields, defs(type), i) });
+            return set(draft.get, { id, fields: s.set.fields });
           }
           if (s.link) {
             const { type, from, to, fields } = s.link;
-            return link(draft.get, { type, from: names.id(from, i), to: names.id(to, i), ...(fields ? { fields: names.fields(fields, defs(type), i) } : {}) });
+            return link(draft.get, { type, from: names.id(from, i), to: names.id(to, i), ...(fields ? { fields } : {}) });
           }
           return unlink(draft.get, s.unlink!);
         };
@@ -313,7 +312,7 @@ const items: Plugin = {
           out.push({ do: kindOf(s), id, ...(as !== undefined ? { as } : {}) });
         }
 
-        // What only the schema plugin checks (a closed loop, an id field naming nothing) it would refuse at the
+        // What only the schema plugin checks (a closed loop, a link's end naming nothing) it would refuse at the
         // write, naming no step and holding the set. So it is asked first. The step to name is the one after which
         // the batch no longer fits: a state part way through that a later step puts right is fine. Inside another
         // action's change the whole isn't known yet, so there it is left to the write, as for a single action.

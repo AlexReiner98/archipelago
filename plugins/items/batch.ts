@@ -35,7 +35,7 @@ const id = (description: string): JsonSchema => ({
   additionalProperties: false,
 });
 const step = (properties: JsonSchema, required: string[]): JsonSchema => ({ type: "object", properties, required, additionalProperties: false });
-const fields: JsonSchema = { type: "object", description: 'As in the single action. An id field also takes { "new": "<name>" }.' };
+const fields: JsonSchema = { type: "object", description: "As in the single action." };
 
 export const INPUT: JsonSchema = {
   type: "object",
@@ -127,11 +127,6 @@ export class Names {
     if (at === undefined) return refuse("batch_name_unknown", `No step gives the name ${name}. ${this.said()}`);
     if (at === i) return refuse("batch_name_early", `${name} is the item this step itself makes: use it in a later step.`);
     return refuse("batch_name_early", `${name} is made by step ${at + 1}, after this one: move that step before this one.`);
-  }
-
-  /** `fields` with each name in an id field made its id; any other field's value is left as it is. */
-  fields(given: Fields, defs: Record<string, FieldDef> | undefined, i: number): Fields {
-    return Object.fromEntries(Object.entries(given).map(([k, v]) => [k, defs && Object.hasOwn(defs, k) && defs[k]!.kind === "id" && isRef(v) ? this.id(v, i) : v]));
   }
 
   said(): string {

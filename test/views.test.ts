@@ -213,6 +213,9 @@ test("sources: a folder's plugin is that folder's, a box is its plugin's with th
   // A box that declares `wasm` (spec/box.md, edition 25): its view says it runs WebAssembly.
   const typst = sources([{ id: "box-typst", plugin: "plugins/box/host.ts", config: { plugin: "typst", boxes: [{ name: "doc", slot: "center", src: "box/doc.html", wasm: true }, { name: "list", slot: "center", src: "box/list.html" }] } }], [{ id: "box-typst", plugin: "box" }]);
   assert.deepEqual(typst({ plugin: "box", name: "doc" }), { name: "typst", wasm: true });
+  // One that declares `download` (edition 27): its view says it can save files.
+  const pdf = sources([{ id: "box-pdf", plugin: "plugins/box/host.ts", config: { plugin: "pdf", boxes: [{ name: "doc", slot: "center", src: "box/doc.html", wasm: true, download: true }] } }], [{ id: "box-pdf", plugin: "box" }]);
+  assert.deepEqual(pdf({ plugin: "box", name: "doc" }), { name: "pdf", wasm: true, download: true });
   assert.deepEqual(typst({ plugin: "box", name: "list" }), { name: "typst" });
 });
 

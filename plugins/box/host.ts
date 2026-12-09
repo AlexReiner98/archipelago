@@ -27,7 +27,7 @@
 import { h } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import htm from "htm";
-import { BOX_CALLS, boxActor, CHANNEL, SANDBOX, STATE_MAX, type BoxAnswer, type BoxDef, type BoxStateNow, type BoxTokens } from "../../spec/box.ts";
+import { BOX_CALLS, boxActor, boxSandbox, CHANNEL, STATE_MAX, type BoxAnswer, type BoxDef, type BoxStateNow, type BoxTokens } from "../../spec/box.ts";
 import type { Actor, Json } from "../../spec/common.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import { CHANGED, TOKENS } from "../../spec/style.ts";
@@ -243,7 +243,7 @@ const painted = () =>
   });
 
 /** What each box view should show now, by `<plugin>/<name>`: set by the entry loaded last. */
-const wanted = new Map<string, { url: string; title: string; plugin: string }>();
+const wanted = new Map<string, { url: string; title: string; plugin: string; sandbox: string }>();
 /** Every box frame in the page, to its plugin: shared by every host, so a view kept through a reload is answered by the new one. */
 const frameOf = new Map<HTMLIFrameElement, string>();
 /** Each view's state, kept while the page is open (`held`). */
@@ -315,7 +315,7 @@ function viewOf(key: string): () => any {
         key=${which}
         ref=${refs[which]}
         src=${url}
-        sandbox=${SANDBOX}
+        sandbox=${w.sandbox}
         referrerpolicy="no-referrer"
         title=${w.title}
         data-box=${key}
@@ -411,7 +411,7 @@ const host: Plugin<BoxHostConfig> = {
       const key = `${config.plugin}/${box.name}`;
       const url = new URL(`${encodeURIComponent(config.plugin)}/${box.src.replaceAll("\\", "/")}`, config.origin).href + version;
       ctx.effect(() => {
-        wanted.set(key, { url, title: box.title ?? box.name, plugin: config.plugin });
+        wanted.set(key, { url, title: box.title ?? box.name, plugin: config.plugin, sandbox: boxSandbox({ download: box.download === true }) });
         // Kept while the entry reloads, as its view is; gone with it.
         return () => {
           if (ctx.fiber.target === null && wanted.get(key)?.url === url) wanted.delete(key);

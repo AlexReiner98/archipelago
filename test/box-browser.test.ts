@@ -6,14 +6,17 @@
  * (its reads read again as the person at the page, edition 23);
  * it reaches none of the page's DOM, cookies, storage or network, and
  * can't compile WebAssembly, which the box that declares `wasm` can
- * (edition 25), still with no network.
+ * (edition 25), still with no network. Only the box that declares
+ * `download` (edition 27) can give the person a file: the browser saves it,
+ * and saves nothing the probe made. Downloads go to a folder of the test's,
+ * set over the browser's DevTools protocol before the page opens.
  *
  * Runs headless Chrome or Edge, found where they install or at `CHROME`;
  * skipped on a machine with neither.
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +27,7 @@ import { Loader } from "../runtime/loader.ts";
 import { localOrigins } from "../runtime/guard.ts";
 import { serve } from "../runtime/serve.ts";
 import boxServer from "../plugins/box/server.ts";
-import { readFolder, wasmBoxes } from "../runtime/folders.ts";
+import { downloadBoxes, readFolder, wasmBoxes } from "../runtime/folders.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const browser = [
@@ -37,13 +40,43 @@ const browser = [
   "/usr/bin/chromium-browser",
 ].find((p) => p && existsSync(p));
 
-test("a box in a real browser: draws, reads, acts as the plugin, has the tokens, reaches nothing of the page, and compiles WebAssembly only when it asks", { skip: !browser && "no Chrome or Edge here", timeout: 150000 }, async () => {
+/**
+ * The browser's DevTools protocol, at its browser target: the port it chose is in its profile's
+ * `DevToolsActivePort`. `send` answers a command's result; `on` hears an event.
+ */
+async function devtools(profile: string) {
+  const file = join(profile, "DevToolsActivePort");
+  for (let i = 0; i < 600 && !existsSync(file); i++) await new Promise((r) => setTimeout(r, 100));
+  const [port, path] = readFileSync(file, "utf8").split(/\r?\n/);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+  await new Promise((ok, no) => ((ws.onopen = ok), (ws.onerror = no)));
+  let n = 0;
+  const waiting = new Map<number, (m: { result?: unknown; error?: unknown }) => void>();
+  const heard: { method: string; params: Record<string, unknown> }[] = [];
+  ws.onmessage = (e) => {
+    const m = JSON.parse(String(e.data));
+    if (typeof m.id === "number") waiting.get(m.id)?.(m);
+    else heard.push(m);
+  };
+  return {
+    heard,
+    send: (method: string, params: Record<string, unknown> = {}) =>
+      new Promise<unknown>((ok, no) => {
+        const id = ++n;
+        waiting.set(id, (m) => (m.error ? no(new Error(`${method}: ${JSON.stringify(m.error)}`)) : ok(m.result)));
+        ws.send(JSON.stringify({ id, method, params }));
+      }),
+    close: () => ws.close(),
+  };
+}
+
+test("a box in a real browser: draws, reads, acts as the plugin, has the tokens, reaches nothing of the page, and compiles WebAssembly or saves a file only when it asks", { skip: !browser && "no Chrome or Edge here", timeout: 150000 }, async () => {
   // The test's bridge: records each call and what the page reports.
   const calls: { key: string; method: string; args: unknown[]; actor?: unknown; for?: unknown }[] = [];
   const reports: Record<string, unknown>[] = [];
   let heard: () => void = () => {};
   const said = (what: string) => calls.find((c) => (c.args[0] as string[] | undefined)?.[0] === what);
-  const both = new Promise<void>((ok) => (heard = () => reports.length === 1 && said("report") && said("compiled") && ok()));
+  const both = new Promise<void>((ok) => (heard = () => reports.length === 1 && said("report") && said("compiled") && said("saved") && ok()));
   const bridge = createServer((req, res) => {
     res.setHeader("access-control-allow-origin", req.headers.origin ?? "*");
     res.setHeader("access-control-allow-headers", "content-type");
@@ -71,16 +104,22 @@ test("a box in a real browser: draws, reads, acts as the plugin, has the tokens,
   let boxPort = 0;
   const rt = new Runtime();
   const loader = new Loader(rt, { base: "mem:/", import: async () => ({ default: boxServer as Plugin }) });
-  await loader.apply([{ id: "box-server", plugin: "s.ts", config: { port: 0, folders: { probe: join(root, "test/fixtures/box") }, wasm: wasmBoxes([readFolder(join(root, "test/fixtures/box"))]), ancestors: localOrigins(pagePort), onListen: (p: number) => (boxPort = p) } }]);
+  await loader.apply([{ id: "box-server", plugin: "s.ts", config: { port: 0, folders: { probe: join(root, "test/fixtures/box") }, wasm: wasmBoxes([readFolder(join(root, "test/fixtures/box"))]), download: downloadBoxes([readFolder(join(root, "test/fixtures/box"))]), ancestors: localOrigins(pagePort), onListen: (p: number) => (boxPort = p) } }]);
   await rt.settle();
 
   const profile = mkdtempSync(join(tmpdir(), "box-browser-"));
+  const saved = mkdtempSync(join(tmpdir(), "box-saved-"));
   const url = `${page.url}test/browser/box.html?bridge=${encodeURIComponent(bridgeAt)}&box=${encodeURIComponent(`http://127.0.0.1:${boxPort}/`)}`;
   // The browser's own log (its console included), said when the page never reports: the only view into a browser on CI.
-  const chrome = spawn(browser!, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", "--enable-logging=stderr", "--log-level=0", `--user-data-dir=${profile}`, url], { stdio: ["ignore", "ignore", "pipe"] });
+  const chrome = spawn(browser!, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", "--enable-logging=stderr", "--log-level=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
   let log = "";
   chrome.stderr!.on("data", (c: Buffer) => (log = (log + c.toString("utf8")).slice(-20000)));
+  let cdp: Awaited<ReturnType<typeof devtools>> | undefined;
   try {
+    // Downloads to the test's folder, said as they go; then the page.
+    cdp = await devtools(profile);
+    await cdp.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: saved, eventsEnabled: true });
+    await cdp.send("Target.createTarget", { url });
     // A cold browser on a CI runner can take half a minute to start, and as long again to load the box.
     let late: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([both, new Promise((_, no) => (late = setTimeout(() => no(new Error(`no report in time: ${JSON.stringify({ calls, reports })}\nbrowser ${browser}, its log:\n${log}`)), 120000)))]).finally(() => clearTimeout(late));
@@ -115,7 +154,19 @@ test("a box in a real browser: draws, reads, acts as the plugin, has the tokens,
     });
     // The box that declares `wasm`: it compiles and runs the module, and its network is still shut.
     assert.deepEqual(JSON.parse((said("compiled")!.args[0] as string[])[1]!), { wasm: "ran 42", fetchOut: "blocked" });
+
+    // The box that declares `download`: the person gets its file, and its network is still shut.
+    assert.deepEqual(JSON.parse((said("saved")!.args[0] as string[])[1]!), { clicked: true, fetchOut: "blocked" });
+    const done = () => cdp!.heard.some((m) => m.method === "Browser.downloadProgress" && m.params.state === "completed");
+    for (let i = 0; i < 100 && !done(); i++) await new Promise((r) => setTimeout(r, 100));
+    // The probe's try had long been made by then (it reported after it); a moment more for a late one.
+    await new Promise((r) => setTimeout(r, 1000));
+    const begun = cdp.heard.filter((m) => m.method === "Browser.downloadWillBegin").map((m) => m.params.suggestedFilename);
+    assert.deepEqual(begun, ["saved.txt"], `downloads begun: ${JSON.stringify(cdp.heard.map((m) => m.method))}`);
+    assert.deepEqual(readdirSync(saved), ["saved.txt"]);
+    assert.equal(readFileSync(join(saved, "saved.txt"), "utf8"), "Made in the box.");
   } finally {
+    cdp?.close();
     chrome.kill();
     await new Promise((r) => chrome.once("exit", r).once("error", r));
     await loader.apply([]);
@@ -123,6 +174,7 @@ test("a box in a real browser: draws, reads, acts as the plugin, has the tokens,
     await new Promise<void>((ok) => bridge.close(() => ok()));
     try {
       rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      rmSync(saved, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     } catch {
       // A browser that still holds a file of its profile: the system's temp folder clears it.
     }

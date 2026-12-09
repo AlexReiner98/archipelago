@@ -41,6 +41,17 @@ Edition 3 adds the place `compact` and the person's acts, `decision` and
 `notice` ([agent](agent.md)). Edition 4 says a node's same words once per
 context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 ([agent](agent.md)), and the read side of profiles ([profile](profile.md)).
+Edition 28, proposed and not accepted yet (#171), drops the field kind
+`id` ([types](types.md) "Fields refer to nothing"): an item refers to
+another only by a link. The broker refuses a base, flavour or kind of link
+that declares an `id` field (`types.field_kind`), and the schema's check
+of one goes; `id` stays in `FieldKind` as accepted, retired. A plugin with
+an `id` field moves it to a kind of link first.
+Edition 27, proposed and not accepted yet (#170), lets a box opt in to
+saving a file ([box](box.md) "Saving a file"): a box that says
+`"download": true` has `allow-downloads` in its frame's `sandbox` and its
+page's, so a file it made is saved; nothing else changes, and the views
+menu says the view can save files.
 Edition 26, proposed and not accepted yet (#172), adds a box view's state
 ([box](box.md) "A view's state"): the page keeps what a person had in
 progress in a view, set and read with two messages, so the view's next

@@ -169,6 +169,8 @@ one that way here.
   `/@box/frame.js` and `/@box/ui.js`; `plugins check` says so. One that
   compiles WebAssembly says `"wasm": true` in its entry, and embeds the
   module's bytes in its own JS ([box](../spec/box.md) "WebAssembly").
+  One that gives the person a file it made says `"download": true`, and
+  saves it with a link to a `blob:` URL ([box](../spec/box.md) "Saving a file").
 - **A box's look**: link `/@box/ui.css` (the parts' sheet and the map's
   typeface) and build from `/@box/ui.js` (`page`, `head`, `field`,
   `button`, `status`, `list`, `row`, `notice`, `progress`, `foot`: the

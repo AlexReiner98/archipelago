@@ -29,7 +29,8 @@ The actions anyone edits the map with. Generic: it reads types from
 
 - **Names.** A create can name its item with `as`. Later steps give
   `{ "new": "<name>" }` where an item's id goes: `set.id`, `link.from` and
-  `to`, `create.part_of`, and any field whose kind is `id`. An id is always
+  `to`, and `create.part_of` (a field never holds an item's id, types
+  edition 28). An id is always
   a string and a name always this object, so neither is taken for the
   other. In any other field the object is just a value. Refused: a name no
   step gives (`items.batch_name_unknown`), one used in the step that gives
@@ -50,8 +51,8 @@ The actions anyone edits the map with. Generic: it reads types from
   `items.batch_size`, which names no step. An input of the wrong shape is
   `action.input`, as for any action, with a path such as
   `/steps/1/link/to`.
-- **What only the schema checks** (a loop over an acyclic link, an `id`
-  field naming nothing) is asked of `schema.check` before the write, when
+- **What only the schema checks** (a loop over an acyclic link, a link's
+  end naming nothing) is asked of `schema.check` before the write, when
   the schema plugin is there. A misfit is refused as `items.batch_misfit`,
   with the schema's problems in `detail.detail`, and nothing is held. The
   step named is the one after which the batch no longer fits. Only the
@@ -87,8 +88,9 @@ undo. The Then view's "by change" shows its steps in order
   drop's fields keep's type has no room for are left, named in the
   answer's `left`, and back on undo.
 
-It answers `{ keep, drop, moved, removed, took, left }`. An `id` field
-elsewhere that names drop is not changed: links are the map's ties.
+It answers `{ keep, drop, moved, removed, took, left }`. Links are the
+map's only ties (types edition 28): an id written in a text or JSON value
+is not changed.
 
 On the page ([view.ts](view.ts)): "Merge with another…" on the item page, in its slot
 `item.actions`, finds the item's twin among items of its type by a word

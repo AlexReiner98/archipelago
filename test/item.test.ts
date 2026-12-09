@@ -74,12 +74,12 @@ test("fields as marks: by kind, besides title, note and status; a no is left out
     held: { kind: "boolean" as const },
     gone: { kind: "boolean" as const },
     due: { kind: "date" as const },
-    owner: { kind: "id" as const },
   };
+  // An id in a field is text like any other (types edition 28): nothing to open.
   const out = marks({ title: "T", status: "todo", kind: "bug", held: true, gone: false, due: "2026-11-21T10:00:00Z", owner: "e_abcdef12", extra: "x".repeat(50) }, defs);
   assert.deepEqual(
-    out.map((m) => [m.text, m.id]),
-    [["kind bug", undefined], ["held", undefined], ["due 2026-11-21", undefined], ["owner e_abcdef12", "e_abcdef12"], [`extra ${"x".repeat(31)}…`, undefined]],
+    out.map((m) => [m.text, "id" in m]),
+    [["kind bug", false], ["held", false], ["due 2026-11-21", false], ["owner e_abcdef12", false], [`extra ${"x".repeat(31)}…`, false]],
   );
   assert.equal(out.at(-1)!.full, `extra: ${"x".repeat(50)}`);
   assert.equal(shown({ kind: "number" }, 1200), "1,200");

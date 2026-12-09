@@ -15,8 +15,8 @@ Drawn with the shared parts and their rules ([guide/ui.md](../../guide/ui.md)).
   (`kindWords`: `shop_machine` reads "machine"; the type's name on hover).
 - **Fields as labelled rows:** the field's name on the left, its value on
   the right, in its type's order; a yes reads "yes", a no is left out, a
-  long value is cut short with the whole in its tooltip. An `id` field
-  opens the item it names. When the sheet is narrow, the name sits over
+  long value is cut short with the whole in its tooltip. An item it is
+  tied to is a link, under the links below. When the sheet is narrow, the name sits over
   the value.
 - **The note**, in the map's dialect (Markdown): the first block leads,
   the rest of the lead folds under "more", and each heading is a section,

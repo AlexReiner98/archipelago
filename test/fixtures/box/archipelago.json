@@ -2,6 +2,7 @@
   "name": "probe",
   "box": [
     { "name": "probe", "slot": "right", "title": "Probe", "src": "box/probe.html" },
-    { "name": "compile", "slot": "left", "title": "Compile", "src": "box/compile.html", "wasm": true }
+    { "name": "compile", "slot": "left", "title": "Compile", "src": "box/compile.html", "wasm": true },
+    { "name": "save", "slot": "bottom", "title": "Save", "src": "box/save.html", "download": true }
   ]
 }
