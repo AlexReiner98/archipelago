@@ -39,41 +39,35 @@ app made for one session, or a session's own worktree.
 - Nothing is locked. Every change is an action, and `history.undo` takes
   any one back.
 
-## Connect your AI tools
+## Connect your AI
 
-A map with no run opens on an empty canvas, with one card: **Connect your
-AI tools**. On a map on this computer it is one line to run once in the
-checkout:
+A map with no run opens on an empty canvas, with one card: **Paste this
+into your AI**. It holds one prompt. Press **Copy prompt** and paste it into your AI
+tool (Claude Code, Codex, Cursor, Gemini CLI). The tool does the rest, and
+asks you only where you choose or approve:
 
-```
-npm run map -- connect --local
-```
+1. It connects itself to the map with the published SDK. On a map such as
+   one on app.archipelago.tools, `npx -y archipelago-sdk@latest connect`:
+   a page opens where you approve this computer. On a map on this
+   computer, the same with `--local`. Either way every AI tool
+   it finds (Claude Code, in a terminal or in the Code tab of the Claude
+   desktop app; Codex; Cursor; Gemini CLI) gets the relay, in its
+   user-level settings, never in a repository ([relay](../relay/README.md));
+   `npx archipelago-sdk disconnect` takes it out.
+2. It asks what you'd like the map to do, and makes your first plugin for
+   it with `npx archipelago-sdk new`, in a folder you keep code in.
+3. It puts the plugin on your map: added to the map on this computer, or,
+   on a hosted map, pushed to a GitHub repository (it asks first) that you
+   connect on the host's `/box` page.
 
-It gives every AI tool it finds here (Claude Code, in a terminal or in the
-Code tab of the Claude desktop app; Codex; Cursor; Gemini CLI) the relay,
-in its user-level settings, never in a repository
-([relay](../relay/README.md)); `npx archipelago-sdk disconnect` takes it
-out (`archipelago disconnect` after `npm link`). Any other MCP client can
-run the relay by hand, over stdio: `node <the checkout>/relay/relay.ts`.
-
-A map served elsewhere, such as one on app.archipelago.tools, leads with
-the line that links this computer to your account, with no clone:
-
-```
-npx archipelago-sdk connect --host <its address>
-```
-
-(`--host` is left out for app.archipelago.tools.) It prints a code, you
-approve this computer on the site, and every AI tool it finds gets the
-relay as above. The card also shows the map's MCP address, `<host>/mcp`,
-for a client set up by hand, with a token where it takes one. A chat app
-reaches the same address as a custom connector, at a public HTTPS address:
-on claude.ai under Customize, Connectors, **Add custom connector** (it is
-then in every Claude app, the desktop app included), and on ChatGPT
-(Business, Enterprise or Edu, on the web) under Plugins, **Add custom MCP
-server**, with no developer mode. ChatGPT calls without an MCP session, so
-its calls are made as your standing run, and `recall` and `do` work there
-as anywhere.
+The prompt is plain text: you can follow it by hand too. A chat app
+(claude.ai, ChatGPT), which can't run commands, is told by it to have you
+add the map's `/mcp` as a custom connector instead: on claude.ai under
+Settings, Connectors, **Add custom connector** (it is then in every Claude
+app), and on ChatGPT (Business, Enterprise or Edu, on the web) under
+Plugins, **Add custom MCP server**. ChatGPT calls without an MCP session,
+so its calls are made as your standing run. Any other MCP client can run
+the relay by hand, over stdio: `node <the checkout>/relay/relay.ts`.
 
 Start a new session, in any folder, and the first run shows as it begins.
 

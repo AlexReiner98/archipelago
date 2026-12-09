@@ -1,14 +1,15 @@
 /**
  * The connect plugin, page side: the first moments of a new map.
  *
- * - While the map has no run, the next step: connect an AI tool. It fills
- *   Field's `field.empty` with one line from `connect.setup`, copied whole
- *   with a click. A map served from a checkout on this machine shows the
- *   line that gives every AI tool here the relay (`npm run map -- connect
- *   --local`, run in the checkout); a map elsewhere, the MCP line with the
- *   person's token. Where the server takes a token, "Make a token" asks for
- *   one (`connect.token`) and puts it in what is copied; the line on the
- *   page keeps it hidden. Nothing is written into any folder (issue 129).
+ * - While the map has no run, the next step: set up an AI tool. It fills
+ *   Field's `field.empty` with one prompt from `connect.setup`, copied whole
+ *   with one button, for the person to paste into their AI tool: it
+ *   connects itself to this map (the relay's line on this computer, the
+ *   account link behind a host, the MCP entry by hand elsewhere), then
+ *   helps them make a first plugin and put it on the map. Where the prompt
+ *   needs a token, "Make a token" asks for one (`connect.token`) first and
+ *   puts it in what is copied; the page keeps it hidden. Nothing is written
+ *   into any folder (issue 129).
  * - When the first run begins, a line in `over` says so, live, with the
  *   run's name: a click opens it in the harness view.
  * - On a guest map (the server's setup names `save`), a quiet "save" in
@@ -47,17 +48,9 @@ const STYLE = sheet(`
 .cn { width:min(600px, calc(100vw - 2 * var(--space-5))); display:flex; flex-direction:column; gap:var(--space-3); background:var(--panel); border:1px solid var(--line); border-radius:calc(var(--radius) + 4px); padding:var(--space-5); box-sizing:border-box; pointer-events:auto; text-align:left; }
 .cn-head { display:flex; gap:var(--space-4); align-items:baseline; white-space:nowrap; color:var(--fg); }
 .cn-head .t { font-weight:var(--bold); font-size:var(--text-l); flex:1; overflow:hidden; text-overflow:ellipsis; min-width:0; }
-.cn-row { display:flex; gap:var(--space-4); align-items:baseline; white-space:nowrap; min-width:0; }
-.cn-row .k { flex:none; width:5em; color:var(--dim); }
-.cn-row .v { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; font-family:var(--mono); font-size:var(--text-m); color:var(--fg); }
-.cn-row .v.off { color:var(--dim); }
-.cn-copy { flex:none; font:inherit; font-size:var(--text-s); background:none; border:0; padding:0; color:var(--pick); cursor:pointer; }
-.cn-copy:disabled { color:var(--dim); cursor:default; }
-.cn-copy.done { color:var(--held); }
-.cn-btn { flex:none; font:inherit; font-size:var(--text-s); background:var(--control); border:1px solid var(--control-line); color:var(--control-fg); border-radius:var(--radius); padding:0 var(--space-3); cursor:pointer; }
 .cn-wait { display:flex; gap:var(--space-4); align-items:baseline; color:var(--dim); white-space:nowrap; padding-top:var(--space-3); }
-.cn-wait .k { width:5em; flex:none; }
-.cn-sends { max-width:min(560px, calc(100vw - 2 * var(--space-5))); white-space:normal; color:var(--dim); font-size:var(--text-s); }
+.cn-wait .k { flex:none; }
+.cn-prompt { margin:0; max-height:16em; overflow:auto; white-space:pre-wrap; font-family:var(--mono); font-size:var(--text-s); color:var(--dim); background:var(--bg); border:1px solid var(--line); border-radius:var(--radius); padding:var(--space-3) var(--space-4); user-select:text; }
 .cn-mark::before { content:var(--glyph-circle-fresh); color:var(--mark-fresh); }
 .cn-err { color:var(--failed); font-size:var(--text-s); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .cn-landed { position:fixed; left:50%; bottom:calc(var(--space-5) * 3); transform:translateX(-50%); max-width:calc(100vw - 2 * var(--space-5)); display:flex; gap:var(--space-4); align-items:baseline; white-space:nowrap;
@@ -128,25 +121,15 @@ const connectView: Plugin = {
       return { had, landed, made, failed };
     };
 
-    const Copy = ({ text, off }: { text: string; off?: boolean }) => {
-      const [done, setDone] = useState(false);
-      const copy = async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-          setDone(true);
-          setTimeout(() => setDone(false), 1500);
-        } catch {
-          // No clipboard here (not a secure page): the whole text is in the line's tooltip.
-        }
-      };
-      return done ? html`<${Status} tone="done">Copied</${Status}>` : html`<${Button} link disabled=${off} onClick=${copy}>Copy</${Button}>`;
-    };
-
-    /** The next step on a map with no run: one line to copy, what it sends, and the wait for the first run. */
+    /**
+     * The next step on a map with no run: one prompt to paste into an AI tool, which connects it to this map and
+     * then helps the person make a first plugin; what a connected tool sends; and the wait for the first run.
+     */
     const Connect = () => {
       const { had, made: setup, failed } = useFirst();
       const [token, setToken] = useState<string | undefined>(undefined);
       const [tokenErr, setErr] = useState<string | undefined>(undefined);
+      const [copied, setCopied] = useState(false);
       const err = tokenErr ?? failed;
       if (had !== false || !setup) return null;
       const make = async () => {
@@ -166,43 +149,30 @@ const connectView: Plugin = {
         if (o.ok && typeof o.output?.token === "string") setToken(o.output.token);
         else setErr(o.ok ? "No token came back." : o.refused.message);
       };
-      const needs = setup.token && !token;
-      const local = setup.local;
-      const mcpLine = hidden(setup.mcp, token);
-      const mcpCopied = withToken(setup.mcp, token);
-      // Behind a host that links computers: its connect line leads, and the MCP line is the way by hand, for one tool.
-      if (setup.link && !local) {
-        const linkHint = `Run this once on your computer, with archipelago installed, and approve it in the browser. Every AI tool on it (Claude Code, Codex, Cursor, Gemini CLI) then reaches every map you can open, from any folder; nothing is written into your projects.`;
-        const handHint = `For one AI tool by hand, with a token of yours: ${mcpLine}`;
-        return html`<div class="cn">
-          <div class="cn-head"><span class="t" title=${linkHint}>Connect your AI tools</span></div>
-          <div class="cn-row" title=${linkHint}>
-            <span class="k">Run</span><span class="v">${setup.link}</span><${Copy} text=${setup.link} />
-          </div>
-          <div class="cn-row" title=${handHint}>
-            <span class="k">By hand</span><span class=${`v${needs ? " off" : ""}`}>${mcpLine}</span>${needs ? html`<${Button} link onClick=${make}>Make a token</${Button}>` : html`<${Copy} text=${mcpCopied} />`}
-          </div>
-          <div class="cn-sends">${sends(setup.mcpUrl)}</div>
-          ${err && html`<${Notice} bad>${err}</${Notice}>`}
-          <div class="cn-wait" title="Start your AI tool in any folder. Its first call to the map shows here as it begins."><span class="k cn-mark"></span><span>Waiting for the first run</span></div>
-        </div>`;
-      }
-      const line = local ? local.line : mcpLine;
-      const copied = local ? local.line : mcpCopied;
-      const hint = local
-        ? `Run this once in ${local.folder}. Every AI tool on this computer (Claude Code, Codex, Cursor, Gemini CLI) then reaches your maps, from any folder; nothing is written into your projects. archipelago disconnect takes it out again.`
-        : `Run this in a terminal. Claude Code then reaches this map, with your token:\n${line}`;
+      // Only the MCP entry by hand takes a token: the relay's line and the account link need none.
+      const needs = setup.prompt.includes(TOKEN) && !token;
+      const copy = async () => {
+        try {
+          await navigator.clipboard.writeText(withToken(setup.prompt, token));
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        } catch {
+          // No clipboard here (not a secure page): the prompt is on the page, to select and copy by hand.
+          setErr("This page can't copy. Select the prompt and copy it by hand.");
+        }
+      };
       return html`<div class="cn">
         <div class="cn-head">
-          <span class="t" title=${hint}>Connect your AI tools</span>
-          ${needs && html`<${Button} primary onClick=${make}>Make a token</${Button}>`}
+          <span class="t" title=${sends(setup.mcpUrl)}>Paste this into your AI</span>
+          ${needs
+            ? html`<${Button} primary onClick=${make}>Make a token</${Button}>`
+            : copied
+              ? html`<${Status} tone="done">Copied</${Status}>`
+              : html`<${Button} primary onClick=${copy}>Copy prompt</${Button}>`}
         </div>
-        <div class="cn-row" title=${hint}>
-          <span class="k">${local ? "Run" : "Map tools"}</span><span class=${`v${needs ? " off" : ""}`}>${line}</span><${Copy} text=${copied} off=${needs} />
-        </div>
-        <div class="cn-sends">${sends(setup.mcpUrl)}</div>
+        <pre class="cn-prompt" tabindex="0">${hidden(setup.prompt, token)}</pre>
         ${err && html`<${Notice} bad>${err}</${Notice}>`}
-        <div class="cn-wait" title="Start your AI tool in any folder. Its first call to the map shows here as it begins."><span class="k cn-mark"></span><span>Waiting for the first run</span></div>
+        <div class="cn-wait" title="Its first call to the map shows here as it begins."><span class="k cn-mark"></span><span>Waiting for your AI</span></div>
       </div>`;
     };
 
