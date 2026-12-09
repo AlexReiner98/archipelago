@@ -61,6 +61,10 @@ node scripts/trial.ts trial.json --arm b --map trial-b1
   map pushes nothing: whether its words help is a separate test.
 - Each task appends a line to a JSONL file: pass, cost, turns, time, tokens,
   bash calls and how many reached the map.
+- Tasks can be written for the trial instead of replayed: a `base` commit,
+  and `tasks`, each a prompt and the hidden test files that grade it. A
+  pair where the second task needs what the first one found out is the
+  quickest test of memory: compare the second task across the two arms.
 - The trial's file names the repository, its commits (oldest first), a regex for
   test files, and the test command. Its header comment has every field.
 - Never `live`: arm `b` refuses it. Arm `a` is given an empty home, so it

@@ -17,7 +17,10 @@
  *   repo     a git repository (path or URL); each task works in its own fresh clone
  *   commits  the commits, oldest first (each changes at least one test file)
  *   tests    a regex for test files: the commit's own are the grader, put back after the agent is done
- *   run      the test command, `{files}` standing for the commit's test files
+ *   or, tasks written for the trial:
+ *   base     the commit every task starts from
+ *   tasks    [{ prompt, tests: { "<path in the repo>": "<local file>" } }]: the hidden tests, put in after the agent is done
+ *   run      the test command, `{files}` standing for the task's test files
  *   setup?   a command run in each clone before the agent starts (e.g. npm ci)
  *   link?    { "node_modules": "<abs path>" }: links made in each clone (a junction on Windows), taken away before the clone is
  *   model?   default "opus"
@@ -41,10 +44,21 @@ When you are done, reply without calling a tool: say what you changed.`;
 
 export const MEMORY = `You have a long-term memory, shared by every task in this repository: a map you reach from bash with the \`archipelago\` command (\`archipelago help\` says how). Read it when it may save you work, and before you finish, keep there what a later task here would want to know (\`archipelago tell\`).`;
 
+/** A task written for the trial: what the agent is asked, at `base`, and the hidden test files that grade it. */
+export interface WrittenTask {
+  prompt: string;
+  /** Path in the repository to a local file: put there after the agent is done, then `run`'s `{files}`. */
+  tests: { [path: string]: string };
+}
+
 export interface Trial {
   repo: string;
-  commits: string[];
-  tests: string;
+  /** Commits replayed as tasks, oldest first; or, with `base`, `tasks` written for the trial. */
+  commits?: string[];
+  base?: string;
+  tasks?: WrittenTask[];
+  /** For commits: a regex for test files. */
+  tests?: string;
   run: string;
   setup?: string;
   link?: { [path: string]: string };
@@ -191,21 +205,32 @@ function shim(dir: string): string {
 }
 
 export async function runTask(t: Trial, i: number, o: { arm: "a" | "b"; repeat: number; map?: string; root: string; keep: boolean }): Promise<Outcome> {
-  const commit = t.commits[i]!;
+  const written = t.tasks?.[i];
+  const commit = written ? t.base! : t.commits![i]!;
   const session = randomUUID();
   const dir = join(o.root, `${String(i).padStart(2, "0")}-${o.arm}${o.repeat}-${commit.slice(0, 8)}`);
   const links = Object.keys(t.link ?? {});
   const base: Outcome = { task: i, commit, arm: o.arm, repeat: o.repeat, ...(o.map ? { map: o.map } : {}), session, pass: false, bash: 0, map_calls: 0 };
   try {
     git(o.root, "clone", "--quiet", "--no-checkout", t.repo, dir);
-    git(dir, "checkout", "--quiet", `${commit}^`);
-    const changed = git(dir, "diff", "--name-only", `${commit}^`, commit).split("\n").filter(Boolean);
-    const testRe = new RegExp(t.tests);
-    const tests = changed.filter((f) => testRe.test(f));
-    if (!tests.length) return { ...base, error: "the commit changes no test file" };
-    const message = git(dir, "log", "-1", "--format=%B", commit);
+    let tests: string[];
+    let message: string;
+    if (written) {
+      git(dir, "checkout", "--quiet", commit);
+      tests = Object.keys(written.tests);
+      message = written.prompt;
+    } else {
+      git(dir, "checkout", "--quiet", `${commit}^`);
+      const changed = git(dir, "diff", "--name-only", `${commit}^`, commit).split("\n").filter(Boolean);
+      const testRe = new RegExp(t.tests ?? "test");
+      tests = changed.filter((f) => testRe.test(f));
+      if (!tests.length) return { ...base, error: "the commit changes no test file" };
+      message = git(dir, "log", "-1", "--format=%B", commit);
+    }
     for (const [p, target] of Object.entries(t.link ?? {})) symlinkSync(target, join(dir, p), "junction");
-    const env: NodeJS.ProcessEnv = { ...process.env };
+    // pip installs only into a virtual environment (one the agent makes in its clone goes with it): an agent once
+    // installed a repository and its dependencies into the person's own Python.
+    const env: NodeJS.ProcessEnv = { ...process.env, PIP_REQUIRE_VIRTUALENV: "true" };
     // Arm a reaches no map, even with `archipelago` on the PATH: an empty home has none.
     if (o.arm === "a") Object.assign(env, { ARCHIPELAGO_HOME: join(o.root, "no-home"), ARCHIPELAGO_MAP: "none" });
     else Object.assign(env, { ARCHIPELAGO_MAP: o.map, ARCHIPELAGO_SESSION: session, ARCHIPELAGO_QUIET: "1", ARCHIPELAGO_AGENT: "trial", PATH: `${shim(join(o.root, "shim"))}${delimiter}${process.env.PATH}` });
@@ -232,8 +257,9 @@ export async function runTask(t: Trial, i: number, o: { arm: "a" | "b"; repeat: 
     })();
     const counted = readTranscript(transcriptOf(session) ?? "");
 
-    // Grade: the commit's own test files over the agent's, then its test command.
-    git(dir, "checkout", "--quiet", commit, "--", ...tests);
+    // Grade: the hidden tests (the task's files, or the commit's own) over the agent's, then the test command.
+    if (written) for (const [p, from] of Object.entries(written.tests)) writeFileSync(join(dir, p), readFileSync(from));
+    else git(dir, "checkout", "--quiet", commit, "--", ...tests);
     const graded = sh(dir, t.run.replace("{files}", tests.map((f) => JSON.stringify(f)).join(" ")), env);
     return {
       ...base,
@@ -272,8 +298,13 @@ if (import.meta.main) {
   const root = join(tmpdir(), "archipelago-trial", `${arm}${repeat}-${Date.now()}`);
   mkdirSync(root, { recursive: true });
   const out = values.out ?? join(tmpdir(), "archipelago-trial", `trial-${arm}${repeat}-${Date.now()}.jsonl`);
-  console.log(`arm ${arm}, repeat ${repeat}${values.map ? `, map ${values.map}` : ""}: ${t.commits.length} tasks, results in ${out}`);
-  for (let i = 0; i < t.commits.length; i++) {
+  const count = t.tasks ? t.tasks.length : (t.commits?.length ?? 0);
+  if (t.tasks && !t.base) {
+    console.log("Written tasks need base: the commit they start from.");
+    process.exit(2);
+  }
+  console.log(`arm ${arm}, repeat ${repeat}${values.map ? `, map ${values.map}` : ""}: ${count} tasks, results in ${out}`);
+  for (let i = 0; i < count; i++) {
     if (only && !only.has(i)) continue;
     const r = await runTask(t, i, { arm, repeat, ...(values.map ? { map: values.map } : {}), root, keep: values.keep });
     appendFileSync(out, JSON.stringify(r) + "\n");
