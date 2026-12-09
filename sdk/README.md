@@ -39,7 +39,8 @@ been run here. Paths are from the folder you run it in.
   here). `check` writes `.archipelago/tsconfig.json` in the folder, which
   says where the core is on this computer. Git ignores it, and the folder's
   own tsconfig.json extends it. A folder whose tsconfig.json doesn't is left
-  as it was, and its types aren't checked.
+  as it was, and its types aren't checked. The types are checked as
+  `tsc -p <dir> --noEmit` checks them.
 
 To keep a plugin on a map, add its folder:
 `npm run map -- plugins add <dir> --map <name>`

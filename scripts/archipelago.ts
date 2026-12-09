@@ -58,7 +58,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { httpEnd, syncMaps, type Report } from "../plugins/sync/run.ts";
 import { forget, FROM_WORDS, readFolder, remember, remembered } from "../runtime/folders.ts";
-import { checkFolder } from "../sdk/check.ts";
+import { checkFolder, checkTypes } from "../sdk/check.ts";
 import { EXTENDS, newFolder, notEmpty, testsOf, tryData, writeLocal } from "../sdk/folder.ts";
 import { addRemote, currentOf, defaultMap, hasMap, homeOf, MAP_NAME, mapDir, remotes, removeRemote, reporting, servedOf, serverFile, servers, useMap, alive, type Served } from "./maps.ts";
 
@@ -182,7 +182,8 @@ async function plugin(sub: string, dir: string): Promise<void> {
     } catch {}
     if (said?.extends !== EXTENDS) throw new Error(`the types aren't checked: ${join(dir, "tsconfig.json")} must say "extends": "${EXTENDS}", as one from plugins new does`);
     writeLocal(dir, here);
-    const types = node(join(here, "node_modules", "typescript", "bin", "tsc"), "-p", dir, "--noEmit");
+    const types = await checkTypes(dir, here, process.stdout.isTTY);
+    process.stdout.write(types);
     if (problems.length || types) process.exitCode = 1;
     else console.log("its imports and types are fine");
   } else if (sub === "test") {

@@ -1,8 +1,8 @@
 /**
  * The SDK's parts (sdk/): the test map, the page helpers, what a plugin
- * folder may import, and what making a folder or a map to try it on
- * refuses. The commands that use them are in sdk-commands.test.ts, sdk-check.test.ts,
- * sdk-empty.test.ts and sdk-try.test.ts.
+ * folder may import, how its types are checked, and what making a folder
+ * or a map to try it on refuses. The commands that use them are in sdk-commands.test.ts, sdk-check.test.ts,
+ * sdk-types.test.ts, sdk-fails.test.ts, sdk-empty.test.ts and sdk-try.test.ts.
  */
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -12,8 +12,8 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { ActionInvoke, ActionRegister } from "../spec/action.ts";
 import { Runtime, type Context, type Plugin } from "../runtime/core.ts";
-import { checkFolder } from "../sdk/check.ts";
-import { coreEntries, newFolder, notEmpty, testsOf, tryData, writeLocal } from "../sdk/folder.ts";
+import { checkFolder, checkTypes } from "../sdk/check.ts";
+import { coreEntries, EXTENDS, newFolder, notEmpty, testsOf, tryData, writeLocal } from "../sdk/folder.ts";
 import { addStyle, person } from "../sdk/page.ts";
 import { testMap } from "../sdk/testing.ts";
 
@@ -291,4 +291,14 @@ test("the map a plugin is tried on is opened again only for the same folder, and
   assert.throws(() => tryData(at("try-kept"), dir), /didn't make/);
   link(at("try-plants"), at("try-linked"));
   assert.throws(() => tryData(at("try-linked"), dir), /is a link/);
+});
+
+test("code that can't be read is said on its own, without the wrong types beside it", async () => {
+  const dir = newFolder(join(tmp, "unread"), core).dir;
+  writeFileSync(join(dir, "extra.ts"), `export const n: number = ;\n`);
+  writeFileSync(join(dir, "more.ts"), `export const n: number = "one";\n`);
+  // No libraries are loaded, so it is quick.
+  const tsconfig = { extends: EXTENDS, files: ["extra.ts", "more.ts"], compilerOptions: { noLib: true, types: [] } };
+  writeFileSync(join(dir, "tsconfig.json"), JSON.stringify(tsconfig));
+  assert.equal(await checkTypes(dir, core), "extra.ts(1,26): error TS1109: Expression expected.\n");
 });

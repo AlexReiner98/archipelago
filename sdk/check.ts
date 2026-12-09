@@ -1,12 +1,14 @@
 /**
- * What a plugin folder may import (`plugins check`): the SDK, the spec,
- * Preact and htm on the page, Node's own modules off it, and its own files.
+ * What `plugins check` checks. First, what a plugin folder imports: it may
+ * import the SDK, the spec, Preact and htm on the page, Node's own modules
+ * off it, and its own files. Then its types (`checkTypes`).
  *
- * It reads the code with TypeScript's parser, so a comment or a string is
- * never taken for an import. It finds mistakes; it is not a sandbox. Node
- * only.
+ * The import check reads the code with TypeScript's parser, so a comment
+ * or a string is never taken for an import. It finds mistakes; it is not a
+ * sandbox. Node only.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
 import { isBuiltin } from "node:module";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -46,7 +48,7 @@ function importsOf(ts: typeof TS, file: string, code: string): Import[] {
   return out;
 }
 
-/** What is wrong with a plugin folder, a line each; none when it is fine. Throws when its manifest can't be read. */
+/** What is wrong with a plugin folder's imports and entries, a line each; none when it is fine. Throws when its manifest can't be read. */
 export async function checkFolder(dir: string, core: string): Promise<string[]> {
   const { default: ts } = (await import("typescript")) as unknown as { default: typeof TS };
   const folder = readFolder(dir);
@@ -127,4 +129,65 @@ export async function checkFolder(dir: string, core: string): Promise<string[]> 
     }
   }
   return problems.sort();
+}
+
+/**
+ * The type files nearly every check reads, by path, read together.
+ * TypeScript reads one at a time, and on Windows each waits: about half of
+ * a check's time. TypeScript reads any file that isn't here itself.
+ */
+async function readAhead(core: string): Promise<Map<string, string>> {
+  const packages = join(core, "node_modules");
+  const read = new Map<string, string>();
+  const from = async (dir: string, which: RegExp): Promise<void> => {
+    const names = await readdir(dir, { recursive: true }).catch(() => []);
+    await Promise.all(
+      names.filter((n) => which.test(n)).map(async (n) => {
+        const text = await readFile(join(dir, n), "utf8").catch(() => undefined);
+        if (text !== undefined) read.set(join(dir, n), text);
+      }),
+    );
+  };
+  await Promise.all([
+    from(join(packages, "typescript", "lib"), /^lib\..*\.d\.ts$/),
+    from(join(packages, "@types", "node"), /\.d\.ts$/),
+    from(join(packages, "undici-types"), /\.d\.ts$/),
+  ]);
+  return read;
+}
+
+/**
+ * Checks a plugin folder's types, as `tsc -p <dir> --noEmit` does, in this
+ * process. What is wrong as tsc says it, with paths from the folder (in
+ * colour when `pretty`); empty when nothing is.
+ */
+export async function checkTypes(dir: string, core: string, pretty = false): Promise<string> {
+  const ahead = readAhead(core);
+  const { default: ts } = (await import("typescript")) as unknown as { default: typeof TS };
+  const read = await ahead;
+  const root = resolve(dir);
+  const found: TS.Diagnostic[] = [];
+  const config = ts.getParsedCommandLineOfConfigFile(join(root, "tsconfig.json"), { noEmit: true }, { ...ts.sys, getCurrentDirectory: () => root, onUnRecoverableConfigFileDiagnostic: (d) => found.push(d) });
+  if (config) {
+    const host = ts.createCompilerHost(config.options);
+    host.getCurrentDirectory = () => root;
+    host.readFile = (file) => read.get(resolve(file)) ?? ts.sys.readFile(file);
+    const program = ts.createProgram({ rootNames: config.fileNames, options: config.options, host, projectReferences: config.projectReferences, configFileParsingDiagnostics: config.errors });
+    found.push(...program.getConfigFileParsingDiagnostics());
+    // As tsc does, it stops at the first step with anything wrong, so a wrong option isn't followed by all it breaks.
+    const steps = [
+      () => program.getSyntacticDiagnostics(),
+      () => [...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics()],
+      () => program.getSemanticDiagnostics(),
+      () => (config.options.declaration || config.options.composite ? program.getDeclarationDiagnostics() : []),
+    ];
+    for (const step of steps) {
+      const wrong = step();
+      found.push(...wrong);
+      if (wrong.length) break;
+    }
+  }
+  const format = pretty ? ts.formatDiagnosticsWithColorAndContext : ts.formatDiagnostics;
+  const said: TS.FormatDiagnosticsHost = { getCurrentDirectory: () => root, getCanonicalFileName: (f) => f, getNewLine: () => "\n" };
+  return ts.sortAndDeduplicateDiagnostics(found).map((d) => format([d], said)).join(pretty ? "\n" : "");
 }

@@ -2,6 +2,8 @@
  * Runs the map command (scripts/archipelago.ts) as a person does, in a home
  * of its own, for the SDK's command tests (sdk-*.test.ts). They are separate
  * files because Node 22 holds each file, not each test, to the test timeout.
+ * A full check of a folder's types is the slowest command, so no file runs
+ * more than one.
  *
  * Files run at once, each with a home of its own, so one file's port holds
  * don't keep another's servers off a port. Each file takes ports of its own
