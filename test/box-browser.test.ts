@@ -86,6 +86,7 @@ test("a box in a real browser: draws, reads, acts as the plugin, has the tokens,
     assert.equal(seen.sandbox, "allow-scripts");
     assert.equal(seen.box, "probe/probe");
     assert.match(String(seen.height), /^\d+px$/);
+    assert.equal(seen.scrolls, "auto"); // as tall as its content, in a box that scrolls when the slot is shorter
     assert.equal(seen.inside, "blocked");
 
     // The box: every call as the plugin, for the person at the page (edition 24), and no other call.

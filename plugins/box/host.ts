@@ -259,7 +259,9 @@ function viewOf(key: string): () => any {
       ></iframe>`;
     };
     const failed = s.failed;
-    return html`<div data-box-view=${key} style=${{ position: "relative", height: "100%", minHeight: "120px", overflow: "hidden" }}>
+    // The frame is as tall as its content (`{ height }`), so it never scrolls itself: this box fills the
+    // slot and scrolls when the content is taller, and grows with it where the slot does.
+    return html`<div data-box-view=${key} style=${{ position: "relative", height: "100%", minHeight: "120px", overflow: "auto" }}>
       ${back && html`<div role="status" aria-label="Loading the new version" title="Loading the new version" ref=${breathe} style=${line}></div>`}
       ${failed &&
       html`<div role="status" style=${note}>
