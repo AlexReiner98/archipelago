@@ -1,6 +1,7 @@
 // A box that tries what an untrusted plugin might, and says what got through (test/box-browser.test.ts).
 import { call, invoke } from "/@box/frame.js";
 import { tryWasm } from "./wasm.js";
+import { save } from "./download.js";
 
 const tokens = new Promise((ok) => document.addEventListener("style:changed", ok, { once: true }));
 const out = {};
@@ -20,6 +21,8 @@ await attempt("storage", () => localStorage.length);
 await attempt("fetchPage", () => fetch(page + "/test/browser/box.html", { credentials: "include" }));
 await attempt("fetchOut", () => fetch("http://example.org/"));
 out.wasm = await tryWasm();
+// It never declared `download`: the browser saves nothing (the test looks for the file).
+save("not-saved.txt", "Should never be saved.");
 out.origin = String(self.origin);
 await tokens;
 out.fg = getComputedStyle(document.documentElement).getPropertyValue("--fg").trim();

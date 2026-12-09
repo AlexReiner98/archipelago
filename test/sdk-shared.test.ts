@@ -307,6 +307,16 @@ import { bytes } from "./compiler.js";`,
   await assert.rejects(checkFolder(folder(files("yes")), core), /wasm is true or false/);
 });
 
+test("check takes a box that gives files, and refuses a download that isn't true or false", async () => {
+  const files = (download: unknown) => ({
+    "archipelago.json": JSON.stringify({ name: "pdf", box: [{ name: "doc", slot: "center", title: "Document", src: "box/doc.html", download }] }),
+    "box/doc.html": "<script type=module src=doc.js></script>",
+    "box/doc.js": `import { call } from "/@box/frame.js";`,
+  });
+  assert.deepEqual(await checkFolder(folder(files(true)), core), []);
+  await assert.rejects(checkFolder(folder(files("yes")), core), /download is true or false/);
+});
+
 test("check notes a colour or a typeface of a plugin's own, in a sheet, a page or a string, and leaves tokens, comments and tests alone", async () => {
   const dir = folder({
     "archipelago.json": JSON.stringify({ name: "ferns", box: [{ name: "ferns", slot: "center", title: "Ferns", src: "box/ferns.html" }] }),

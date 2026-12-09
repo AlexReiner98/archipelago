@@ -38,6 +38,8 @@ export interface From {
   repo?: string;
   /** The view is a box that compiles WebAssembly (spec/box.md, edition 25): the menu says so. */
   wasm?: true;
+  /** The view is a box that gives the person files (spec/box.md, edition 27): the menu says so. */
+  download?: true;
 }
 
 /** A fill in center, as the slot broker gives it. */
@@ -208,7 +210,7 @@ const BOX_HOST = /(^|\/)plugins\/box\/host\.ts$/;
  * plugin was loaded from a plugin folder (`/ext/<name>/`) is that folder's;
  * a box's fill is the box host's whose `config.boxes` names it, and the
  * plugin it acts as is `config.plugin`, with `config.repo` when the host
- * gives it, and `wasm` when the box declares it. Any other fill is built in.
+ * gives it, and `wasm` and `download` when the box declares them. Any other fill is built in.
  * `status` gives each entry's plugin id.
  */
 export function sources(tree: TreeEntry[], status: { id: string; plugin?: string }[]): (fill: Kind) => From | undefined {
@@ -221,9 +223,9 @@ export function sources(tree: TreeEntry[], status: { id: string; plugin?: string
       if (!e.plugin || idOf.get(e.id) !== fill.plugin) continue;
       const c = (e.config ?? {}) as { plugin?: unknown; repo?: unknown; boxes?: unknown };
       if (BOX_HOST.test(e.plugin) && typeof c.plugin === "string" && Array.isArray(c.boxes)) {
-        const box = c.boxes.find((b) => (b as { name?: unknown })?.name === fill.name) as { wasm?: unknown } | undefined;
+        const box = c.boxes.find((b) => (b as { name?: unknown })?.name === fill.name) as { wasm?: unknown; download?: unknown } | undefined;
         if (!box) continue;
-        return { name: c.plugin, ...(typeof c.repo === "string" && c.repo ? { repo: c.repo } : {}), ...(box.wasm === true ? { wasm: true as const } : {}) };
+        return { name: c.plugin, ...(typeof c.repo === "string" && c.repo ? { repo: c.repo } : {}), ...(box.wasm === true ? { wasm: true as const } : {}), ...(box.download === true ? { download: true as const } : {}) };
       }
       const at = FOLDER_URL.exec(e.plugin);
       return at ? { name: decodeURIComponent(at[1]!) } : undefined;

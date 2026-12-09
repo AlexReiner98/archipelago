@@ -153,3 +153,33 @@ Why it doesn't widen the frame:
   the JS one) and code that is harder to read. So it is opt-in, and seen:
   the views menu says a view runs WebAssembly
   ([plugins/views](../plugins/views/README.md)).
+
+## Saving a file
+
+Edition 27, proposed (#170). A box that makes a document (a PDF it
+compiled, a table as CSV) can give it to the person, if it says so:
+
+```json
+{ "name": "typst",
+  "box": [{ "name": "doc", "slot": "center", "src": "box/doc.html", "wasm": true, "download": true }] }
+```
+
+Its frame is `sandbox="allow-scripts allow-downloads"` (`boxSandbox({
+download: true })`), and its page is served with `boxPolicy(ancestors, {
+download: true })`, `allow-downloads` in the policy's `sandbox` too: a
+browser holds a frame to both, so both say it. Then a link the box makes
+to a file of its own (`<a download>` to a `blob:` or `data:` URL) is saved
+as any download is, where the person's browser saves them. Without the
+flag the browser saves nothing.
+
+Why it doesn't widen the frame:
+
+- It adds no way out but the file, and the file is the person's: the
+  browser saves it, and shows it saved. Nothing leaves for a server:
+  `connect-src` stays `'none'`, and the frame still opens no window
+  (no `allow-popups`) and navigates nothing above it.
+- What the box could already show the person it can now hand them. A file
+  can carry what the plugin read for them, as its view already shows it.
+- It is opt-in and seen: the views menu says the view can save files to
+  the person's computer ([plugins/views](../plugins/views/README.md)).
+  A box may declare `wasm` and `download` both.

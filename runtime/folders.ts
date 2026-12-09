@@ -80,7 +80,8 @@ const boxes = (v: unknown, where: string, dir: string): BoxDef[] => {
     if (b.title !== undefined && typeof b.title !== "string") throw new Error(`${where}[${i}]: title is a string`);
     if (b.when !== undefined && (!b.when || typeof b.when !== "object" || Array.isArray(b.when))) throw new Error(`${where}[${i}]: when is an object`);
     if (b.wasm !== undefined && typeof b.wasm !== "boolean") throw new Error(`${where}[${i}]: wasm is true or false`);
-    return { name: b.name, slot: b.slot, src: b.src.replaceAll("\\", "/"), ...(b.title !== undefined ? { title: b.title } : {}), ...(b.when ? { when: b.when } : {}), ...(b.wasm ? { wasm: true } : {}) };
+    if (b.download !== undefined && typeof b.download !== "boolean") throw new Error(`${where}[${i}]: download is true or false`);
+    return { name: b.name, slot: b.slot, src: b.src.replaceAll("\\", "/"), ...(b.title !== undefined ? { title: b.title } : {}), ...(b.when ? { when: b.when } : {}), ...(b.wasm ? { wasm: true } : {}), ...(b.download ? { download: true } : {}) };
   });
 };
 
@@ -270,8 +271,13 @@ export const boxFolders = (folders: Folder[]): Record<string, string> =>
   Object.fromEntries(folders.filter((f) => f.box?.length).map((f) => [f.name, f.dir]));
 
 /** The box server's pages that compile WebAssembly: each folder with such boxes, its name to their `src` (spec/box.md, edition 25). */
-export const wasmBoxes = (folders: Folder[]): Record<string, string[]> =>
-  Object.fromEntries(folders.map((f) => [f.name, (f.box ?? []).filter((b) => b.wasm).map((b) => b.src)] as const).filter(([, srcs]) => srcs.length));
+export const wasmBoxes = (folders: Folder[]): Record<string, string[]> => boxesThat(folders, "wasm");
+
+/** The box server's pages that give the person files: each folder with such boxes, its name to their `src` (spec/box.md, edition 27). */
+export const downloadBoxes = (folders: Folder[]): Record<string, string[]> => boxesThat(folders, "download");
+
+const boxesThat = (folders: Folder[], flag: "wasm" | "download"): Record<string, string[]> =>
+  Object.fromEntries(folders.map((f) => [f.name, (f.box ?? []).filter((b) => b[flag]).map((b) => b.src)] as const).filter(([, srcs]) => srcs.length));
 
 /**
  * The page's entries for the folders' boxes: one box host (plugins/box/host.ts)

@@ -19,7 +19,9 @@
  *
  * A box that declares `wasm` (edition 25) has its page, and only its page,
  * served with `boxPolicy(ancestors, { wasm: true })`: a document's policy is
- * what its scripts run under.
+ * what its scripts run under. One that declares `download` (edition 27) has
+ * its page served with `{ download: true }`, `allow-downloads` in its
+ * `sandbox`; one that declares both, with both.
  */
 import { readFile, stat } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -41,6 +43,8 @@ export interface BoxServerConfig {
   ancestors: string[];
   /** The boxes that compile WebAssembly: a folder's name to their `src` (runtime/folders.ts `wasmBoxes`). */
   wasm?: Record<string, string[]>;
+  /** The boxes that give the person files: a folder's name to their `src` (runtime/folders.ts `downloadBoxes`). */
+  download?: Record<string, string[]>;
   /** More Host values answered (runtime/guard.ts). */
   hosts?: string[];
   onListen?: (port: number) => void;
@@ -83,8 +87,12 @@ const boxServer: Plugin<BoxServerConfig> = {
   async apply(ctx: Context, config: BoxServerConfig) {
     const folders = new Map(Object.entries(config.folders ?? {}).map(([name, dir]) => [name, resolve(dir)]));
     const policy = boxPolicy(config.ancestors ?? []);
-    const wasmPolicy = boxPolicy(config.ancestors ?? [], { wasm: true });
-    const wasm = new Set(Object.entries(config.wasm ?? {}).flatMap(([name, srcs]) => srcs.map((src) => `/${name}/${src.replaceAll("\\", "/")}`)));
+    const pages = (by?: Record<string, string[]>) => new Set(Object.entries(by ?? {}).flatMap(([name, srcs]) => srcs.map((src) => `/${name}/${src.replaceAll("\\", "/")}`)));
+    const wasm = pages(config.wasm);
+    const download = pages(config.download);
+    /** A page's own policy, when it asks for more than the plain one. */
+    const own = (path: string): string | undefined =>
+      wasm.has(path) || download.has(path) ? boxPolicy(config.ancestors ?? [], { wasm: wasm.has(path), download: download.has(path) }) : undefined;
     const access = { hosts: config.hosts, origins: ["null", ...(config.ancestors ?? [])] };
     const server = createServer(async (req, res) => {
       if (refuse(req, res, access)) return;
@@ -128,7 +136,8 @@ const boxServer: Plugin<BoxServerConfig> = {
         if (!(await stat(file)).isFile()) return no(404);
         let body: string | Buffer = await readFile(file);
         if (ext === ".ts") body = stripTypeScriptTypes(body.toString("utf8"), { mode: "strip" });
-        res.writeHead(200, { ...head, "content-type": type, ...(wasm.has(path) ? { "content-security-policy": wasmPolicy } : {}) });
+        const its = own(path);
+        res.writeHead(200, { ...head, "content-type": type, ...(its ? { "content-security-policy": its } : {}) });
         res.end(req.method === "HEAD" ? undefined : body);
       } catch {
         no(404);

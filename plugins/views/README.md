@@ -69,7 +69,9 @@ own.
   as the plugin in `config.plugin`, with `config.repo` when given. Every
   other fill is built in. A saved view is its center fill's. A box that
   declares `wasm` ([spec/box.md](../../spec/box.md) "WebAssembly") says
-  "It runs WebAssembly" after its plugin, on its line and its group's.
+  "It runs WebAssembly" after its plugin, on its line and its group's; one
+  that declares `download` ("Saving a file") says "It can save files to
+  your computer".
 - **The hash** names the view shown (`#map`, `#i_…`), so a link opens it.
   An older `#map/map` link opens that kind.
   Each view picked is a history entry of its own, so the browser's Back
