@@ -89,3 +89,36 @@ the map's parts for a box, so it can look like any view: `/@box/ui.js`
 (sdk/box-ui.ts, the markup of sdk/ui.ts in plain DOM) and `/@box/ui.css`
 (their sheet, with the style's typeface from `/@box/fonts/`). They are
 the box's own origin's, so the policy above holds; a box needn't use them.
+
+## WebAssembly
+
+Edition 25, proposed (#164). A box that compiles WebAssembly (a compiler,
+a codec, any library built to it) says so:
+
+```json
+{ "name": "typst",
+  "box": [{ "name": "doc", "slot": "center", "src": "box/doc.html", "wasm": true }] }
+```
+
+Its page, and only its page, is served with
+`boxPolicy(ancestors, { wasm: true })`: `'wasm-unsafe-eval'` is added to
+`script-src`, and every other directive stays as it is. Without the flag,
+`WebAssembly.compile` and `instantiate` are refused by the policy. The
+box loads its module's bytes from its own scripts (a JS module with them
+embedded), which `script-src 'self'` already allows: `connect-src` stays
+`'none'`, and the box server serves no `.wasm`.
+
+Why it doesn't widen the frame:
+
+- `'wasm-unsafe-eval'` allows WebAssembly compilation only, never JS
+  `eval` or `new Function`.
+- A module reaches only the imports the box's own script hands it: no
+  DOM, network or storage of its own, so it does nothing the box's JS
+  couldn't already do. Compiling bytes that came in as data is no new
+  power either: the box could already interpret them in JS.
+- The walls stay: an opaque origin, no network, framed only by the page's
+  origins, and only `BOX_CALLS` reach the map.
+- What it costs is more of the browser to reach (its wasm compiler, beside
+  the JS one) and code that is harder to read. So it is opt-in, and seen:
+  the views menu says a view runs WebAssembly
+  ([plugins/views](../plugins/views/README.md)).

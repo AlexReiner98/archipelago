@@ -1,4 +1,7 @@
 {
   "name": "probe",
-  "box": [{ "name": "probe", "slot": "right", "title": "Probe", "src": "box/probe.html" }]
+  "box": [
+    { "name": "probe", "slot": "right", "title": "Probe", "src": "box/probe.html" },
+    { "name": "compile", "slot": "left", "title": "Compile", "src": "box/compile.html", "wasm": true }
+  ]
 }

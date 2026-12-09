@@ -79,7 +79,8 @@ const boxes = (v: unknown, where: string, dir: string): BoxDef[] => {
     if (isAbsolute(b.src) || !file.startsWith(dir + sep) || !/\.html$/i.test(b.src)) throw new Error(`${where}[${i}]: ${b.src} is not an .html file inside the folder`);
     if (b.title !== undefined && typeof b.title !== "string") throw new Error(`${where}[${i}]: title is a string`);
     if (b.when !== undefined && (!b.when || typeof b.when !== "object" || Array.isArray(b.when))) throw new Error(`${where}[${i}]: when is an object`);
-    return { name: b.name, slot: b.slot, src: b.src.replaceAll("\\", "/"), ...(b.title !== undefined ? { title: b.title } : {}), ...(b.when ? { when: b.when } : {}) };
+    if (b.wasm !== undefined && typeof b.wasm !== "boolean") throw new Error(`${where}[${i}]: wasm is true or false`);
+    return { name: b.name, slot: b.slot, src: b.src.replaceAll("\\", "/"), ...(b.title !== undefined ? { title: b.title } : {}), ...(b.when ? { when: b.when } : {}), ...(b.wasm ? { wasm: true } : {}) };
   });
 };
 
@@ -267,6 +268,10 @@ export const mounts = (folders: Folder[]): Record<string, string> =>
 /** The box server's folders: each that has boxes, its name to its folder (plugins/box/server.ts). */
 export const boxFolders = (folders: Folder[]): Record<string, string> =>
   Object.fromEntries(folders.filter((f) => f.box?.length).map((f) => [f.name, f.dir]));
+
+/** The box server's pages that compile WebAssembly: each folder with such boxes, its name to their `src` (spec/box.md, edition 25). */
+export const wasmBoxes = (folders: Folder[]): Record<string, string[]> =>
+  Object.fromEntries(folders.map((f) => [f.name, (f.box ?? []).filter((b) => b.wasm).map((b) => b.src)] as const).filter(([, srcs]) => srcs.length));
 
 /**
  * The page's entries for the folders' boxes: one box host (plugins/box/host.ts)

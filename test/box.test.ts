@@ -14,7 +14,7 @@ import type { Actor, Json } from "../spec/common.ts";
 import { TOKENS } from "../spec/style.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
-import { boxEntries, boxFolders, mounts, readFolder } from "../runtime/folders.ts";
+import { boxEntries, boxFolders, mounts, readFolder, wasmBoxes } from "../runtime/folders.ts";
 import { answer, bridgeCall, tokensAt } from "../plugins/box/host.ts";
 import boxServer, { FRAME, UI_JS, UI_SHEET } from "../plugins/box/server.ts";
 import action from "../plugins/action/index.ts";
@@ -92,14 +92,31 @@ test("a folder's boxes: read, checked, a host entry each folder, and a box-only 
   const both = readFolder(folder("both", { name: "both", page: [{ id: "p", plugin: "p.ts" }], box: [{ name: "b", slot: "left", src: "b.html" }] }));
   assert.deepEqual(mounts([both]), { both: both.dir });
 
-  for (const box of [{ name: "x", slot: "left", src: "../out.html" }, { name: "x", slot: "left", src: "x.js" }, { name: "x y", slot: "left", src: "x.html" }, { name: "x", src: "x.html" }]) {
+  assert.deepEqual(wasmBoxes([f, both]), {}, "no box compiles WebAssembly unless it says so");
+  const typst = readFolder(folder("typst", { name: "typst", box: [{ name: "doc", slot: "center", src: "box/doc.html", wasm: true }, { name: "list", slot: "left", src: "box/list.html", wasm: false }] }));
+  assert.deepEqual(typst.box.map((b) => b.wasm), [true, undefined]);
+  assert.deepEqual(wasmBoxes([f, typst]), { typst: ["box/doc.html"] });
+
+  for (const box of [{ name: "x", slot: "left", src: "../out.html" }, { name: "x", slot: "left", src: "x.js" }, { name: "x y", slot: "left", src: "x.html" }, { name: "x", src: "x.html" }, { name: "x", slot: "left", src: "x.html", wasm: "yes" }]) {
     assert.throws(() => readFolder(folder("bad", { name: "bad", box: [box] })), /box/);
   }
 });
 
+test("the policy: WebAssembly only for a box that asks, and nothing else changes", () => {
+  const plain = boxPolicy(["http://127.0.0.1:5280"]);
+  const wasm = boxPolicy(["http://127.0.0.1:5280"], { wasm: true });
+  assert.match(plain, /script-src 'self';/);
+  assert.doesNotMatch(plain, /wasm-unsafe-eval/);
+  assert.match(wasm, /script-src 'self' 'wasm-unsafe-eval';/);
+  assert.doesNotMatch(wasm, /'unsafe-eval'/, "no JS eval");
+  assert.equal(wasm.replace(" 'wasm-unsafe-eval'", ""), plain);
+  assert.match(wasm, /connect-src 'none'/);
+});
+
 test("the box server: its files sealed by the policy, nothing outside the folder, only the page frames it", async () => {
-  const dir = folder("chart", { name: "chart", box: [{ name: "chart", slot: "right", src: "box/chart.html" }] }, {
+  const dir = folder("chart", { name: "chart", box: [{ name: "chart", slot: "right", src: "box/chart.html" }, { name: "typst", slot: "center", src: "box/typst.html", wasm: true }] }, {
     "box/chart.html": "<!doctype html><p>chart</p>",
+    "box/typst.html": "<!doctype html><p>typst</p>",
     "box/chart.ts": "const n: number = 1; export default n;",
     "secret.txt": "no",
   });
@@ -107,10 +124,12 @@ test("the box server: its files sealed by the policy, nothing outside the folder
   let port = 0;
   const rt = new Runtime();
   const loader = new Loader(rt, { base: "mem:/", import: async () => ({ default: boxServer as Plugin }) });
-  await loader.apply([{ id: "box-server", plugin: "s.ts", config: { port: 0, folders: { chart: dir }, ancestors: ["http://127.0.0.1:5280"], onListen: (p: number) => (port = p) } }]);
+  await loader.apply([{ id: "box-server", plugin: "s.ts", config: { port: 0, folders: { chart: dir }, wasm: wasmBoxes([readFolder(dir)]), ancestors: ["http://127.0.0.1:5280"], onListen: (p: number) => (port = p) } }]);
   await rt.settle();
   try {
     const at = `http://127.0.0.1:${port}`;
+    // The box that asks compiles WebAssembly; its folder's other files and boxes keep the plain policy.
+    assert.equal((await fetch(`${at}/chart/box/typst.html`)).headers.get("content-security-policy"), boxPolicy(["http://127.0.0.1:5280"], { wasm: true }));
     const page = await fetch(`${at}/chart/box/chart.html`);
     assert.equal(page.status, 200);
     const csp = page.headers.get("content-security-policy") ?? "";

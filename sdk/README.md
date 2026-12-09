@@ -166,7 +166,9 @@ one that way here.
   map in memory, and refuses a plugin that injects a key outside
   `SHARED_KEYS`.
 - **A box view** imports only its own files, in its box's folder,
-  `/@box/frame.js` and `/@box/ui.js`; `plugins check` says so.
+  `/@box/frame.js` and `/@box/ui.js`; `plugins check` says so. One that
+  compiles WebAssembly says `"wasm": true` in its entry, and embeds the
+  module's bytes in its own JS ([box](../spec/box.md) "WebAssembly").
 - **A box's look**: link `/@box/ui.css` (the parts' sheet and the map's
   typeface) and build from `/@box/ui.js` (`page`, `head`, `field`,
   `button`, `status`, `list`, `row`, `notice`, `progress`, `foot`: the

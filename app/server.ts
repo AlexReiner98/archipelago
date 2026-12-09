@@ -73,7 +73,7 @@ import { parseArgs } from "node:util";
 import { NodeHost } from "../runtime/node.ts";
 import { serve, type DevServer } from "../runtime/serve.ts";
 import type { Hot } from "../plugins/serving/index.ts";
-import { boxEntries, boxFolders, chooseFolders, FROM_WORDS, holds, loadFolders, missingLine, mounts, pageEntries, serverEntries, type Folder } from "../runtime/folders.ts";
+import { boxEntries, boxFolders, chooseFolders, wasmBoxes, FROM_WORDS, holds, loadFolders, missingLine, mounts, pageEntries, serverEntries, type Folder } from "../runtime/folders.ts";
 import { pageAccess, pageTree, serverTree } from "./tree.ts";
 import { temporaryPlace } from "../scripts/place.ts";
 import { claim, commitOf, freePort, hasMap, homeOf, letPortGo, MAP_NAME, mapDir, release, snapshot, sourceOf, takenLine, takenOf, update } from "../scripts/maps.ts";
@@ -173,7 +173,7 @@ const unwatched = (side: string) => (dir: string, why: string) => {
 const BOX = `http://127.0.0.1:${PAGE + 3}/`;
 const boxed = boxFolders(folders);
 const boxServer = Object.keys(boxed).length
-  ? [{ id: "box-server", plugin: "plugins/box/server.ts", config: { port: PAGE + 3, folders: boxed, ancestors: pageAccess({ port: PAGE }).origins, onListen: (p: number) => console.log(`boxes on http://127.0.0.1:${p}`) } }]
+  ? [{ id: "box-server", plugin: "plugins/box/server.ts", config: { port: PAGE + 3, folders: boxed, wasm: wasmBoxes(folders), ancestors: pageAccess({ port: PAGE }).origins, onListen: (p: number) => console.log(`boxes on http://127.0.0.1:${p}`) } }]
   : [];
 
 const tree = [...serverTree({

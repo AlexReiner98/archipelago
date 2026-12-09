@@ -4,7 +4,9 @@
  * (test/fixtures/box) tries what an untrusted plugin might. It draws, gets
  * the tokens, reads the map and runs an action, each call as the plugin
  * (its reads read again as the person at the page, edition 23);
- * it reaches none of the page's DOM, cookies, storage or network.
+ * it reaches none of the page's DOM, cookies, storage or network, and
+ * can't compile WebAssembly, which the box that declares `wasm` can
+ * (edition 25), still with no network.
  *
  * Runs headless Chrome or Edge, found where they install or at `CHROME`;
  * skipped on a machine with neither.
@@ -22,6 +24,7 @@ import { Loader } from "../runtime/loader.ts";
 import { localOrigins } from "../runtime/guard.ts";
 import { serve } from "../runtime/serve.ts";
 import boxServer from "../plugins/box/server.ts";
+import { readFolder, wasmBoxes } from "../runtime/folders.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const browser = [
@@ -34,12 +37,13 @@ const browser = [
   "/usr/bin/chromium-browser",
 ].find((p) => p && existsSync(p));
 
-test("a box in a real browser: draws, reads, acts as the plugin, has the tokens, and reaches nothing of the page", { skip: !browser && "no Chrome or Edge here", timeout: 150000 }, async () => {
+test("a box in a real browser: draws, reads, acts as the plugin, has the tokens, reaches nothing of the page, and compiles WebAssembly only when it asks", { skip: !browser && "no Chrome or Edge here", timeout: 150000 }, async () => {
   // The test's bridge: records each call and what the page reports.
   const calls: { key: string; method: string; args: unknown[]; actor?: unknown; for?: unknown }[] = [];
   const reports: Record<string, unknown>[] = [];
   let heard: () => void = () => {};
-  const both = new Promise<void>((ok) => (heard = () => reports.length === 1 && calls.some((c) => c.args[0]?.[0 as never] === "report") && ok()));
+  const said = (what: string) => calls.find((c) => (c.args[0] as string[] | undefined)?.[0] === what);
+  const both = new Promise<void>((ok) => (heard = () => reports.length === 1 && said("report") && said("compiled") && ok()));
   const bridge = createServer((req, res) => {
     res.setHeader("access-control-allow-origin", req.headers.origin ?? "*");
     res.setHeader("access-control-allow-headers", "content-type");
@@ -67,7 +71,7 @@ test("a box in a real browser: draws, reads, acts as the plugin, has the tokens,
   let boxPort = 0;
   const rt = new Runtime();
   const loader = new Loader(rt, { base: "mem:/", import: async () => ({ default: boxServer as Plugin }) });
-  await loader.apply([{ id: "box-server", plugin: "s.ts", config: { port: 0, folders: { probe: join(root, "test/fixtures/box") }, ancestors: localOrigins(pagePort), onListen: (p: number) => (boxPort = p) } }]);
+  await loader.apply([{ id: "box-server", plugin: "s.ts", config: { port: 0, folders: { probe: join(root, "test/fixtures/box") }, wasm: wasmBoxes([readFolder(join(root, "test/fixtures/box"))]), ancestors: localOrigins(pagePort), onListen: (p: number) => (boxPort = p) } }]);
   await rt.settle();
 
   const profile = mkdtempSync(join(tmpdir(), "box-browser-"));
@@ -94,20 +98,23 @@ test("a box in a real browser: draws, reads, acts as the plugin, has the tokens,
     for (const c of calls) assert.deepEqual([c.actor, c.for], [{ id: "box:probe", kind: "agent" }, "page"], JSON.stringify(c));
     const invoked = calls.find((c) => c.key === "action.invoke")!;
     assert.deepEqual((invoked.args[0] as { authority: unknown }).authority, { of: "agent", basis: "a person told me" });
-    const said = JSON.parse((calls.find((c) => (c.args[0] as string[])[0] === "report")!.args[0] as string[])[1]!);
-    assert.deepEqual(said, {
+    const probe = JSON.parse((said("report")!.args[0] as string[])[1]!);
+    assert.deepEqual(probe, {
       parentDom: "blocked",
       topDom: "blocked",
       cookie: "blocked",
       storage: "blocked",
       fetchPage: "blocked",
       fetchOut: "blocked",
+      wasm: "csp",
       origin: "null",
       fg: "rgb(1, 2, 3)",
       color: "rgb(1, 2, 3)",
       read: "From the map",
       invoked: true,
     });
+    // The box that declares `wasm`: it compiles and runs the module, and its network is still shut.
+    assert.deepEqual(JSON.parse((said("compiled")!.args[0] as string[])[1]!), { wasm: "ran 42", fetchOut: "blocked" });
   } finally {
     chrome.kill();
     await new Promise((r) => chrome.once("exit", r).once("error", r));

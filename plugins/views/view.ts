@@ -198,8 +198,8 @@ const views_: Plugin<Config> = {
       </button>`;
     };
 
-    /** What a view's source says in a tooltip. */
-    const said = (from: From) => `Added by the plugin ${from.name}${from.repo ? `, from ${from.repo}` : ""}`;
+    /** What a view's source says in a tooltip, and that it runs WebAssembly when it does (spec/box.md, edition 25). */
+    const said = (from: From, wasm = !!from.wasm) => `Added by the plugin ${from.name}${from.repo ? `, from ${from.repo}` : ""}${wasm ? ". It runs WebAssembly" : ""}`;
     // The views in the command line: every one, grouped by where it came from and by section, while nothing
     // is typed (built in, then a group for each plugin that added views); else those the words find, each
     // added one naming its plugin.
@@ -225,8 +225,8 @@ const views_: Plugin<Config> = {
               key: `view:${v.id}`,
               title: v.title,
               hint: state(v) ?? v.section?.title,
-              ...(g.from ? { detail: said(g.from) } : {}),
-              group: g.from ? { title: g.title, note: g.from.repo ? `Added from ${g.from.repo}` : "Added", detail: said(g.from) } : { title: g.title, detail: "Built in: these come with Archipelago" },
+              ...(v.from ? { detail: said(v.from) } : {}),
+              group: g.from ? { title: g.title, note: g.from.repo ? `Added from ${g.from.repo}` : "Added", detail: said(g.from, g.views.some((x) => x.from?.wasm)) } : { title: g.title, detail: "Built in: these come with Archipelago" },
               run: () => switchTo(v),
             })),
         );
