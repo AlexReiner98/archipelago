@@ -66,7 +66,7 @@ interface Remote {
   fiber: Fiber;
   ctx: Promise<Context>;
   asks: Map<number, (a: Answer | undefined) => void>;
-  /** The person each open action ask is for (box, edition 24): a call the remote makes naming it is for them too. */
+  /** Whom each open action ask is for (box, edition 24): a call the remote makes naming it is for them too. */
   fors: Map<number, Actor>;
   added: Map<number, Dispose>;
   n: number;
@@ -75,9 +75,11 @@ interface Remote {
 const isFact = (f: unknown): f is Fact =>
   Array.isArray(f) && f.length === 4 && (f[0] === "+" || f[0] === "-") && typeof f[1] === "string" && typeof f[2] === "string";
 
-/** The person a call is made for: the one its actor acts for, else its actor when that is a person. */
-export const forOf = (caller: { actor?: Actor; for?: Actor }): Actor | undefined =>
-  caller.for ?? (caller.actor?.kind === "person" ? caller.actor : undefined);
+/**
+ * Whom a call is made for: the one its actor acts for, else its actor, a person or an agent (a person's AI client,
+ * a token's agent), who then reads and changes the map back with its own sight and rights, as it would itself.
+ */
+export const forOf = (caller: { actor?: Actor; for?: Actor }): Actor | undefined => caller.for ?? caller.actor;
 
 /** The remote plugins of one bridge, by the stream each came on. */
 export function remotes(bridge: Context, config: RemoteConfig, push: (stream: string, value: unknown) => boolean) {
@@ -118,8 +120,8 @@ export function remotes(bridge: Context, config: RemoteConfig, push: (stream: st
 
   return {
     /**
-     * Who a remote's call naming an open ask is for (box, edition 24): the person the ask was made for, while it waits
-     * for its answer. Undefined for an ask that isn't open on that stream, or was made for no person.
+     * Who a remote's call naming an open ask is for (box, edition 24): whom the ask was made for, while it waits
+     * for its answer. Undefined for an ask that isn't open on that stream, or was made for no one.
      */
     forAsk(stream: unknown, n: unknown): Actor | undefined {
       const r = typeof stream === "string" ? byStream.get(stream) : undefined;

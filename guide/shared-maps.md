@@ -108,7 +108,10 @@ scripts run `archipelago plugins` (`npm link` in the clone).
   is theirs, as if they made it.
 - An action of your plugin asked for a person (from its view, or by them)
   is for them all the way: what its code reads and calls back on the map
-  while it answers is for them too, so it sees what they see. Work it does
+  while it answers is for them too, so it sees what they see. Asked by
+  another agent (a person's AI client, a script with their token), it is
+  for that agent the same way: it sees what the agent was lent and what it
+  made, so a run that filed something finds it the next time. Work it does
   on its own, outside any call, is its agent's alone: give that agent a
   role for what it needs then.
 - An action a plugin registers at a distance is credited to whoever calls
