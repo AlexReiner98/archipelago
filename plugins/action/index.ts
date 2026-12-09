@@ -18,7 +18,7 @@
 import type { ActionAttest, ActionContext, ActionDef, ActionGuard, ActionInfo, ActionInvoke, ActionHintsRead, ActionList, ActionMay, ActionRefusals, ActionRegister, GuardCall, HintedActionDef, May, MayCall, Outcome } from "../../spec/action.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
 import type { Fact } from "../../spec/changeset.ts";
-import type { Actor, Authority, Caller, Dispose, Json, Refusal } from "../../spec/common.ts";
+import type { Actor, Authority, Caller, CallerFor, Dispose, Json, Refusal } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
 import { UNDO } from "../../spec/action.ts";
 import { check, message } from "./input.ts";
@@ -59,6 +59,7 @@ const action: Plugin<ActionConfig> = {
           action: String(call.action),
           plugin: caller.plugin,
           ...(caller.actor ? { actor: caller.actor } : {}),
+          ...((caller as CallerFor).for ? { for: (caller as CallerFor).for } : {}),
           ...(caller.run ? { run: caller.run } : {}),
           authority: call.authority,
           reason: String(call.reason ?? ""),
@@ -160,6 +161,7 @@ const action: Plugin<ActionConfig> = {
           const committed = await commit.commit({
             header: {
               actor,
+              ...(!by && (caller as CallerFor).for ? { for: (caller as CallerFor).for } : {}),
               authority: call.authority,
               plugin: { id: outer.plugin },
               action: call.action,

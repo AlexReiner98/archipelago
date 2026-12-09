@@ -198,6 +198,8 @@ export interface RefusalRecord {
   /** Who called: the plugin, and the actor and run where its context has them. */
   plugin: PluginId;
   actor?: Actor;
+  /** The person the actor acted for (box, edition 24). */
+  for?: Actor;
   run?: string;
   authority: Authority;
   reason: string;

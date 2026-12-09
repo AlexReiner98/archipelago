@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ActionInvoke, ActionMay, ActionRefusals, Outcome } from "../spec/action.ts";
-import type { Committed, Fact } from "../spec/changeset.ts";
+import type { Committed, Fact, HeaderFor } from "../spec/changeset.ts";
 import type { Actor, Json } from "../spec/common.ts";
 import type { GraphRead, GraphWatch, Item } from "../spec/graph.ts";
 import type { ShareCan, ShareCondition } from "../spec/share.ts";
@@ -120,6 +120,8 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
   assert.deepEqual(errors, []);
   assert.deepEqual(loader.status().filter((s) => s.state !== "active"), []);
   const as = (id: string) => loader.fiber("probe")!.ctx.intercept({ actor: person(id) });
+  /** An agent acting for a person in this call alone (box, edition 24): a plugin's agent used from its view. */
+  const asFor = (agent: string, forWhom: string) => loader.fiber("probe")!.ctx.intercept({ actor: person(agent), for: person(forWhom) });
   const invoke = (id: string, a: string, input: unknown): Promise<Outcome> =>
     as(id).get<ActionInvoke>("action.invoke").invoke({ action: a, input: input as Json, authority: { of: id.startsWith("person:") ? "human" : "agent", basis: "test" }, reason: `test: ${a}` });
   const ok = async (id: string, a: string, input: unknown) => {
@@ -144,7 +146,7 @@ async function setup(owners: string[] | null = [OLIVE], agents?: Record<string, 
   const can = (who: string, ids: string[]) => loader.fiber("asks")!.ctx.intercept({ actor: person(who) }).get<ShareCan>("share.can").can(ids);
   /** The same tree without share, and what asks it. */
   const unshare = () => loader.apply(tree.filter((e) => e.id !== "share" && e.id !== "role" && e.id !== "rule" && e.id !== "asks"));
-  return { as, invoke, ok, refused, read, may, hears, ids, can, unshare, errors, stop: () => loader.apply([]) };
+  return { as, asFor, invoke, ok, refused, read, may, hears, ids, can, unshare, errors, stop: () => loader.apply([]) };
 }
 
 const node = (id: string, type: string, title: string, more: Record<string, Json> = {}): Fact[] => [
@@ -259,6 +261,38 @@ test("Northwind writes: edit needs edit, a new part needs add, a share needs sha
     assert.equal(await m.refused(OLIVE, "share.grant", { item: "r_h_tess", to: "w_plan", can: "see" }), "share.not_an_actor");
     // Sam's agent is Sam, never more.
     assert.equal(await m.refused(HELPER, "items.set", { id: "r_val", fields: { value: 2 } }), "share.denied");
+    assert.deepEqual(m.errors, []);
+  } finally {
+    await m.stop();
+  }
+});
+
+test("a plugin's agent used for a person has their sight and rights in that call, and none of its own: the change is its, made for them", async () => {
+  const m = await setup();
+  const BOOKS = "agent:plugin/acme/books";
+  try {
+    await northwind(m);
+    const read = (forWhom: string) => m.asFor(BOOKS, forWhom).get<GraphRead>("graph.read");
+    const act = (forWhom: string, a: string, input: unknown) =>
+      m.asFor(BOOKS, forWhom).get<ActionInvoke>("action.invoke").invoke({ action: a, input: input as Json, authority: { of: "agent", basis: "its view" }, reason: `test: ${a}` });
+    // On its own the plugin's agent is no one the map knows: it sees nothing.
+    assert.deepEqual(m.ids(await m.read(BOOKS).get(FOUR)), [null, null, null, null]);
+    // For Olive, an owner, everything; for Sam, what Sam sees; for Ari, what Ari sees.
+    assert.deepEqual(m.ids(await read(OLIVE).get(FOUR)), FOUR);
+    assert.deepEqual(m.ids(await read(SAM).get(FOUR)), ["r_val", "r_h_sam", null, null]);
+    assert.deepEqual(m.ids(await read(ARI).get(FOUR)), ["r_val", "r_h_sam", "r_h_tess", null]);
+    // Writes are checked against the person: Ari may edit the valuation, Sam may not.
+    const edited = await act(ARI, "items.set", { id: "r_val", fields: { value: 13_500_000 } });
+    assert.ok(edited.ok, JSON.stringify(edited));
+    assert.deepEqual([edited.committed!.header.actor, (edited.committed!.header as HeaderFor).for], [person(BOOKS), person(ARI)]);
+    const no = await act(SAM, "items.set", { id: "r_val", fields: { value: 1 } });
+    assert.equal(no.ok ? "ok" : no.refused.code, "share.denied");
+    // What it makes for Sam is Sam's: he sees it and edits it after, and Tess doesn't see it.
+    const made = await act(SAM, "items.create", { type: "work", title: "Dividend question" });
+    assert.ok(made.ok, JSON.stringify(made));
+    const note = (made.output as { id: string }).id;
+    assert.equal(await m.refused(SAM, "items.set", { id: note, fields: { title: "The dividend" } }), "ok");
+    assert.equal((await m.read(TESS).get([note]))[0], null);
     assert.deepEqual(m.errors, []);
   } finally {
     await m.stop();

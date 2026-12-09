@@ -12,7 +12,7 @@ const matches = (f: RefusalFilter | null | undefined, r: RefusalRecord) =>
 
 /** Whose refusals a reader is given: every one, or only those made as `actor` (a reader who doesn't see the whole map). */
 export type Whose = string | undefined;
-const theirs = (whose: Whose, r: RefusalRecord) => whose === undefined || r.actor?.id === whose;
+const theirs = (whose: Whose, r: RefusalRecord) => whose === undefined || (r.for ?? r.actor)?.id === whose;
 
 /** A page's size: what is asked, from 1 to LIMIT_MAX, 100 when it isn't a number. */
 const sizeOf = (limit: unknown) => (typeof limit === "number" && Number.isFinite(limit) ? Math.max(1, Math.min(Math.floor(limit), LIMIT_MAX)) : 100);

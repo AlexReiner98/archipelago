@@ -18,6 +18,7 @@
  */
 import type { Dispose } from "../../spec/common.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
+import { asking } from "./asking.ts";
 
 export interface BridgeClientConfig {
   /** The bridge server, ending in `/`. Default http://127.0.0.1:5182/. */
@@ -26,7 +27,10 @@ export interface BridgeClientConfig {
   retry?: number;
   /** Provide only these of the keys the server serves (a plugin at a distance, sdk/shared.ts). Absent, all of them. */
   keys?: string[];
-  /** An agent every `/call` is made as (`{ "id": "agent:<name>", "kind": "agent" }`), instead of the page's actor. */
+  /**
+   * An agent every `/call` is made as (`{ "id": "agent:<name>", "kind": "agent" }`), instead of the page's actor.
+   * A call made while the plugin answers an ask for a person (`asking.ts`) names the ask, and is for them.
+   */
   actor?: { id: string; kind: "agent" };
 }
 
@@ -55,7 +59,9 @@ const client: Plugin<BridgeClientConfig> = {
       return res.json();
     };
     const call = async (key: string, method: string, args: unknown[]) => {
-      const out = await post("call", { key, method, args, ...(config.actor ? { actor: config.actor } : {}) });
+      // Made while a plugin at a distance answers an ask for a person: for that person too (edition 24).
+      const a = config.actor ? asking() : undefined;
+      const out = await post("call", { key, method, args, ...(config.actor ? { actor: config.actor } : {}), ...(a ? { ask: a } : {}) });
       if ("error" in out) throw Object.assign(new Error(out.error), out.refusal ? { refusal: out.refusal } : {});
       return out.value;
     };

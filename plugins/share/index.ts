@@ -26,8 +26,8 @@
  */
 import type { ActionContext, ActionGuard, ActionRegister } from "../../spec/action.ts";
 import { UNDO } from "../../spec/action.ts";
-import type { Fact } from "../../spec/changeset.ts";
-import type { Id, Json } from "../../spec/common.ts";
+import type { Fact, HeaderFor } from "../../spec/changeset.ts";
+import type { CallerFor, Id, Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
 import type { GraphRead, GraphStage } from "../../spec/graph.ts";
 import { LIMIT_MAX } from "../../spec/graph.ts";
@@ -545,7 +545,7 @@ const share: Plugin<ShareConfig> = {
     // condition holds. Share's own actions check what their caller may share themselves. Owners and plugins run any.
     ctx.get<ActionGuard>("action.guard").guard(async (call) => {
       if (!armed || call.action.startsWith("share.")) return;
-      const who = call.caller.actor?.id ?? `plugin:${call.caller.plugin}`;
+      const who = (call.caller as CallerFor).for?.id ?? call.caller.actor?.id ?? `plugin:${call.caller.plugin}`;
       if (await open(who)) return;
       const naming = (await actionGrants()).filter((h) => names(String(h.grant.can), call.action));
       if (!naming.length) return;
@@ -561,7 +561,7 @@ const share: Plugin<ShareConfig> = {
       // Before any input (action.may, edition 22): held from the caller unless a grant of theirs names it; where one
       // does only on some items or under a condition, where, in words.
       if (!armed || call.action.startsWith("share.")) return undefined;
-      const who = call.caller.actor?.id ?? `plugin:${call.caller.plugin}`;
+      const who = (call.caller as CallerFor).for?.id ?? call.caller.actor?.id ?? `plugin:${call.caller.plugin}`;
       if (await open(who)) return undefined;
       if (!(await actionGrants()).some((h) => names(String(h.grant.can), call.action))) return undefined;
       const mine = (await grantsOf(who)).filter((h) => names(String(h.grant.can), call.action));
@@ -573,7 +573,8 @@ const share: Plugin<ShareConfig> = {
 
     // Each change set, checked before it is stored: what its actor may change, add to, link and share.
     ctx.get<GraphStage>("graph.stage").stage(async (change, next) => {
-      const who = change.header.actor?.id;
+      // A set made for a person (box, edition 24) is checked against them: the actor acted on their rights.
+      const who = (change.header as HeaderFor).for?.id ?? change.header.actor?.id;
       if (!armed || (await open(who))) return next(change);
       const ids = [...new Set(change.facts.map((f) => f[1]))];
       const rows = await sql.query<{ id: string; fields: Record<string, Json> }>(`SELECT id, fields FROM ${T.items} WHERE id = ANY($1)`, [ids]);

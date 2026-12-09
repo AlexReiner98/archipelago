@@ -4,9 +4,10 @@ A map one person keeps trusts every plugin it loads: they run with the
 server's rights ([Trust](trust.md)). A map shared by a team behind a host
 can't: one member's plugin would act as everyone. So a shared map takes a
 member's plugin **at a distance**: its code runs outside the map, and
-reaches it only through a few calls, as the plugin. Its views read what
-the plugin sees that the person looking sees too, so on a map that keeps
-things from some members, each sees in your view only what they may.
+reaches it only through a few calls, as the plugin. Used from its view,
+it acts for the person looking: it sees what they see and changes what
+they may, so on a map that keeps things from some members, each sees in
+your view only what they may, and an admin sees everything.
 Write it for that from the start, and it runs on your own map too.
 
 ## Two ways in
@@ -102,7 +103,14 @@ scripts run `archipelago plugins` (`npm link` in the clone).
 ## What the map records
 
 - A box view's calls are made as `box:<plugin>`, an agent, on its own
-  judgment: never as the person at the page.
+  judgment, for the person at the page (edition 24): the change set names
+  them as `for`, they are checked against their rights, and what it makes
+  is theirs, as if they made it.
+- An action of your plugin asked for a person (from its view, or by them)
+  is for them all the way: what its code reads and calls back on the map
+  while it answers is for them too, so it sees what they see. Work it does
+  on its own, outside any call, is its agent's alone: give that agent a
+  role for what it needs then.
 - An action a plugin registers at a distance is credited to whoever calls
   it, with the plugin's id in the change set's header. A host may credit
   what the plugin's own code does to the plugin, on the say of the member

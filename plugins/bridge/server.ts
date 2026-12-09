@@ -237,8 +237,26 @@ const bridge: Plugin<BridgeConfig> = {
       const signed = await gate.who(req);
       return signed ?? { error: "Sign in first: this map is shared, and no one is signed in on this browser.", signin: "signin" };
     };
-    /** The context a call is made from: as `who`, else as the page's actor. */
-    const callAs = (who: Actor | undefined): Context => (who ? ctx.intercept({ [META.actor]: who }) : as);
+    /** The context a call is made from: as `who`, else as the page's actor; for `forWhom` when one is given (edition 24). */
+    const callAs = (who: Actor | undefined, forWhom?: Actor): Context =>
+      who ? ctx.intercept({ [META.actor]: who, ...(forWhom ? { [META.for]: forWhom } : {}) }) : as;
+    /**
+     * Who an agent's `/call` is for (box, edition 24): `for: "page"`, the person at the page (a plugin's view, as the
+     * page host sends it); `ask: { stream, ask }`, the person an open ask to a plugin at a distance is for (its run,
+     * reading the map back). Only with an agent: a person's call is their own.
+     */
+    const forCall = (msg: { for?: unknown; ask?: unknown }, who: Actor | undefined, person: Actor | undefined): Actor | { error: string } | undefined => {
+      if (msg.for === undefined && msg.ask === undefined) return undefined;
+      if (!who) return { error: "for, ask: only with an agent as the actor" };
+      if (msg.for !== undefined) {
+        if (msg.for !== "page") return { error: 'for: only "page", the person at the page' };
+        const at = person ?? config.actor;
+        return at?.kind === "person" ? at : undefined;
+      }
+      const a = msg.ask as { stream?: unknown; ask?: unknown } | null;
+      const f = a && typeof a === "object" ? remote?.forAsk(a.stream, a.ask) : undefined;
+      return f ?? { error: "ask: no such ask is waiting for its answer, or it is for no one" };
+    };
     ctx.provide(SERVE, (_caller, from): BridgeServe => ({
       serve: (key, cap, sync) => {
         if ((KEYS as readonly string[]).includes(key) || more.has(key)) throw new Error(`${key} is served already`);
@@ -342,7 +360,9 @@ const bridge: Plugin<BridgeConfig> = {
           if (person && "error" in person) return send(res, 200, person);
           const who = agentActor(msg.actor);
           if (who && "error" in who) return send(res, 200, { error: who.error });
-          const from = callAs(who ?? person);
+          const forWhom = forCall(msg, who, person);
+          if (forWhom && "error" in forWhom) return send(res, 200, { error: forWhom.error });
+          const from = callAs(who ?? person, forWhom);
           try {
             const value = await from.enter(() => methodAs(msg.key, msg.method, from, person, msg.everyone)(...(msg.args ?? [])));
             return send(res, 200, { value: value ?? null });

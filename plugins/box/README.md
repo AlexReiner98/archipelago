@@ -3,17 +3,18 @@
 A plugin's page code the map doesn't trust, in a sandboxed frame
 ([spec/box.md](../../spec/box.md)). A plugin folder says its boxes under
 `box` in its `archipelago.json`; each fills a slot like any view, and
-reaches the map only through messages to the page, as the plugin. A read
-gives only what the person at the page sees too (edition 23, `seenBoth`):
-on a map that enforces sight, a view shows no one more than they may see.
+reaches the map only through messages to the page, as the plugin, for the
+person at the page (edition 24): their sight and rights apply, so a view
+shows each person what they may see, and changes only what they may.
 
 - [host.ts](host.ts), the page side (`box`): fills each box's slot with
   `<iframe sandbox="allow-scripts">` from the box server's origin, and
   answers the frame's messages. A message is the box's by the window it
   came from. Only `BOX_CALLS` pass (`graph.read` `get`, `of`, `links`;
   `action.invoke`), to the bridge's `/call` naming the actor
-  `box:<plugin>`, so each change set is the plugin's, never the person's
-  at the page; an invocation's authority is always the box's own
+  `box:<plugin>` for the person at the page (`for: "page"`), so each
+  change set is the plugin's, made for them (`HeaderFor.for`), and what it
+  reads is what they see; an invocation's authority is always the box's own
   judgment. The style tokens go to the frame on `ready` and whenever they
   change. A box's view is the same across reloads of its entry, so it
   stays in use while the entry reloads; a new `version` in the entry (a

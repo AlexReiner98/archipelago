@@ -31,6 +31,14 @@ on a map's keys and as itself ([sdk/shared.ts](../../sdk/shared.ts)).
   agent changed the map, not a person. Only an agent can be named (an id of
   letters, digits and `. _ : @ / -`): a caller can say it is less than the
   person at the page, never someone else. With no `actor`, it is the page's.
+- An agent's `/call` may also say whom it acts for (edition 24, #160):
+  `for: "page"`, the person at the page (a box view's call, plugins/box),
+  or `ask: { stream, ask }`, the person an action asked of a plugin at a
+  distance is for, while it waits for the plugin's answer (the client
+  names it on every call made while answering, [asking.ts](asking.ts)).
+  The agent acts; the call is for that person (`CallerFor.for`, `caller.as`),
+  so it sees what they see and changes what they may. An ask that isn't
+  waiting, or is for no one, is refused.
 - **A shared map.** Behind a host that signs people in, many people can
   use one map. `config.personHeader` names a header that host sets on every
   request to the signed-in person's id. Each `/call` then acts as

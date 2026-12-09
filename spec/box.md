@@ -45,18 +45,24 @@ Messages, with `postMessage`, each carrying `channel: "archipelago.box"`
   undo takes them back like any other. An invocation's authority is
   always `of: "agent"`, the box's own judgment, whatever the box said: no
   person told it (`basis` is kept).
-- **Seen by both** (edition 23, #155). A read gives only what the plugin
-  sees that the person at the page sees too. The host makes the read as
-  the plugin, then reads the same ids again as the person (which they may
-  do anyway), and takes out each they don't get back: `get` keeps its
-  place as `null`, as a missing id does, and a page keeps its `next`, so
-  it may come back shorter than asked. On a map that enforces sight
-  ([share](share.md), "Who sees what"), a member opening a plugin's view
-  sees there only what they see anywhere else. It is both, not the
-  person alone, so a view never gets what the person sees and the plugin
-  doesn't, which it could write into the plugin's own items. An action's
-  output isn't cut: it is the plugin's to give. On a map that enforces
-  nothing, both see everything, and nothing changes.
+- **For the person at the page** (edition 24, #160; it replaces edition
+  23's "seen by both", #155). Each call is made as the plugin for the
+  person at the page: the bridge's `/call` names the plugin's agent as
+  `actor` and `for: "page"`. The call is for them all the way down
+  (`CallerFor.for`, and `caller.as` is theirs, [agent](agent.md) "Who a call
+  is for"): on a map that enforces sight ([share](share.md), "Who sees
+  what") the view reads what they see, an admin everything and a member
+  what is shared with them, made by them or granted by their roles; a
+  change is checked against their rights, its change set names them as
+  `for` beside the plugin's `actor`, and what it makes is theirs as if
+  they made it. An action the plugin runs at a distance, asked for a
+  person, is for them too while the plugin answers it: the ask names
+  them, and each call the plugin makes back naming the ask (`/call`'s
+  `ask: { stream, ask }`, while it waits for its answer) is for them. What
+  the plugin does on its own, outside any call, is its agent's alone. So a
+  plugin a person uses may see what they see, during that use: installing
+  it means trusting it with that ([trust](../guide/trust.md)). On a map
+  that enforces nothing, everyone sees everything, and nothing changes.
 - **Tokens.** The host sends `{ tokens }`, every token of
   [style](style.md) as the page has it where the frame is, on `ready` and
   each time they change (the style comes or goes, the scheme turns). The

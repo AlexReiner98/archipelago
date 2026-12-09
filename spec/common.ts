@@ -54,7 +54,7 @@ export interface Caller {
  * The metadata keys interception sets on a context, so every provider
  * reads who is acting the same way.
  */
-export const META = { actor: "actor", run: "run" } as const;
+export const META = { actor: "actor", for: "for", run: "run" } as const;
 
 /**
  * How every broker orders what plugins contribute (stages, nodes, fills):
@@ -78,6 +78,18 @@ export type Time = string;
 export interface Actor {
   id: Id;
   kind: "person" | "agent";
+}
+
+/**
+ * A caller whose actor acts for a person in this call (box, edition 24,
+ * #160): a plugin's agent used from its view acts for the person at the
+ * page. Their sight and rights apply (`caller.as` is theirs), and its
+ * change sets name them (`HeaderFor.for`); the actor is still who made it.
+ * Absent `for`: the actor acts for itself. Set by interception
+ * (`META.for`), as `actor` is.
+ */
+export interface CallerFor extends Caller {
+  for?: Actor;
 }
 
 /**
@@ -146,7 +158,7 @@ export class Refused extends Error {
 export type Edition = number;
 
 /** The edition these files are. */
-export const EDITION: Edition = 23;
+export const EDITION: Edition = 24;
 
 /** Every edition up to this one is accepted: what it says is frozen (test/spec-frozen.json). */
 export const ACCEPTED: Edition = 12;
