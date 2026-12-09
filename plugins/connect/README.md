@@ -8,7 +8,9 @@ The tool then does the rest itself, asking the person only where they
 choose or approve:
 
 1. **Connects itself to this map**, by the way that fits where the map is
-   (`prompt` in [setup.ts](setup.ts)):
+   (`prompt` in [setup.ts](setup.ts)). First it checks for Node 22.18 or
+   later and, when it is missing, installs it itself (`NODE`: winget,
+   brew, nvm), since an AI tool doesn't need Node to run:
    - **on this computer**: `npx -y archipelago-sdk@latest connect --local`,
      from any folder, which gives every AI tool here the relay
      ([relay](../../relay/README.md)), at user level;

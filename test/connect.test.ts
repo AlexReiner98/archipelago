@@ -9,7 +9,7 @@ import graph from "../plugins/graph/index.ts";
 import types from "../plugins/types/index.ts";
 import connect, { CHECKOUT, MAKE_TOKEN, SETUP } from "../plugins/connect/index.ts";
 import { readFileSync } from "node:fs";
-import { DEFAULT_HOST, linkLine, LOCAL, NPX, SDK, sends, setup, TOKEN, withToken, type Setup } from "../plugins/connect/setup.ts";
+import { DEFAULT_HOST, linkLine, LOCAL, NODE, NPX, SDK, sends, setup, TOKEN, withToken, type Setup } from "../plugins/connect/setup.ts";
 import { HOST } from "../relay/accounts.ts";
 import { PACKAGE_NAME } from "../scripts/sdk-package.ts";
 import { runName } from "../plugins/connect/view.ts";
@@ -168,6 +168,11 @@ test("the one prompt: the AI tool connects itself, then makes a first plugin and
   const far = setup({ mcp: "https://map.example/mcp", token: true });
   assert.ok(far.prompt.includes(`Authorization: Bearer ${TOKEN}`));
   assert.ok(withToken(far.prompt, "s3cret").includes("Bearer s3cret"));
+  for (const p of [here, hosted]) {
+    assert.ok(p.includes(NODE), "Node is checked first, and installed by the tool itself");
+    assert.ok(p.indexOf(NODE) < p.indexOf(NPX), "before any command that needs it");
+  }
+  assert.ok(hosted.indexOf("custom connector") < hosted.indexOf(NODE), "a chat app learns first that it can't run commands");
   for (const p of [here, hosted, far.prompt]) {
     assert.doesNotMatch(p, /hook/i, "nothing of hooks (#129)");
     assert.match(p, /start a new session/, "the tool says to start again, to see the map's tools");

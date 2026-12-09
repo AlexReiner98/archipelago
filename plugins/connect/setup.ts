@@ -115,6 +115,15 @@ export function setup(w: Where): Setup {
 export const NPX = `npx -y ${SDK}@latest`;
 
 /**
+ * Node, which every command in the prompt runs on: checked first, and installed by the AI tool itself when it is
+ * missing or older, since an AI tool (the Claude desktop app, Claude Code's own installer) doesn't need it.
+ */
+export const NODE =
+  "You need Node 22.18 or later: check with node -v. If it is missing or older, install the current LTS yourself: " +
+  "on Windows, winget install OpenJS.NodeJS.LTS; on macOS, brew install node (or the installer from nodejs.org); on Linux, nvm (nvm install --lts) or the system's package manager. " +
+  "A shell opened before the install may not find it yet: then use its full path (on Windows, C:\\Program Files\\nodejs\\npx.cmd) or a new shell, and check node -v again before you go on.";
+
+/**
  * The prompt a person pastes into their AI tool: the one way to start. The tool connects itself to this map
  * (the relay's line on this computer, the account link behind a host, or the MCP entry by hand), then helps the
  * person make a first plugin (`archipelago-sdk new`) and puts it on the map, asking only where a person must
@@ -130,19 +139,20 @@ export function prompt(w: Where): string {
     `(claude.ai: Settings, Connectors, Add custom connector; ChatGPT: Plugins, Add custom MCP server), and ${stop}`;
   const connect = local
     ? [
+        NODE,
         `Run: ${NPX} connect --local`,
         "It gives every AI tool on this computer (Claude Code, Codex, Cursor, Gemini CLI) one entry in its user-level settings, which reaches the maps served here. Nothing is written into any repository.",
         `Then run: ${NPX} status. It says which map sessions reach.`,
       ]
     : host
       ? [
-          "You need Node 22.18 or later (node -v). If it is missing or older, ask me before you install it.",
+          chat("stop there: making a plugin needs an AI tool that runs commands, such as Claude Code."),
+          NODE,
           "Before you run the next command, tell me that a page will open in my browser where I approve this computer.",
           `Run: ${linkCmd}`,
           "It prints a code and opens the page, then waits up to 10 minutes for me to approve: run it so it can wait that long (a 10-minute timeout, or in the background), and show me the code and the address it prints. " +
             "Then it gives every AI tool on this computer (Claude Code, Codex, Cursor, Gemini CLI) one entry in its user-level settings, which reaches my maps from any folder. Nothing is written into any repository.",
           `Then run: ${NPX} status. It says which map sessions reach.`,
-          chat("stop there: making a plugin needs an AI tool that runs commands, such as Claude Code."),
         ]
       : [
           `Add an MCP server named ${name}, over HTTP, at ${w.mcp}${w.token ? `, with the header "Authorization: Bearer ${TOKEN}"` : ""}, in your user-level settings, not in a repository.`,
