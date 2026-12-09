@@ -49,8 +49,9 @@ The server side injects `action.register`, `exchange.read` and
 ## Limits
 
 - **Bounded:** it reads at most 1000 of the change sets that touch the item
-  (`JOURNAL_MAX`) and the first 10,000 events of the run (`EVENTS_MAX`), a
-  page at a time, and says when it stops early.
+  (`JOURNAL_MAX`, or `config.journalMax`) and the first 10,000 events of
+  the run (`EVENTS_MAX`, or `config.eventsMax`), a page at a time, and says
+  when it stops early.
 - **No words:** it answers with ids, times, places and who, never a reason,
   a basis, or the words of a prompt, a reply or a call. An actor's id is
   given as the journal has it. The search runs on the server, so events

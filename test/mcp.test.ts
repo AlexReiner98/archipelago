@@ -4,9 +4,6 @@
  * themselves are tested in memory.test.ts.
  */
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
 import type { ActionInvoke } from "../spec/action.ts";
 import type { AgentNode, AgentRun, AgentTree } from "../spec/agent.ts";
@@ -126,7 +123,6 @@ const several: Plugin = {
 const ticks = () => new Promise((r) => setTimeout(r, 20));
 
 async function setup(first: Plugin[] = []) {
-  const dir = await mkdtemp(join(tmpdir(), "mcp-"));
   const served = new Map<string, ToolDef>();
   const modules: Record<string, Plugin> = {
     graph, action, types, work, question, record, actor, links, items, schema, history, exchange, agent, host: hostPlugin(served), mcp, probe, interchange, extra, several,
@@ -137,7 +133,7 @@ async function setup(first: Plugin[] = []) {
   rt.onError = (_f, e) => errors.push(e);
   const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length, -3)] }) });
   const tree: Entry[] = [...first.map((p) => p.id), "graph", "action", "types", "work", "question", "record", "actor", "links", "items", "schema", "history", "exchange", "agent", "host", "mcp", "probe", "interchange"].map(
-    (id) => ({ id, plugin: `${id}.ts`, ...(id === "history" ? { config: { store: { dir } } } : {}) }),
+    (id) => ({ id, plugin: `${id}.ts` }),
   );
   await loader.apply(tree);
   await rt.settle();
@@ -175,7 +171,6 @@ async function setup(first: Plugin[] = []) {
     },
     async close() {
       await loader.apply([]);
-      await rm(dir, { recursive: true, force: true });
     },
   };
 }

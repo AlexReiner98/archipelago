@@ -8,8 +8,18 @@
  *   npm test -- --changed=origin/main the files a change since that ref reaches; all when unsure
  *   npm test -- --shard=2/3           the second of three sets, balanced by test/times.json
  *   npm test -- --list ...            which files it would run, and why, without running them
- *   npm test -- --map                 measure test/covers.json and test/times.json again
+ *   npm test -- --map                 measure test/covers.json, and this system's test/times.json, again
+ *   npm test -- --times-from=<folder> test/times.json from the times CI wrote (TEST_TIMES)
  *   npm test -- --test-only ...       anything else goes to node --test
+ *
+ * How long each file takes (test/times.json) is kept per system, Linux
+ * and Windows apart: a file's share of a run differs between them (on
+ * Windows a process, a file and a Postgres folder each cost more). The
+ * shards balance by the times of the system they run on. With TEST_TIMES
+ * set to a file, the run writes each file's time there
+ * (scripts/test-times.ts); the workflow does, and keeps them for a week
+ * as the run's artifacts: `gh run download <run> -D <folder>`, then
+ * `npm test -- --times-from=<folder>`.
  *
  * What a test file reaches (test/covers.json): the repository's files its
  * process and every process it started ran, from V8's coverage, measured
@@ -39,8 +49,17 @@ const AT = Math.max(4, availableParallelism());
 const json = <T>(f: string, empty: T): T => (existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : empty);
 const tests = readdirSync(join(root, "test")).filter((f) => f.endsWith(".test.ts")).map((f) => `test/${f}`).sort();
 
+/** test/times.json: seconds per file, for each system (`process.platform`). */
+type Times = Record<string, Record<string, number>>;
+/** This system's times, or Linux's where it has none. */
+const timesHere = (all: Times) => all[process.platform] ?? all.linux ?? {};
+
 function node(files: string[], flags: string[], env = process.env): number {
-  const args = ["--test", `--test-concurrency=${AT}`, "--test-timeout=150000", ...flags, ...files];
+  // Each file's time too, where TEST_TIMES asks (scripts/test-times.ts); the usual report as node gives it.
+  const timed = env.TEST_TIMES && !flags.some((f) => f.startsWith("--test-reporter"))
+    ? ["--test-reporter", process.stdout.isTTY ? "spec" : "tap", "--test-reporter-destination", "stdout", "--test-reporter", "./scripts/test-times.ts", "--test-reporter-destination", resolve(env.TEST_TIMES)]
+    : [];
+  const args = ["--test", `--test-concurrency=${AT}`, "--test-timeout=150000", ...timed, ...flags, ...files];
   return spawnSync(process.execPath, args, { cwd: root, stdio: "inherit", env }).status ?? 1;
 }
 
@@ -86,7 +105,7 @@ function pick(files: string[]): { chosen: Map<string, string> } | { all: string 
 function shard(files: string[], spec: string): string[] {
   const [, i, n] = (/^(\d+)\/(\d+)$/.exec(spec) ?? []).map(Number);
   if (!(n! >= 1 && i! >= 1 && i! <= n!)) throw new Error(`--shard=${spec}: give <i>/<n>, 1 <= i <= n`);
-  const times = json<Record<string, number>>(TIMES, {});
+  const times = timesHere(json<Times>(TIMES, {}));
   const known = Object.values(times).sort((a, b) => a - b);
   const weight = (t: string) => times[t] ?? known[Math.floor(known.length / 2)] ?? 1;
   const load = Array.from({ length: n! }, () => 0);
@@ -102,7 +121,8 @@ function shard(files: string[], spec: string): string[] {
 /** test/covers.json and times.json measured again: each file alone, AT/2 at once, with its processes' coverage. */
 async function map(files: string[]): Promise<void> {
   const covers = json<Record<string, string[]>>(COVERS, {});
-  const times = json<Record<string, number>>(TIMES, {});
+  const all = json<Times>(TIMES, {});
+  const times = (all[process.platform] ??= {});
   const queue = [...files];
   const { spawn } = await import("node:child_process");
   const one = (t: string) =>
@@ -133,15 +153,45 @@ async function map(files: string[]): Promise<void> {
   await Promise.all(Array.from({ length: Math.max(2, Math.floor(AT / 2)) }, async () => { for (let t = queue.shift(); t; t = queue.shift()) await one(t); }));
   const keep = <T>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).filter(([t]) => tests.includes(t)).sort());
   writeFileSync(COVERS, JSON.stringify(keep(covers), null, 1) + "\n");
-  writeFileSync(TIMES, JSON.stringify(keep(times), null, 1) + "\n");
-  console.log(`wrote ${rel(COVERS)} and ${rel(TIMES)}`);
+  writeTimes(all);
+  console.log(`wrote ${rel(COVERS)} and ${process.platform}'s ${rel(TIMES)}`);
+}
+
+function writeTimes(all: Times): void {
+  const keep = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).filter(([t]) => tests.includes(t)).sort());
+  writeFileSync(TIMES, JSON.stringify(Object.fromEntries(Object.keys(all).sort().map((p) => [p, keep(all[p]!)])), null, 1) + "\n");
+}
+
+/** test/times.json from the files TEST_TIMES wrote, anywhere in `dir`: each system's files measured again, the mean where several runs measured one. */
+function timesFrom(dir: string): void {
+  const all = json<Times>(TIMES, {});
+  const seen: Record<string, Record<string, number[]>> = {};
+  for (const f of readdirSync(dir, { recursive: true }) as string[]) {
+    if (!f.endsWith(".json")) continue;
+    const r = JSON.parse(readFileSync(join(dir, f), "utf8")) as { platform?: string; times?: Record<string, number> };
+    if (!r.platform || !r.times) continue;
+    for (const [t, s] of Object.entries(r.times)) ((seen[r.platform] ??= {})[t] ??= []).push(s);
+  }
+  for (const [p, per] of Object.entries(seen)) {
+    const to = (all[p] ??= {});
+    for (const [t, s] of Object.entries(per)) to[t] = Math.round((s.reduce((a, b) => a + b, 0) / s.length) * 10) / 10;
+    console.log(`${p}: ${Object.keys(per).length} files measured`);
+  }
+  writeTimes(all);
+  console.log(`wrote ${rel(TIMES)}`);
 }
 
 const args = process.argv.slice(2);
-const own = (a: string) => a === "--list" || a === "--map" || a.startsWith("--changed=") || a.startsWith("--shard=");
+const own = (a: string) => a === "--list" || a === "--map" || a.startsWith("--changed=") || a.startsWith("--shard=") || a.startsWith("--times-from=");
 const flag = (name: string) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const named = args.filter((a) => a.endsWith(".test.ts"));
 const rest = args.filter((a) => !own(a) && !named.includes(a));
+
+const from = flag("times-from");
+if (from) {
+  timesFrom(resolve(from));
+  process.exit(0);
+}
 
 if (args.includes("--map")) {
   await map(named.length ? named.map((f) => rel(resolve(root, f))) : tests);

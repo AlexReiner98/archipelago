@@ -42,6 +42,10 @@
  *   process keeps wasm memory once it has touched it. Measured on Linux
  *   (7 Dec 2026), a map with some content, working, used about 335 MB with
  *   the defaults and about 210 MB with these, its writes as fast.
+ * - **New from a copy.** A database made new, in memory or in a new folder,
+ *   starts from the files Postgres's initdb wrote once in this process
+ *   (`newCluster`), not from initdb again: in memory 0.3 s, not 1.3 s
+ *   (measured on Windows, 8 Dec 2026), and the tests make many.
  */
 import { closeSync, existsSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -118,6 +122,30 @@ export const LEAN = ["shared_buffers=16MB", "wal_buffers=1MB", "work_mem=1MB", "
 
 /** PGlite's options for a map: its start parameters with `LEAN`. */
 export const leanStart = (): { startParams: string[] } => ({ startParams: [...PGlite.defaultStartParams, ...LEAN.flatMap((s) => ["-c", s])] });
+
+let cluster: Promise<Blob> | undefined;
+/**
+ * A new database's files, gzipped (about 4 MB): what initdb writes, made
+ * once a process in memory. PGlite loads them in place of running initdb.
+ */
+export function newCluster(): Promise<Blob> {
+  if (!cluster) {
+    cluster = PGlite.create(leanStart()).then(async (lite) => {
+      try {
+        return await lite.dumpDataDir("gzip");
+      } finally {
+        await lite.close();
+      }
+    });
+    cluster.catch(() => (cluster = undefined));
+  }
+  return cluster;
+}
+
+/** PGlite's options for a map's database: `leanStart`, and where the database is new (no PG_VERSION in its folder, or in memory), `newCluster`'s files. */
+export async function liteStart(dir?: string): Promise<{ startParams: string[]; loadDataDir?: Blob }> {
+  return dir && existsSync(join(dir, "PG_VERSION")) ? leanStart() : { ...leanStart(), loadDataDir: await newCluster() };
+}
 
 const NAME = /^[a-z][a-z0-9_]{0,47}$/;
 
@@ -358,7 +386,7 @@ function idleMemory(db: Db): void {
 async function dbAt(where: Where): Promise<{ db: Db; key?: string }> {
   if (where.url && where.dir) throw new Error("store: a map's database is at a url or in a folder, not both");
   if (!where.url && !where.dir) {
-    memory ??= PGlite.create(leanStart()).then((lite) => (memoryDb = liteDb(lite)));
+    memory ??= liteStart().then((o) => PGlite.create(o)).then((lite) => (memoryDb = liteDb(lite)));
     memoryWaiting++;
     try {
       return { db: await memory };
@@ -377,7 +405,7 @@ async function dbAt(where: Where): Promise<{ db: Db; key?: string }> {
         throw new Error(`store: ${where.dir} is encrypted at rest: it opens only with its map's key, which the vault gives (spec/vault.md, Stores). Load the vault first, or open it with npm run vault.`);
       }
       const release = claimFolder(where.dir!, "runtime/store.ts");
-      db = (fs ? PGlite.create({ fs: fs(), ...leanStart() }) : PGlite.create(where.dir!, leanStart())).then(
+      db = liteStart(where.dir!).then((o) => (fs ? PGlite.create({ fs: fs(), ...o }) : PGlite.create(where.dir!, o))).then(
         (lite) => {
           const d = liteDb(lite);
           const end = d.end;

@@ -95,13 +95,18 @@ export function refuseWithoutKey(dir: string): void {
 }
 
 function readHeader(file: string): { id: Buffer; check: Buffer } {
-  const h = Buffer.alloc(HEADER);
   const fd = fs.openSync(file, "r");
   try {
-    if (fs.readSync(fd, h, 0, HEADER, 0) !== HEADER || !h.subarray(0, 8).equals(MAGIC)) throw new KeyRefused(`${file} is not a file of a database encrypted at rest`);
+    return headerOf(fd, file);
   } finally {
     fs.closeSync(fd);
   }
+}
+
+/** The header of the file open as `fd`. */
+function headerOf(fd: number, file: string): { id: Buffer; check: Buffer } {
+  const h = Buffer.alloc(HEADER);
+  if (fs.readSync(fd, h, 0, HEADER, 0) !== HEADER || !h.subarray(0, 8).equals(MAGIC)) throw new KeyRefused(`${file} is not a file of a database encrypted at rest`);
   return { id: Buffer.from(h.subarray(8, 24)), check: Buffer.from(h.subarray(24, 40)) };
 }
 
@@ -242,8 +247,24 @@ export class EncryptedFs extends BaseFilesystem {
     }
     const real = this.real(path);
     let id: Buffer;
-    let fd: number;
-    if (fresh || !fs.existsSync(real) || fs.statSync(real).size === 0) {
+    let fd: number | undefined;
+    let disk = 0;
+    if (!fresh) {
+      // One open, its header read through it: on Windows an open costs more than the read.
+      try {
+        fd = fs.openSync(real, "r+");
+        disk = fs.fstatSync(fd).size;
+      } catch (err) {
+        if (fd !== undefined) fs.closeSync(fd);
+        if ((err as { code?: string }).code !== "ENOENT") throw err;
+        fd = undefined;
+      }
+      if (fd !== undefined && disk === 0) {
+        fs.closeSync(fd);
+        fd = undefined;
+      }
+    }
+    if (fd === undefined) {
       id = randomBytes(16);
       fd = fs.openSync(real, "w+");
       const h = Buffer.alloc(HEADER);
@@ -259,12 +280,17 @@ export class EncryptedFs extends BaseFilesystem {
         return had;
       }
     } else {
-      const head = readHeader(real);
-      if (!timingSafeEqual(checkOf(this.key, head.id), head.check)) throw new KeyRefused(`pgfs: ${path} is encrypted with another key`);
+      let head: { id: Buffer; check: Buffer };
+      try {
+        head = headerOf(fd, real);
+        if (!timingSafeEqual(checkOf(this.key, head.id), head.check)) throw new KeyRefused(`pgfs: ${path} is encrypted with another key`);
+      } catch (err) {
+        fs.closeSync(fd);
+        throw err;
+      }
       id = head.id;
-      fd = fs.openSync(real, "r+");
     }
-    const f: Open = { path, fd, id, key: fileKey(this.key, id), size: sizeOf(fs.fstatSync(fd).size), refs: 1 };
+    const f: Open = { path, fd, id, key: fileKey(this.key, id), size: sizeOf(disk || HEADER), refs: 1 };
     this.files.set(path, f);
     return f;
   }
@@ -277,8 +303,7 @@ export class EncryptedFs extends BaseFilesystem {
     if (this.files.get(f.path) === f) this.files.delete(f.path);
   }
 
-  private stats(real: string, path: string): FsStats {
-    const s = fs.lstatSync(real);
+  private stats(s: fs.Stats, path: string): FsStats {
     const open = this.files.get(path);
     const size = s.isFile() ? (open ? open.size : sizeOf(s.size)) : s.size;
     return {
@@ -316,12 +341,13 @@ export class EncryptedFs extends BaseFilesystem {
     return errno(() => {
       const f = this.fds.get(fd);
       if (!f) throw Object.assign(new Error("bad descriptor"), { code: "EBADF" });
-      return this.stats(this.real(f.path), f.path);
+      // Through its descriptor: one call, not a look-up by name, and the file as open even if renamed or gone.
+      return this.stats(fs.fstatSync(f.fd), f.path);
     });
   }
 
   lstat(path: string): FsStats {
-    return errno(() => this.stats(this.real(path), path));
+    return errno(() => this.stats(fs.lstatSync(this.real(path)), path));
   }
 
   mkdir(path: string, options?: { recursive?: boolean; mode?: number }): void {

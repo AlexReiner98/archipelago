@@ -24,7 +24,7 @@
 import { PGlite, type Transaction as PgliteTx } from "@electric-sql/pglite";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { closeSync, existsSync, openSync, readdirSync, readSync, renameSync, rmSync, writeSync } from "node:fs";
-import { claimFolder, leanStart, scrubLite, type Query, type Sql } from "../../runtime/store.ts";
+import { claimFolder, liteStart, scrubLite, type Query, type Sql } from "../../runtime/store.ts";
 import { storeKey } from "./crypto.ts";
 import { checkFolder, EncryptedFs } from "./pgfs.ts";
 
@@ -64,7 +64,7 @@ export async function openMap(dir: string, key: Buffer, more: { loadDataDir?: Bl
   const release = claimFolder(dir, "vault openMap");
   let lite: PGlite;
   try {
-    lite = await PGlite.create({ fs: new EncryptedFs(dir, key), ...leanStart(), ...more });
+    lite = await PGlite.create({ fs: new EncryptedFs(dir, key), ...(await liteStart(dir)), ...more });
   } catch (err) {
     release();
     throw err;

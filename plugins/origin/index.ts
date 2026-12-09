@@ -59,16 +59,24 @@ export interface Origin {
 
 const same = (a: Json | undefined, b: Json | undefined) => JSON.stringify(a) === JSON.stringify(b);
 
-const origin: Plugin = {
+/** How far it reads: `JOURNAL_MAX` change sets and `EVENTS_MAX` events of a run, unless the config says fewer or more. */
+export interface OriginConfig {
+  journalMax?: number;
+  eventsMax?: number;
+}
+
+const origin: Plugin<OriginConfig> = {
   id: "origin",
   about: "Finds where an item came from: who made it, and when.",
   category: "data",
   inject: ["action.register", "exchange.read", "graph.read"],
-  apply(ctx: Context) {
+  apply(ctx: Context, config: OriginConfig = {}) {
+    const journalMax = config.journalMax ?? JOURNAL_MAX;
+    const eventsMax = config.eventsMax ?? EVENTS_MAX;
     const exchange = ctx.get<ExchangeRead>("exchange.read");
     const graph = ctx.get<GraphRead>("graph.read");
 
-    /** Every set that touches the item, newest first, or undefined past JOURNAL_MAX. */
+    /** Every set that touches the item, newest first, or undefined past journalMax. */
     const touching = async (item: Id, call: ActionContext): Promise<JournalEntry[] | undefined> => {
       const all: JournalEntry[] = [];
       let after: string | undefined;
@@ -76,7 +84,7 @@ const origin: Plugin = {
         const page = (await call.call("history.list", { item, limit: JOURNAL_PAGE, ...(after ? { after } : {}) })) as unknown as Page<JournalEntry>;
         all.push(...page.items);
         after = page.next;
-      } while (after && all.length < JOURNAL_MAX);
+      } while (after && all.length < journalMax);
       return after ? undefined : all;
     };
 
@@ -85,12 +93,12 @@ const origin: Plugin = {
       let events = 0;
       let after: string | undefined;
       do {
-        const page = await exchange.events(run, { limit: Math.min(LIMIT_MAX, EVENTS_MAX - events), ...(after ? { after } : {}) });
+        const page = await exchange.events(run, { limit: Math.min(LIMIT_MAX, eventsMax - events), ...(after ? { after } : {}) });
         const e = page.items.find((x) => isTell(x, item, change));
         if (e) return { call: { seq: e.seq, place: e.place!, time: e.time } };
         events += page.items.length;
         after = page.next;
-      } while (after && events < EVENTS_MAX);
+      } while (after && events < eventsMax);
       return { read: { events, whole: !after } };
     };
 
