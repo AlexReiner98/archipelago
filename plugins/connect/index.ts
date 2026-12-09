@@ -3,9 +3,10 @@
  * the page to show a person who has no run yet (view.ts). Nothing is
  * written into any folder (#129): a client reaches a map through MCP alone.
  *
- * - `connect.setup`: the MCP line for this server, and on a server run from
- *   a checkout, the line that gives every AI tool here the relay
- *   (setup.ts). It writes nothing.
+ * - `connect.setup`: the prompt a person pastes into their AI tool, which
+ *   connects itself to this map and then helps them make a first plugin;
+ *   with it, the lines the prompt is built from (setup.ts). It writes
+ *   nothing.
  * - `connect.token`, when config names a token action (`token`): makes a
  *   token for the person who asks, through that action, and hands it back
  *   once. Only a person may: an agent or a plugin is refused, so a token is
@@ -24,7 +25,8 @@
  * gets `{name, token}` (a host's gateway that keeps the tokens). `folder`,
  * the checkout people work in (default this one), and `remote`, a server
  * behind a host, where no checkout of the person's is; `host`, the address
- * of a host that links computers, for the line the page leads with.
+ * of a host that links computers; `map`, the map's name when it is served
+ * by one. From these, `connect.setup` builds the prompt the page offers.
  * Injects action.register and types.define.
  */
 import { dirname, join } from "node:path";
@@ -57,6 +59,8 @@ export interface ConnectConfig {
    * `npx archipelago-sdk connect [--host <host>]` (setup.ts `linkLine`), and the MCP line is the way by hand.
    */
   host?: string;
+  /** On a server run from a checkout: the map's name, when it is served by one, for the prompt's `plugins add --map`. */
+  map?: string;
 }
 
 export const SETUP = "connect.setup";
@@ -81,13 +85,13 @@ const connect: Plugin = {
     const tokenAt = config.token?.startsWith("/") ? config.token : undefined;
     // On this machine with no token: the checkout, where the line that connects every AI tool is run.
     const local = !config.token && !config.remote && /^http:\/\/(127\.0\.0\.1|localhost):\d+\/mcp$/.test(mcp);
-    const made: Setup = setup({ mcp, token: !!config.token, name: config.name, save: config.save, signin: config.signin, account: config.account, tokenAt, ...(config.host && !local ? { host: config.host } : {}), ...(local ? { folder: config.folder ?? CHECKOUT } : {}) });
+    const made: Setup = setup({ mcp, token: !!config.token, name: config.name, save: config.save, signin: config.signin, account: config.account, tokenAt, ...(config.host && !local ? { host: config.host } : {}), ...(local ? { folder: config.folder ?? CHECKOUT, ...(config.map ? { map: config.map } : {}) } : {}) });
     ctx.get<TypesDefine>("types.define").base(CONNECTION);
 
     register.register({
       name: SETUP,
       title: "How an AI tool reaches this map",
-      doc: "The MCP line, and on a server run from a checkout the line that connects every AI tool here. Where the server takes a token, they hold <token>.",
+      doc: "The prompt to paste into an AI tool, which connects it to this map and helps make a first plugin; and the MCP line and the line that connects every AI tool here, which it is built from. Where the server takes a token, they hold <token>.",
       input: { type: "object" },
       async run() {
         return made as unknown as Record<string, string>;

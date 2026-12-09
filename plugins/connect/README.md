@@ -1,47 +1,62 @@
 # connect
 
 The first moments of a new map: what to do until the first run lands.
-Field's empty state shows one card, **Connect your AI tools**, with what to
-copy for this server. Nothing is written into any folder (#129): an AI
-client reaches a map through MCP alone.
+Field's empty state shows one card, **Paste this into your AI**: the prompt
+and **Copy prompt**, nothing else. The person pastes it into an AI tool
+(Claude Code, Codex, Cursor, Gemini CLI).
+The tool then does the rest itself, asking the person only where they
+choose or approve:
 
-- **A map on this computer** shows one line to run once in the checkout,
-  `npm run map -- connect --local` (`LOCAL` in [setup.ts](setup.ts)). It
-  gives every AI tool here the relay ([relay](../../relay/README.md)), at
-  user level, which reaches the maps served on this computer.
-- **A map behind a host that links computers** (config `host`) leads with
-  `npx archipelago-sdk connect --host <host>` (no `--host` for
-  app.archipelago.tools; `linkLine` in [setup.ts](setup.ts)): run once on
-  the person's computer, with only Node, and approved in the browser, it gives every AI tool there the relay and
-  reaches every map their account may open. The MCP line below is the way
-  by hand, for one tool, with **Make a token** beside it.
-- **Any other map elsewhere** (behind a host, or one that takes a token)
-  shows its MCP line instead, `claude mcp add --scope user --transport http
-  archipelago <mcp>`, with an `Authorization` header and a **Make a token**
-  where the server takes a token.
+1. **Connects itself to this map**, by the way that fits where the map is
+   (`prompt` in [setup.ts](setup.ts)):
+   - **on this computer**: `npx -y archipelago-sdk@latest connect --local`,
+     from any folder, which gives every AI tool here the relay
+     ([relay](../../relay/README.md)), at user level;
+   - **behind a host that links computers** (config `host`):
+     `npx -y archipelago-sdk@latest connect` (`--host <host>` for one other
+     than app.archipelago.tools). The tool is told to tell the person a
+     page opens where they approve this computer, and to let the command
+     wait up to 10 minutes for it. A chat app (claude.ai, ChatGPT), which
+     can't run it, tells the person to add the map's `/mcp` as a custom
+     connector instead;
+   - **any other map elsewhere**: the MCP entry by hand, at user level,
+     with an `Authorization` header where the server takes a token. The
+     card's button is then **Make a token** first, and the token goes into
+     what is copied.
+2. **Makes a first plugin**: asks what the person wants the map to do and
+   which folder they keep code in, runs `npx -y archipelago-sdk@latest new
+   <name>` there, follows the `AGENTS.md` it writes, and runs `check`,
+   `test` and `try`.
+3. **Puts it on the map**: on this computer, `npm run map -- plugins add
+   <folder> --map <map>` (config `map`) and a restart; behind a host, a
+   GitHub repository (asked first) connected on the host's `/box` page.
+4. **Says to start a new session**, which sees the map's tools.
+
+Nothing is written into any repository (#129): an AI client reaches a map
+through MCP alone. The prompt is plain text, so a person can follow it by
+hand as well.
 
 When the first run begins, a line says so, live, and opens it in the
 harness view.
 
 ```
-no run ─▶ Field: ○ Nothing on the map yet
-            Connect your AI tools   <the line> (copy) · ○ waiting
+no run ─▶ Field: Paste this into your AI   [Copy prompt]
+                 <the prompt> · ○ waiting for your AI
 first run begins ─▶ ◐ First run · <its name>  open ─▶ Harness, on that run
 ```
 
 | File | Runs | What it is |
 |---|---|---|
-| [setup.ts](setup.ts) | both | The MCP line, the local line, and what a client sends, from where the server is. Plain data |
+| [setup.ts](setup.ts) | both | The prompt, the lines it is built from (the MCP line, the local line, the link line) and what a client sends, from where the server is. Plain data |
 | [here.ts](here.ts) | server | The `connection` type, kept so the folders connected through hooks before #129 stay readable. Nothing makes one now |
 | [index.ts](index.ts) | server | `connect.setup`, and `connect.token` when a token action is named. Config below. Injects `action.register`, `types.define` |
 | [view.ts](view.ts) | page | Fills Field's `field.empty`, `over`, and `top` on a guest map. Injects `action.invoke`, `exchange.read`, `exchange.watch`, `here.set`, `slot.fill` |
 
-Each line on the page is cut to fit; the copy is the whole text.
+The prompt on the page scrolls in its box, with any token as dots; the copy is the whole text.
 
 ## What is sent
 
-Before anyone connects, the page says what a connected client sends and
-where (`sends` in [setup.ts](setup.ts)): only its calls of the map's tools
+What a connected client sends and where is the card title's tooltip (`sends` in [setup.ts](setup.ts)): only its calls of the map's tools
 (`recall`, `remember`, `forget`, `do`) and what it put in them, to this map, on
 this computer or at its host. Never the person's files, prompts or its
 other work. Undo takes back what it remembered, not what it was told. The
@@ -73,10 +88,12 @@ shows it as dots. With no token action, nothing asks for one.
 | `account` | none | On a map behind a host's sign-in: the person's account page, where they sign out. The page then shows "Account" at the end of `top` |
 | `folder` | the checkout the server runs from | Where the local line is run. The live server runs from a worktree of its own, so `live:start` sets it to the checkout live was set up from (`--checkout`, `ARCHIPELAGO_CHECKOUT`) |
 | `remote` | false | Behind a host: no checkout of the person's is here, so the page shows the MCP line only |
-| `host` | none | Behind a host that links computers to accounts (relay/accounts.ts): its address. The page leads with `npx archipelago-sdk connect --host <host>`, the MCP line second, by hand |
+| `host` | none | Behind a host that links computers to accounts (relay/accounts.ts): its address. The prompt connects with `npx -y archipelago-sdk@latest connect --host <host>`, and puts the plugin on the map through `<host>/box` |
+| `map` | none | On this computer: the map's name, when it is served by one, for the prompt's `plugins add --map` |
 
 [app/tree.ts](../../app/tree.ts) sets `mcp` from the page's port, `remote`
-when a host is in front, and `folder` from `--checkout`. A host in front
+when a host is in front, `folder` from `--checkout`, and `map` from the
+map it serves by name. A host in front
 sets its own address and token action.
 
 ## Whom a client acts for

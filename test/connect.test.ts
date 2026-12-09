@@ -9,7 +9,7 @@ import graph from "../plugins/graph/index.ts";
 import types from "../plugins/types/index.ts";
 import connect, { CHECKOUT, MAKE_TOKEN, SETUP } from "../plugins/connect/index.ts";
 import { readFileSync } from "node:fs";
-import { DEFAULT_HOST, linkLine, LOCAL, SDK, sends, setup, TOKEN, withToken, type Setup } from "../plugins/connect/setup.ts";
+import { DEFAULT_HOST, linkLine, LOCAL, NPX, SDK, sends, setup, TOKEN, withToken, type Setup } from "../plugins/connect/setup.ts";
 import { HOST } from "../relay/accounts.ts";
 import { PACKAGE_NAME } from "../scripts/sdk-package.ts";
 import { runName } from "../plugins/connect/view.ts";
@@ -145,4 +145,37 @@ test("a run is named by its title, else its folder, else its id", () => {
   assert.equal(runName({ run: "abcdef123456", cwd: "C:\\work\\demo-repo" }), "demo-repo");
   assert.equal(runName({ run: "abcdef123456", cwd: "/home/x/demo/" }), "demo");
   assert.equal(runName({ run: "abcdef123456" }), "abcdef12");
+});
+
+test("the one prompt: the AI tool connects itself, then makes a first plugin and puts it on the map", async () => {
+  // On this computer: the relay's line, run in the checkout, and the plugin added to the map by name.
+  const here = setup({ mcp: "http://127.0.0.1:5181/mcp", token: false, folder: "/home/me/archipelago", map: "work" }).prompt;
+  assert.ok(here.includes(`Run: ${NPX} connect --local`), "the published SDK, from any folder");
+  assert.ok(here.includes(`${NPX} new <name>`), "a plugin is made with the SDK");
+  assert.ok(here.includes("plugins add <the plugin's folder> --map work"));
+  assert.ok(!here.includes(TOKEN) && !here.includes("custom connector"), "no token, and no chat app reaches this computer");
+  // Behind a host that links computers: the account link, waited for, and the plugin through its box page.
+  const hosted = setup({ mcp: "https://maps.example/mcp", token: true, tokenAt: "/account/token", host: "https://maps.example/" }).prompt;
+  assert.ok(hosted.includes(`Run: ${NPX} connect --host https://maps.example`));
+  assert.ok(setup({ mcp: `${DEFAULT_HOST}/mcp`, token: true, host: DEFAULT_HOST }).prompt.includes(`Run: ${NPX} connect
+`), "the default host needs no --host");
+  assert.match(hosted, /10 minutes/, "the tool is told the link waits for the person");
+  assert.ok(hosted.includes("https://maps.example/box"));
+  assert.match(hosted, /Ask me before you create a GitHub repository/);
+  assert.ok(!hosted.includes(TOKEN), "the account link needs no token on the page");
+  assert.ok(hosted.includes("custom connector with the address https://maps.example/mcp"), "a chat app is told the connector instead");
+  // Elsewhere, by hand: the MCP entry with the person's token.
+  const far = setup({ mcp: "https://map.example/mcp", token: true });
+  assert.ok(far.prompt.includes(`Authorization: Bearer ${TOKEN}`));
+  assert.ok(withToken(far.prompt, "s3cret").includes("Bearer s3cret"));
+  for (const p of [here, hosted, far.prompt]) {
+    assert.doesNotMatch(p, /hook/i, "nothing of hooks (#129)");
+    assert.match(p, /start a new session/, "the tool says to start again, to see the map's tools");
+  }
+});
+
+test("connect.setup's prompt names the map served by name", async () => {
+  const s = (await out((await setupTree({ mcp: "http://127.0.0.1:5281/mcp", folder: "/home/me/work", map: "work" })).person, SETUP)) as unknown as Setup;
+  assert.ok(s.prompt.includes("--map work"));
+  assert.ok(s.prompt.includes("In /home/me/work, run: npm run map -- plugins add"));
 });
