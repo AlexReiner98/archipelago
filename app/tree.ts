@@ -105,9 +105,10 @@ export function serverTree({ data, port: PAGE, write, origins = [], hosts = [], 
     { id: "mcp", plugin: "plugins/mcp/index.ts" },
     // Where an item came from: the change that made it, and the run and call it was told in (plugins/origin).
     { id: "origin", plugin: "plugins/origin/index.ts" },
-    // What a person copies to connect an AI tool (plugins/connect): the relay's one line, run in the checkout, or behind
-    // a host the adapter's MCP line. Nothing is written into any folder (#129). A host in front sets its own.
-    { id: "connect", plugin: "plugins/connect/index.ts", config: { mcp: `http://127.0.0.1:${PAGE + 1}/mcp`, ...(hosted ? { remote: true } : {}), ...(checkout ? { folder: checkout } : {}) } },
+    // What a person copies to set up their AI tool (plugins/connect): one prompt, which connects it (the relay's line,
+    // run in the checkout, or behind a host the adapter's MCP line) and makes a first plugin. Nothing is written into
+    // any folder (#129). A host in front sets its own.
+    { id: "connect", plugin: "plugins/connect/index.ts", config: { mcp: `http://127.0.0.1:${PAGE + 1}/mcp`, ...(hosted ? { remote: true } : {}), ...(checkout ? { folder: checkout } : {}), ...(map ? { map } : {}) } },
     // Which map, commit and checkout this is, for the page's header. A host in front shows no folder of its machine.
     { id: "serving", plugin: "plugins/serving/index.ts", config: { port: PAGE, ...(map ? { map } : {}), ...(serving.commit ? { commit: serving.commit } : {}), ...(serving.root && !hosted ? { checkout: serving.root } : {}), ...(serving.folders && !hosted ? { folders: serving.folders } : {}), ...(serving.hot && !hosted ? { hot: serving.hot } : {}), ...(!hosted ? { sayCurrent: true } : {}) } },
     // A failure says to look in the server's log: the file a map started with `npm run map` writes. A host in front names no file of its machine.

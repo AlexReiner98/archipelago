@@ -106,8 +106,8 @@ npm run live:stop; npm run live:start
 Open the address `live:start` prints (any free port; `live:status` says it
 again). Live runs a fixed commit with hot reload off, keeps its map in
 `~/.archipelago/maps/live/`, outside any checkout. Its empty map shows
-the line that connects your AI tools, to run in the checkout you set it up
-from (this one, not its own worktree). Edit and test here
+the prompt that sets up your AI tools, which runs the connect line in the
+checkout you set it up from (this one, not its own worktree). Edit and test here
 (`npm run dev` on 5280 never touches live), and move live to new code with
 `npm run promote` ([Live and dev](guide/live-and-dev.md)).
 
@@ -116,21 +116,27 @@ your map should live before it clones anything (your choice, not its),
 never works in a folder that goes away, starts live, adds the plugin
 folders you keep (`npm run map -- plugins add <dir> --map live`), and
 connects your AI tools with `npm run map -- connect --local` (the page's
-line is the same). Your next session then reaches the map from any folder.
+prompt runs the same). Your next session then reaches the map from any folder.
 
 ## Connect your AI tools
 
-The empty map has one line: `npm run map -- connect --local`. Run it once
-in this folder. It gives every AI tool it finds on this computer (Claude
-Code, in a terminal or in the Code tab of the Claude desktop app; Codex;
-Cursor; Gemini CLI) the relay, at user level, which reaches the maps served
-here ([relay](relay/README.md)). `npx archipelago-sdk disconnect` takes it
-out again (`archipelago disconnect` once you've run `npm link`). Then start
-a new session, in any folder. Any other MCP client can be given the relay
-by hand, over stdio: `node <this folder>/relay/relay.ts`.
+The empty map shows one prompt. Copy it and paste it into your AI tool (Claude Code, Codex, Cursor, Gemini CLI). The
+tool connects itself to the map, then helps you make your first plugin and
+put it on the map, asking you only where you choose or approve.
+
+What it runs, if you'd rather run it yourself: on this computer,
+`npx archipelago-sdk connect --local`, once, from any folder (in this
+clone, `npm run map -- connect --local` is the same). It gives every AI tool it
+finds (Claude Code, in a terminal or in the Code tab of the Claude desktop
+app; Codex; Cursor; Gemini CLI) the relay, at user level, which reaches the
+maps served here ([relay](relay/README.md)). `npx archipelago-sdk
+disconnect` takes it out again (`archipelago disconnect` once you've run
+`npm link`). Then start a new session, in any folder. Any other MCP client
+can be given the relay by hand, over stdio: `node <this folder>/relay/relay.ts`.
 
 **A map on app.archipelago.tools** (yours, or your firm's) needs no clone,
-only Node 22.18 or later. Run this once on each computer, in any folder:
+only Node 22.18 or later. Its prompt runs this once on your computer, in
+any folder:
 
 ```
 npx archipelago-sdk connect
