@@ -29,7 +29,10 @@ root key     the system's key store (keys.ts), never in a data folder
   (`security`, service `archipelago`). Linux: the Secret Service
   (`secret-tool`). `ARCHIPELAGO_ROOT_KEY` (64 hex digits) for a server with
   none, and `config.root` for a host that gives its own. Without any, the
-  vault refuses to start, saying so.
+  vault refuses to start, saying so. The first start makes it holding
+  `<keys>/root.lock` and reads again inside, so servers that start at once
+  all end with the one key; a lock older than a minute is taken as left
+  behind.
 - **The keys folder** is `<home>/keys` (`ARCHIPELAGO_HOME`, default
   `~/.archipelago`), or `config.keys`. It is refused inside the data folder:
   no copy or backup of a map carries its key.
