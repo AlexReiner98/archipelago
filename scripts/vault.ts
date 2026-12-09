@@ -29,18 +29,18 @@
  *        stopped.
  *
  * The secret is read from ARCHIPELAGO_RECOVERY_SECRET, else asked for on
- * the terminal. The keys folder is `<home>/keys` unless --keys names one;
+ * the terminal without being shown (hidden.ts). The keys folder is `<home>/keys` unless --keys names one;
  * the root key is the system's key store's, or ARCHIPELAGO_ROOT_KEY.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { keysDir, openChain, restoreRecovery, rootKey, ROOT_PLACES, writeRecovery } from "../plugins/vault/keys.ts";
 import { migrate } from "../plugins/vault/migrate.ts";
 import { backup, backupKey, dbKey, openMap, restore } from "../plugins/vault/db.ts";
 import { DATABASE } from "../plugins/vault/index.ts";
 import { folderState } from "../plugins/vault/pgfs.ts";
+import { hiddenReader } from "./hidden.ts";
 import { servers } from "./maps.ts";
 
 const { values, positionals } = parseArgs({
@@ -52,14 +52,11 @@ const keys = values.keys ? resolve(values.keys) : keysDir();
 
 async function secret(again: boolean): Promise<string> {
   if (process.env.ARCHIPELAGO_RECOVERY_SECRET) return process.env.ARCHIPELAGO_RECOVERY_SECRET;
-  const rl = createInterface({ input: process.stdin, output: process.stderr });
-  try {
-    const s = await rl.question("Recovery secret (at least 12 characters, kept by you, never with the map): ");
-    if (again && (await rl.question("Again: ")) !== s) throw new Error("the two didn't match");
-    return s;
-  } finally {
-    rl.close();
-  }
+  // Never echoed: what is typed stays off the screen and out of its scrollback.
+  const ask = hiddenReader(process.stdin, process.stderr);
+  const s = await ask("Recovery secret (at least 12 characters, kept by you, never with the map; not shown as you type): ");
+  if (again && (await ask("Again: ")) !== s) throw new Error("the two didn't match");
+  return s;
 }
 
 /** The server serving a data folder, in words; none, undefined. */
