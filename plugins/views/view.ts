@@ -12,8 +12,9 @@
  * the views and items that hold them. The picker needs the command plugin.
  *
  * The URL's hash names the view shown, so a link opens it. Home opens when
- * the hash names none. When something else sets `here.view` (an agent, a
- * link in a panel), the view of that kind shows.
+ * the hash names none. Each view picked is a history entry of its own, so the
+ * browser's Back and Forward step through them. When something else sets
+ * `here.view` (an agent, a link in a panel), the view of that kind shows.
  */
 import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
@@ -29,7 +30,7 @@ import { MARKS, TOP } from "../../sdk/ui.ts";
 import type { FindIndex, FindOffer } from "../find/index.ts";
 import { SHOWN, shower } from "./apply.ts";
 import { faded, FADE_STYLE } from "./fade.ts";
-import { byHash, firstView, groups, plainName, search, sections, sources, TYPE, views, type Config, type From, type View } from "./pick.ts";
+import { byHash, byUrl, firstView, groups, hashStep, plainName, search, sections, sources, TYPE, views, type Config, type From, type View } from "./pick.ts";
 
 /** The command line's open state (the command plugin's `command.open`), read by name: a key, not an import. */
 const COMMAND_OPEN = "command.open";
@@ -96,9 +97,11 @@ const views_: Plugin<Config> = {
       auto = !chosen;
       if (!keepHash) (away = undefined), clearTimeout(awayTimer);
       show.show(v);
-      // Only a choice goes in the URL: home shown on its own leaves it bare, so a reload opens home again.
-      if (chosen && location.hash.slice(1) !== v.id) history.replaceState(null, "", `#${v.id}`);
-      else if (!chosen && !keepHash && location.hash) history.replaceState(null, "", location.pathname + location.search);
+      // Only a choice goes in the URL, as an entry of its own, so the browser's Back and Forward step through
+      // the views picked. Home shown on its own leaves it bare, so a reload opens home again.
+      const step = hashStep(location.hash, v.id, chosen, keepHash);
+      if (step === "push") history.pushState(null, "", `#${v.id}`);
+      else if (step === "clear") history.replaceState(null, "", location.pathname + location.search);
       tell();
     };
     /** A view a person (or an agent through the URL) picks: faded into from the one shown (fade.ts). */
@@ -148,9 +151,12 @@ const views_: Plugin<Config> = {
     };
     /** Whether a view's center fill is gone now, so whatever the frame shows stands in for it. */
     const standIn = (center: string | undefined) => !!center && !read.fills("center").some((f) => `${f.plugin}/${f.name}` === center);
+    /** The hash changed under the page (Back, Forward, a link): show what it names, home for a bare one. */
     const fromHash = () => {
-      const v = byHash(list(), location.hash);
-      if (v && v.id !== show.shown()?.id) switchTo(v);
+      const v = byUrl(list(), location.hash);
+      if (!v || v.id === show.shown()?.id) return;
+      const named = !!location.hash.slice(1);
+      faded(() => pick(v, named), config);
     };
     ctx.effect(() => read.watch("center", follow) as () => void);
     ctx.effect(() => index.watch(follow) as () => void);

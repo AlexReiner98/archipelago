@@ -268,3 +268,25 @@ export function byHash(list: View[], hash: string): View | undefined {
   if (!want) return undefined;
   return list.find((v) => v.id === want) ?? list.find((v) => v.kind && v.center === want);
 }
+
+/**
+ * What a pick does to the URL. A view chosen whose id the hash doesn't
+ * already name gets a history entry of its own, so the browser's Back
+ * returns to the view before it: "push". Home shown on its own clears a
+ * hash in place, without an entry: "clear". Otherwise the URL stays.
+ */
+export function hashStep(hash: string, id: string, chosen: boolean, keepHash: boolean): "push" | "clear" | undefined {
+  const now = decodeURIComponent(hash.replace(/^#/, ""));
+  if (chosen) return now === id ? undefined : "push";
+  return !keepHash && now ? "clear" : undefined;
+}
+
+/**
+ * The view to show when the hash changes under the page (Back, Forward, a
+ * link): the one it names, or home when it names none, as a bare URL opens
+ * home. Undefined when it names a view not there (yet).
+ */
+export function byUrl(list: View[], hash: string): View | undefined {
+  if (!decodeURIComponent(hash.replace(/^#/, ""))) return list.find((v) => v.home);
+  return byHash(list, hash);
+}
