@@ -6,8 +6,8 @@
  * - An item made, or given a new type, is checked whole; otherwise only the
  *   fields the set asserts are.
  * - A field is checked by its kind; `status` against its base's statuses;
- *   an `id` field and a link's ends must name items that exist after the
- *   set, and a link's ends must be of the bases it allows.
+ *   a link's ends must name items that exist after the set, and be of the
+ *   bases it allows. A field never names an item (types edition 28).
  * - A type nobody defines passes unless `strict`.
  */
 import type { Fact } from "../../spec/changeset.ts";
@@ -56,8 +56,6 @@ function kindFits(def: FieldDef, value: Json): string | null {
       return typeof value === "string" && !Number.isNaN(Date.parse(value)) ? null : "is a date (ISO 8601)";
     case "json":
       return null;
-    case "id":
-      return typeof value === "string" && value !== "" ? null : "is an item's id";
     case "choice":
       return typeof value === "string" && (!def.values || def.values.includes(value)) ? null : `is one of ${(def.values ?? []).join(", ")}`;
     default:
@@ -121,7 +119,6 @@ export function check(now: Map<Id, Fields>, facts: readonly Fact[], look: Lookup
       }
       const wrong = kindFits(def, value);
       if (wrong) add("schema.field_kind", `${t.name}.${field} ${wrong}, not ${JSON.stringify(value)}.`, field);
-      else if (def.kind === "id" && !exists(value as string)) add("schema.id_missing", `${t.name}.${field} names ${value}, which isn't on the graph.`, field);
     }
 
     if (link && (whole || said.has("from") || said.has("to"))) {

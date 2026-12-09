@@ -109,6 +109,23 @@ test("a flavour adds fields to its base and starts as a trial; it can't redefine
   assert.throws(() => d.base({ name: "work", statuses: { open: ["a"], closed: [] }, fields: {} }), /already defined by work/);
 });
 
+test("a field never refers to an item (edition 28): a base, flavour or kind of link declaring an id field is refused, and nothing is defined", async () => {
+  const { p } = await setup();
+  const d = p.define();
+  for (const define of [
+    () => d.flavour({ name: "errand", base: "work", fields: { near: { kind: "id" as never } } }),
+    () => d.base({ name: "place", statuses: { open: ["open"], closed: [] }, fields: { owner: { kind: "id" as never } } }),
+    () => d.link({ name: "seen_by", fields: { via: { kind: "id" as never } } }),
+  ]) {
+    assert.throws(define, (e: Error & { refusal?: { code?: string } }) => e.refusal?.code === "types.field_kind" && /refers to another only by a link/.test(e.message));
+  }
+  assert.throws(() => d.flavour({ name: "odd", base: "work", fields: { x: { kind: "colour" as never } } }), /not one of text, number, boolean, date, json, choice/);
+  const read = p.read();
+  assert.equal(read.get("errand"), undefined);
+  assert.equal(read.get("place"), undefined);
+  assert.equal(read.get("seen_by"), undefined);
+});
+
 test("a base's plugin unloading takes its type back, and its flavours with it until it returns", async () => {
   const { loader, rt, p } = await setup();
   p.define().flavour({ name: "bug", base: "work", fields: {} });

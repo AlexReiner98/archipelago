@@ -10,7 +10,7 @@ import type { Caller, Dispose } from "../../spec/common.ts";
 import { Refused, byPosition } from "../../spec/common.ts";
 import type { BaseDef, FieldDef, FlavourDef, LinkDef, LinkInfo, TypeInfo, TypesAcyclic, TypesDefine, TypesMark, TypesRead } from "../../spec/types.ts";
 import { MARK_SHAPES, type MarkShape } from "../../spec/style.ts";
-import { COMMON } from "../../spec/types.ts";
+import { COMMON, FIELD_KINDS } from "../../spec/types.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 
 type Def = { what: "base"; def: BaseDef } | { what: "flavour"; def: FlavourDef } | { what: "link"; def: LinkDef };
@@ -80,6 +80,9 @@ const types: Plugin = {
     const checkFields = (fields: Record<string, FieldDef> | undefined, owner: string) => {
       for (const [k, f] of Object.entries(fields ?? {})) {
         if (k in COMMON) refuse("field_common", `${owner}: every base has ${k} already.`);
+        // Edition 28 (#171): a reference to another item is a link, never a field.
+        if ((f.kind as string) === "id") refuse("field_kind", `${owner}.${k} is of kind id: an item refers to another only by a link. Declare a kind of link for it.`);
+        if (!FIELD_KINDS.includes(f.kind)) refuse("field_kind", `${owner}.${k} is of kind ${String(f.kind)}, not one of ${FIELD_KINDS.join(", ")}.`);
         if (f.kind === "choice" && !f.values?.length) refuse("field_values", `${owner}.${k} is a choice with no values.`);
       }
     };

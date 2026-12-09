@@ -33,6 +33,28 @@ Decided (20 Nov 2026, "How do types grow without creeping?"):
 Every base has `title`, `note` and `status` (`COMMON`); a base or flavour
 declares only what it adds. A new item takes its base's first open status.
 
+## Fields refer to nothing
+
+Edition 28, proposed (#171). A field holds a value: text, a number, a yes or
+no, a date, JSON, or one of its choices (`FIELD_KINDS`). Edition 1's kind
+`id`, another item's id in a field, is gone: an item refers to another only
+by a link. A link is drawn on the map, history and undo see it as one, the
+schema checks its ends and their bases, and a person who can't see the item
+at its other end doesn't see the link. An `id` field had none of that, and
+said beside the links, a second way, what could disagree with them.
+
+- `id` stays in `FieldKind`, as the accepted type says it, retired: the
+  broker refuses a base, flavour or kind of link that declares a field of
+  a kind not in `FIELD_KINDS`, `id` among them (`types.field_kind`). The
+  schema no longer checks that an `id` field names an item, as none may be
+  declared. The vault's clear kinds keep `id`, which nothing writes now.
+- A plugin that had an `id` field declares a kind of link for it, writes
+  one per value, and clears the old values with an action of its own (the
+  journal keeps them). Reading every link of one kind is bounded and paged
+  already (`graph.read` `of("<kind>")`, and `links`).
+- An id inside a text or `json` value is a value like any other, and nothing
+  reads it as a reference.
+
 ## Marks
 
 Edition 10: the plugin that defines a base names the shape its items are

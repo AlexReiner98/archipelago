@@ -20,7 +20,7 @@ const work: TypeInfo = {
   name: "work",
   base: "work",
   statuses: { open: ["todo", "doing"], closed: ["done"] },
-  fields: { ...COMMON, due: { kind: "date" }, owner: { kind: "id" } },
+  fields: { ...COMMON, due: { kind: "date" }, owner: { kind: "text" } },
   trial: false,
   plugin: "types",
 };
@@ -130,7 +130,7 @@ test("a set that doesn't fit is quarantined: refused whole, kept with what was w
       [[["+", "x", "type", "work"], ["+", "x", "status", "decided"]], "schema.status"],
       [[["+", "x", "type", "work"], ["+", "x", "title", 7]], "schema.field_kind"],
       [[["+", "x", "type", "bug"], ["+", "x", "severity", "mild"]], "schema.field_kind"],
-      [[["+", "x", "type", "work"], ["+", "x", "owner", "nobody"]], "schema.id_missing"],
+      [[["+", "l", "type", "depends_on"], ["+", "l", "from", "a"], ["+", "l", "to", "nobody"]], "schema.link_end"],
       [[["+", "l", "type", "depends_on"], ["+", "l", "from", "a"], ["+", "l", "to", "q"]], "schema.link_end"],
       [[["+", "l", "type", "depends_on"], ["+", "l", "from", "a"]], "schema.link_end"],
       [[["+", "x", "type", "work"], ["+", "x", "from", "a"], ["+", "x", "to", "a"]], "schema.not_a_link"],

@@ -222,7 +222,7 @@ export interface Pairs {
 
 export const noPairs = (): Pairs => ({ ab: new Map(), ba: new Map() });
 
-/** A value with every paired id in it swapped (a link's `from` and `to`, an `id` field, ids in a list). */
+/** A value with every paired id in it swapped (a link's `from` and `to`, and any id a value holds, in a list or not). */
 export function swapValue(v: Json, ids: ReadonlyMap<Id, Id>): Json {
   if (typeof v === "string") return ids.get(v) ?? v;
   if (Array.isArray(v)) return v.map((x) => swapValue(x, ids));

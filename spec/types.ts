@@ -8,8 +8,16 @@
 import type { Capability, Dispose, PluginId } from "./common.ts";
 import type { MarkShape } from "./style.ts";
 
-/** What a field holds. `id` is another item's id; `choice` is one of `values`. */
+/**
+ * What a field holds. `choice` is one of `values`. `id`, another item's id,
+ * is retired in edition 28 (#171): the broker refuses a field of that kind,
+ * as an item refers to another only by a link, which the map draws, history
+ * and undo see, and sight hides. It stays in this type as it was accepted.
+ */
 export type FieldKind = "text" | "number" | "boolean" | "date" | "json" | "id" | "choice";
+
+/** The field kinds a type may declare now, in the order a form shows them; any other is refused (`types.field_kind`). */
+export const FIELD_KINDS: readonly FieldKind[] = ["text", "number", "boolean", "date", "json", "choice"];
 
 export interface FieldDef {
   kind: FieldKind;

@@ -24,14 +24,14 @@ import work from "../plugins/work/index.ts";
 
 const BASE = "mem:/plugins/";
 const probe: Plugin = { id: "probe", inject: ["action.invoke", "action.list", "graph.read"], apply() {} };
-/** A flavour with an id field, and a link with one: what a name can also go in. */
+/** A flavour and a link with fields of their own: a name in one is the value it looks like (types edition 28). */
 const kinds: Plugin = {
   id: "kinds",
   inject: ["types.define", "action.register"],
   apply(ctx) {
     const define = ctx.get<TypesDefine>("types.define");
-    define.flavour({ name: "errand", base: "work", fields: { near: { kind: "id" }, extra: { kind: "json" } } });
-    define.link({ name: "seen_by", fields: { via: { kind: "id" } } });
+    define.flavour({ name: "errand", base: "work", fields: { near: { kind: "text" }, extra: { kind: "json" } } });
+    define.link({ name: "seen_by", fields: { via: { kind: "json" } } });
     // Another plugin's action that makes a batch part of its own change.
     ctx.get<ActionRegister>("action.register").register({
       name: "kinds.twice",
@@ -178,20 +178,22 @@ test("items.batch: a step sees what earlier ones did: repeated sets, sets of a n
   await m.stop();
 });
 
-test("items.batch: a name goes in an id field, of an item or a link; anywhere else it is the value it looks like", async () => {
+test("items.batch: a name goes where an item's id goes, a step's own and a link's ends; in a field it is the value it looks like", async () => {
   const m = await setup();
   const r = await m.batch([
     { create: { as: "a", type: "work", title: "A" } },
-    { create: { as: "e", type: "errand", title: "E", fields: { near: { new: "a" }, extra: { new: "a" } } } },
+    { create: { as: "e", type: "errand", title: "E", fields: { extra: { new: "a" } } } },
     { set: { id: { new: "a" }, fields: { note: "a" } } },
     { link: { type: "seen_by", from: { new: "e" }, to: { new: "a" }, fields: { via: { new: "e" } } } },
-    { create: { as: "b", type: "work", title: "B" } },
-    { set: { id: { new: "e" }, fields: { near: { new: "b" } } } },
+    { set: { id: { new: "e" }, fields: { extra: { new: "e" } } } },
   ]);
-  const [a, e, , l, b] = r.ids as [string, string, string, string, string];
-  assert.deepEqual([(await m.get(e))!.fields.near, (await m.get(e))!.fields.extra], [b, { new: "a" }]);
-  assert.equal((await m.get(l))!.fields.via, e);
+  const [a, e, , l] = r.ids as [string, string, string, string];
+  assert.deepEqual((await m.get(e))!.fields.extra, { new: "e" });
+  assert.deepEqual([(await m.get(l))!.fields.from, (await m.get(l))!.fields.to, (await m.get(l))!.fields.via], [e, a, { new: "e" }]);
   assert.equal((await m.get(a))!.fields.note, "a");
+  // Nor in a text field: a name there is no text, and is refused as any wrong value is.
+  const wrong = await m.no([{ create: { as: "x", type: "work", title: "X" } }, { create: { type: "errand", title: "E", fields: { near: { new: "x" } } } }]);
+  assert.equal(wrong.detail.step, 2);
   await m.stop();
 });
 
@@ -284,19 +286,23 @@ test("items.batch: what only the schema checks is refused by its step too, and n
   assert.match(loop.message, /^Step 4 of 5 \(link\): supersedes is held acyclic.*\{ "new": "mid" \}/);
   assert.equal((loop.detail.detail as { code: string }[])[0]!.code, "schema.cycle");
   // The first step that stays wrong is named, not the last.
-  const gone = await m.no([
+  const other = await m.make("record", "Other");
+  const kept = ((await m.ok("items.link", { type: "supersedes", from: other, to: old })).output as { id: string }).id;
+  const stays = await m.no([
     { create: { type: "work", title: "W" } },
-    { create: { as: "e", type: "errand", title: "E", fields: { near: "i_nothing" } } },
-    { create: { type: "errand", title: "F", fields: { near: "i_nothing_else" } } },
+    { link: { type: "supersedes", from: old, to: other } },
+    { create: { as: "third", type: "record", title: "Third" } },
+    { link: { type: "supersedes", from: { new: "third" }, to: other } },
+    { link: { type: "supersedes", from: other, to: { new: "third" } } },
   ]);
-  assert.deepEqual([gone.code, gone.detail.step], ["items.batch_misfit", 2]);
-  assert.match(gone.message, /near names i_nothing, which isn't on the graph/);
+  assert.deepEqual([stays.code, stays.detail.step], ["items.batch_misfit", 2]);
   // What a later step puts right is no misfit: only the whole is judged.
   const r = await m.batch([
-    { create: { as: "e", type: "errand", title: "E", fields: { near: "i_nothing" } } },
-    { set: { id: { new: "e" }, fields: { near: old } } },
+    { link: { type: "supersedes", from: old, to: other } },
+    { unlink: { id: kept } },
   ]);
-  assert.equal((await m.get(r.ids[0]!))!.fields.near, old);
+  assert.equal((await m.get(r.ids[0]!))!.fields.to, other);
+  assert.equal(await m.get(kept), null);
   await m.stop();
 });
 

@@ -116,7 +116,7 @@ const schema: Plugin<SchemaConfig> = {
         }
       };
       await read(ids);
-      // Items named by `id` fields and link ends, outside the set: read them too. An item checked whole (made, or
+      // Items named by link ends, outside the set: read them too. An item checked whole (made, or
       // given a new type) is checked with the ends and ids it already had, so those are read as well.
       const named = new Set<Id>();
       const name = (value: Json | undefined) => {
