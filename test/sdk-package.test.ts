@@ -55,7 +55,7 @@ function sdkWith(more: NodeJS.ProcessEnv, cwd: string, ...args: string[]): Promi
   return new Promise((ok) => child.on("close", (code) => ok({ code, out })));
 }
 
-test("the package holds the bin and the core Git tracks, and nothing else: no tests, no guide, no map data", { skip: noClone }, () => {
+test("the package holds the bin and the core Git tracks, and nothing else: no tests, no guide but the UI one, no map data", { skip: noClone }, () => {
   const manifest = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
   assert.equal(manifest.name, PACKAGE_NAME);
   assert.equal(manifest.version, VERSION);
@@ -65,7 +65,9 @@ test("the package holds the bin and the core Git tracks, and nothing else: no te
   const top = new Set(files.map((f) => f.split("/")[0]));
   assert.deepEqual([...top].sort(), ["LICENSE", "README.md", "bin", "core", "package.json"]);
   const inCore = files.filter((f) => f.startsWith("core/")).map((f) => f.slice(5));
-  assert.ok(!inCore.some((f) => /^(test|guide|\.data|\.claude|\.github)\//.test(f)));
+  assert.ok(!inCore.some((f) => /^(test|guide|\.data|\.claude|\.github)\//.test(f) && f !== "guide/ui.md"));
+  // The UI guide goes in: a plugin folder's AGENTS.md points its agent to it.
+  assert.ok(inCore.includes("guide/ui.md"));
   // Every core file Git tracks, and nothing else, under its own name or the one npm keeps.
   const renamed = JSON.parse(readFileSync(join(pkg, "core", "renamed.json"), "utf8")) as [string, string][];
   const back = new Map(renamed);

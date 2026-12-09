@@ -61,14 +61,12 @@ the same parts as plain DOM, `/@box/ui.js` and `/@box/ui.css`
 `CLAUDE.md` (Claude Code's, which imports it) into the folder. They say:
 
 - how to check a change: `check`, `test`, and a look in `try`;
-- build from the map's parts and tokens, never ad hoc styles, with the
-  rules of [guide/ui.md](../guide/ui.md) in short and a link to it;
-- a short design brief: stark and calm;
-- for UI work, the [impeccable](https://github.com/pbakaus/impeccable)
-  skill (Paul Bakaus, Apache 2.0), with the install lines from its own
-  README: `/plugin marketplace add pbakaus/impeccable` in Claude Code, or
-  `npx impeccable install` for any tool. None of its files are in the
-  template: whoever works on the plugin installs it.
+- build from the map's parts and tokens, never ad hoc styles;
+- before any work on the view, read [guide/ui.md](../guide/ui.md), which
+  ships with the core: the design brief, the rules, the parts, the check
+  on a screenshot, and the optional
+  [impeccable](https://github.com/pbakaus/impeccable) skill. The guide is
+  the one place for all of it: the template repeats none of it.
 
 `new` makes the trusted kind. A plugin meant for a map shared by a team
 runs at a distance there, with `box` views and a short list of keys: make
