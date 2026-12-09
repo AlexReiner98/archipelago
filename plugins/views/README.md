@@ -70,6 +70,8 @@ own.
   other fill is built in. A saved view is its center fill's.
 - **The hash** names the view shown (`#map`, `#i_…`), so a link opens it.
   An older `#map/map` link opens that kind.
+  Each view picked is a history entry of its own, so the browser's Back
+  and Forward step through the views; Back to a bare URL opens home.
 - **A view whose plugin reloads** (a hot update, a plugin switched off and on)
   is gone for a moment: it stays picked with its hash, and shows again as
   soon as its fill does. Only if it is still gone after 2 s does home stand

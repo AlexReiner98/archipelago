@@ -16,7 +16,7 @@ import here from "../plugins/here/index.ts";
 import renderer from "../plugins/renderer/index.ts";
 import views from "../plugins/views/index.ts";
 import { SHOWN, shower } from "../plugins/views/apply.ts";
-import { byHash, firstView, groups, plainName, search, sections, sources, views as list, type Kind, type Row } from "../plugins/views/pick.ts";
+import { byHash, byUrl, firstView, groups, hashStep, plainName, search, sections, sources, views as list, type Kind, type Row } from "../plugins/views/pick.ts";
 
 const KINDS: Kind[] = [
   { plugin: "harness", name: "view", title: "Context interface" },
@@ -72,6 +72,23 @@ test("a hash names a view by id, or a kind by its center fill", () => {
   assert.equal(byHash(all, "#map/map")!.id, "map");
   assert.equal(byHash(all, "#two/b")!.id, "two/b");
   assert.equal(byHash(all, ""), undefined);
+});
+
+test("each view chosen is a history entry, so Back and Forward step through them; home on its own clears the hash in place", () => {
+  assert.equal(hashStep("", "harness", true, false), "push", "a view chosen from home");
+  assert.equal(hashStep("#map", "harness", true, false), "push", "from another view");
+  assert.equal(hashStep("#harness", "harness", true, false), undefined, "already named: Back or Forward brought it, or a reload");
+  assert.equal(hashStep("#harness", "field", false, false), "clear", "home on its own: no entry");
+  assert.equal(hashStep("#harness", "field", false, true), undefined, "home standing in keeps the hash");
+  assert.equal(hashStep("", "field", false, false), undefined);
+});
+
+test("Back or Forward shows the view the hash names, and home for a bare URL", () => {
+  const all = list(KINDS, [], none, { home: "map" });
+  assert.equal(byUrl(all, "#harness")!.id, "harness");
+  assert.equal(byUrl(all, "")!.id, "map");
+  assert.equal(byUrl(all, "#")!.id, "map");
+  assert.equal(byUrl(all, "#gone"), undefined, "a view not there yet: nothing changes");
 });
 
 test("the page opens on the hash's view once it is there; home stands in late and holds the hash, never drops it", () => {
