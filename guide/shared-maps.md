@@ -106,14 +106,11 @@ scripts run `archipelago plugins` (`npm link` in the clone).
   judgment, for the person at the page (edition 24): the change set names
   them as `for`, they are checked against their rights, and what it makes
   is theirs, as if they made it.
-- An action of your plugin asked for a person (from its view, or by them)
-  is for them all the way: what its code reads and calls back on the map
-  while it answers is for them too, so it sees what they see. Asked by
-  another agent (a person's AI client, a script with their token), it is
-  for that agent the same way: it sees what the agent was lent and what it
-  made, so a run that filed something finds it the next time. Work it does
-  on its own, outside any call, is its agent's alone: give that agent a
-  role for what it needs then.
+- An action of your plugin asked for a person or an agent (from its view,
+  by them, or by a script with their token) is for them all the way: what
+  it reads and calls back while it answers is for them too, so it sees what
+  they see. Work it does on its own, outside any call, is its agent's
+  alone: give that agent a role for what it needs then.
 - An action a plugin registers at a distance is credited to whoever calls
   it, with the plugin's id in the change set's header. A host may credit
   what the plugin's own code does to the plugin, on the say of the member
