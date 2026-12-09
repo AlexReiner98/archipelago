@@ -128,11 +128,12 @@ test("the relay sends a session to its repository's map, follows a change from t
   const tools = async (id: number) => ((await r.handle({ jsonrpc: "2.0", id, method: "tools/list" })) as any);
   await r.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" } } });
   await r.handle({ jsonrpc: "2.0", method: "notifications/initialized" });
-  assert.deepEqual(sessions(home, () => true), [{ pid: 4242, client: "claude-code", folder: "/home/me/relayed", repo: key, started: sessions(home, () => true)[0]!.started }]);
+  assert.deepEqual(sessions(home, () => true), [{ pid: 4242, client: "claude-code", folder: "/home/me/relayed", repo: key, started: sessions(home, () => true)[0]!.started, mcp: { map: "first", id: "first" } }]);
   assert.deepEqual((await tools(2)).result.tools, [{ name: "tool-of-first" }]);
 
   setRepo(key, "second", home);
   assert.deepEqual((await tools(3)).result.tools, [{ name: "tool-of-second" }]);
+  assert.deepEqual(sessions(home, () => true)[0]!.mcp, { map: "second", id: "second" }, "the session listed is the map's it reaches now");
   assert.deepEqual(sent, [{ jsonrpc: "2.0", method: "notifications/tools/list_changed" }], "the client is told its tools changed");
 
   setRepo(key, OFF, home);

@@ -262,6 +262,23 @@ proposed). Who the run is for comes from the host's header, never from the
 call; a run already recorded for another person is refused. So the adapter
 injects `exchange.append` too.
 
+A compaction comes as an event of its own, `compact`, recorded at the place
+`compact` with the detail `{trigger, tokens: {before, after}}`, the context's
+tokens before and after it. An event of a kind the map doesn't know is
+passed over, not refused, so a newer relay's calls still land.
+
+**Its MCP session's run** (#146). The token counts are on the transcript's
+run, `<sessionId>`; a plugin is given the MCP session's run, `mcp-<id>`. So a
+batch may name the `Mcp-Session-Id` the relay holds for the session that
+transcript is (`session`). Where that session is open here and the same
+person's, the two runs name each other by facts: the transcript run's `mcp`
+is `mcp-<id>`, and the MCP run's `transcript` is `<sessionId>`, in its first
+`begin` or, if it began already, in a later one. A plugin given `mcp-<id>`
+reads its fact `transcript` and pages that run's events (`exchange.read
+.events(run, {limit, after})`), every read by id. A subagent's run is never
+linked (it has its `parent`), and an id the map doesn't know, or another
+person's session, links nothing.
+
 ## Running it
 
 ```

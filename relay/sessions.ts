@@ -20,6 +20,8 @@ export interface Session {
   repo?: string;
   /** This session's own map, or `off`, chosen on the Connections page; it comes before its repository's. */
   map?: string;
+  /** The session the map it reaches gave the client (`Mcp-Session-Id`): analysis names it with the transcript's runs (issue #146). */
+  mcp?: { map: string; id: string };
   started: string;
 }
 

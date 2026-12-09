@@ -15,9 +15,12 @@ import agent from "../plugins/agent/index.ts";
 import graph from "../plugins/graph/index.ts";
 import exchange from "../plugins/exchange/index.ts";
 import claudeCode from "../plugins/claude-code/index.ts";
-import { actOf, checkBatches, RUNS_METHOD } from "../plugins/claude-code/intake.ts";
+import { actOf, checkBatches, compactOf, RUNS_METHOD, type RunBatch } from "../plugins/claude-code/intake.ts";
+import mcpPlugin from "../plugins/mcp/index.ts";
+import types from "../plugins/types/index.ts";
 import { serverFile, type Served } from "../plugins/claude-code/registry.ts";
-import { eventsOf, lastSent, pass, pathIn, setAnalysis, settings } from "../relay/analysis.ts";
+import { eventsOf, lastSent, pass, pathIn, sessionFor, setAnalysis, settings } from "../relay/analysis.ts";
+import type { Session } from "../relay/sessions.ts";
 import { trafficLog } from "../relay/traffic.ts";
 import { setRepo } from "../relay/routes.ts";
 
@@ -76,7 +79,8 @@ test("the map takes runs only in their shape, and keeps no path that could leave
   assert.equal(checkBatches({}), "runs: a list");
   assert.equal(checkBatches({ runs: [{ run: "bad id!", repo: "r", client: "claude-code", level: "filtered", events: [] }] }), "each run needs its id");
   assert.equal(checkBatches({ runs: [{ run: "s", repo: "r", client: "claude-code", level: "everything", events: [] }] }), "level: filtered or full");
-  assert.equal(checkBatches({ runs: [{ run: "s", repo: "r", client: "claude-code", level: "filtered", events: [{ time: T(1), kind: "say" }] }] }), "an event is a prompt, a reply or a tool");
+  assert.equal(checkBatches({ runs: [{ run: "s", repo: "r", client: "claude-code", level: "filtered", events: [{ time: T(1), kind: 5 }] }] }), "each event needs its kind");
+  assert.equal(checkBatches({ runs: [{ run: "s", repo: "r", client: "claude-code", level: "filtered", session: "not one!", events: [] }] }), "a session is an MCP session's id");
   assert.ok(Array.isArray(checkBatches({ runs: [{ run: "s", repo: "r", client: "claude-code", level: "filtered", events: [{ time: T(1), kind: "tool", tool: "Read", path: "a.ts" }] }] })));
   assert.deepEqual(actOf({ time: T(1), kind: "tool", tool: "Read", path: "/etc/passwd" }, "filtered").act.input, null);
   assert.deepEqual(actOf({ time: T(1), kind: "tool", tool: "Read", path: "../../x" }, "filtered").act.input, null);
@@ -183,4 +187,114 @@ test("nothing before analysis was turned on is read, and a transcript outside ev
   assert.deepEqual((await pass({ home, projects, repoAt, post })).sent, []);
   assert.equal(posted.length, 0);
   rmSync(home, { recursive: true, force: true });
+});
+
+test("a compaction is sent with what started it and the context's tokens before and after; an older map is sent the rest without it", async () => {
+  const fs = { offset: 0 };
+  const compact = { type: "system", subtype: "compact_boundary", cwd: ROOT, sessionId: "s5", timestamp: T(12), compactMetadata: { trigger: "auto", preTokens: 150000, postTokens: 9000 } };
+  assert.deepEqual(eventsOf(compact, "filtered", ROOT, fs), [{ time: T(12), kind: "compact", trigger: "auto", tokens: { before: 150000, after: 9000 } }]);
+  assert.deepEqual(compactOf({ time: T(12), kind: "compact", trigger: "manual", tokens: { before: 1.4, after: -1 } }), { trigger: "manual", tokens: { before: 1 } });
+  // A map from before compactions refuses them: the call goes again without, and the transcript moves on.
+  const home = mkdtempSync(join(tmpdir(), "archipelago-analysis-"));
+  const projects = join(home, "claude-projects");
+  mkdirSync(join(projects, "p"), { recursive: true });
+  writeFileSync(join(projects, "p", "s5.jsonl"), session("s5") + line(compact) + "\n");
+  const repoAt = (folder: string) => (folder === ROOT ? { key: "github.com/me/shop", root: ROOT } : undefined);
+  setRepo("github.com/me/shop", "shop", home);
+  mkdirSync(join(home, "servers"), { recursive: true });
+  writeFileSync(serverFile("shop", home), JSON.stringify({ map: "shop", pid: process.pid, port: 1, checkout: "/home/me/code", data: "/home/me/data", started: T(0) }));
+  setAnalysis("github.com/me/shop", "filtered", home, T(0));
+  const kinds: string[][] = [];
+  const named: (string | undefined)[] = [];
+  const post = async (_url: string, _t: string | undefined, body: any) => {
+    named.push(body.params.runs[0].session);
+    const ks = body.params.runs.flatMap((b: RunBatch) => b.events.map((e) => e.kind));
+    kinds.push(ks);
+    return ks.includes("compact") ? { ok: false, why: "an event is a prompt, a reply or a tool" } : { ok: true };
+  };
+  const live: Session[] = [{ pid: 1, client: "claude-code", folder: ROOT, started: T(0), mcp: { map: "shop", id: "abc" } }];
+  assert.deepEqual((await pass({ home, projects, repoAt, post, sessions: () => live })).waiting, []);
+  assert.deepEqual(kinds.map((k) => k.includes("compact")), [true, false]);
+  assert.deepEqual(named, ["abc", "abc"], "the batch names the session it is");
+  assert.deepEqual((await pass({ home, projects, repoAt, post, sessions: () => [] })).sent, [], "and isn't sent again");
+  rmSync(home, { recursive: true, force: true });
+});
+
+test("a batch names its MCP session only when exactly one Claude Code session in its folder holds one with that map, from before", () => {
+  const other = process.platform === "win32" ? "C:\\Users\\me\\code\\other" : "/home/me/code/other";
+  const one: Session = { pid: 1, client: "claude-code", folder: ROOT, started: T(0), mcp: { map: "shop", id: "abc" } };
+  assert.equal(sessionFor([one], ROOT, "shop", T(1)), "abc");
+  assert.equal(sessionFor([one, { pid: 2, client: "codex", folder: ROOT, started: T(0) }], ROOT, "shop", T(1)), "abc", "another client's session is not this transcript");
+  assert.equal(sessionFor([one, { pid: 3, client: "claude-code", folder: ROOT, started: T(0) }], ROOT, "shop", T(1)), undefined, "two in the folder: no guess");
+  assert.equal(sessionFor([one, { pid: 4, folder: ROOT, started: T(0) }], ROOT, "shop", T(1)), undefined, "nor one not yet named");
+  assert.equal(sessionFor([one, { pid: 5, client: "claude-code", folder: other, started: T(0) }], ROOT, "shop", T(1)), "abc");
+  assert.equal(sessionFor([one], ROOT, "elsewhere", T(1)), undefined, "a session with another map");
+  assert.equal(sessionFor([{ ...one, started: T(5) }], ROOT, "shop", T(1)), undefined, "a session started after what is sent isn't the one that wrote it");
+  assert.equal(sessionFor([{ ...one, mcp: undefined }], ROOT, "shop", T(1)), undefined);
+});
+
+test("the map links a transcript's run and its MCP session's run by facts, for the same person only", async () => {
+  const probe: Plugin = { id: "probe", inject: ["exchange.read"], apply() {} };
+  const modules: Record<string, Plugin> = { "graph.ts": graph, "action.ts": action, "agent.ts": agent, "exchange.ts": exchange, "cc.ts": claudeCode, "probe.ts": probe, "types.ts": types, "mcp.ts": mcpPlugin };
+  let port = 0;
+  const loader = new Loader(new Runtime(), { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5)]! }) });
+  await loader.apply([
+    { id: "graph", plugin: "graph.ts" },
+    { id: "action", plugin: "action.ts" },
+    { id: "exchange", plugin: "exchange.ts" },
+    { id: "agent", plugin: "agent.ts" },
+    { id: "claude-code", plugin: "cc.ts", config: { port: 0, personHeader: "X-Archipelago-Person", onListen: (p: number) => (port = p) } },
+    { id: "types", plugin: "types.ts" },
+    { id: "mcp", plugin: "mcp.ts" },
+    { id: "probe", plugin: "probe.ts" },
+  ]);
+  try {
+    const post = async (body: unknown, headers: Record<string, string>) => {
+      const r = await fetch(`http://127.0.0.1:${port}/mcp`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+      return { session: r.headers.get("mcp-session-id"), json: r.status === 202 ? undefined : ((await r.json()) as any) };
+    };
+    const pat = { "x-archipelago-person": "acc_pat" };
+    const sam = { "x-archipelago-person": "acc_sam" };
+    const open = async (headers: Record<string, string>) => (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" } } }, headers)).session!;
+    const call = (s: string, headers: Record<string, string>) => post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "recall", arguments: { find: "x" } } }, { ...headers, "mcp-session-id": s });
+    const runs = (batches: object[], headers: Record<string, string>) => post({ jsonrpc: "2.0", id: 3, method: RUNS_METHOD, params: { runs: batches } }, headers);
+    const batch = (run: string, session: string | undefined, events: object[]) => ({ run, client: "claude-code", repo: "github.com/me/shop", level: "filtered", ...(session ? { session } : {}), events });
+    const prompt = (s: number, text: string) => ({ time: T(s), kind: "prompt", text });
+    // A session that hasn't called a tool yet, and one that has.
+    const quiet = await open(pat);
+    const busy = await open(pat);
+    await call(busy, pat);
+    const answer = await runs(
+      [
+        batch("t-quiet", quiet, [prompt(1, "first"), { time: T(2), kind: "compact", trigger: "auto", tokens: { before: 150000, after: 9000 } }, { time: T(3), kind: "thought" }]),
+        batch("t-busy", busy, [prompt(1, "second")]),
+        batch("t-sub", quiet, [prompt(1, "a subagent")]),
+      ].map((b, i) => (i === 2 ? { ...b, parent: "t-quiet" } : b)),
+      pat,
+    );
+    assert.deepEqual(answer.json.result, { runs: 3, events: 4, refused: [] }, "a kind the map doesn't know is passed over");
+    // Another person names pat's session: nothing is linked.
+    await runs([batch("t-sam", quiet, [prompt(1, "not mine")])], sam);
+    // An id the map doesn't know links nothing.
+    await runs([batch("t-gone", "no-such-session", [prompt(1, "gone")])], pat);
+    await call(quiet, pat);
+    const read = loader.fiber("probe")!.ctx.get<ExchangeRead>("exchange.read");
+    const all = (await read.runs({ limit: 50 })).items;
+    const facts = (run: string) => all.find((r) => r.run === run)?.facts ?? {};
+    assert.equal(facts("t-quiet").mcp, `mcp-${quiet}`);
+    assert.equal(facts(`mcp-${quiet}`).transcript, "t-quiet", "in its first begin");
+    assert.equal(facts("t-busy").mcp, `mcp-${busy}`);
+    assert.equal(facts(`mcp-${busy}`).transcript, "t-busy", "in a later begin, for a session that began already");
+    assert.equal(facts(`mcp-${busy}`).person, "acc_pat", "which keeps what it was");
+    for (const r of ["t-sub", "t-sam", "t-gone"]) assert.equal(facts(r).mcp, undefined, `${r} is linked to nothing`);
+    // The compaction, where the spec puts one.
+    const compact = (await read.events("t-quiet", { limit: 10 })).items.find((e) => e.kind === "compact")!;
+    assert.equal(compact.place, "compact");
+    assert.deepEqual(compact.detail, { trigger: "auto", tokens: { before: 150000, after: 9000 } });
+    // A later batch with the same session changes nothing.
+    await runs([batch("t-busy", busy, [prompt(5, "more")])], pat);
+    assert.equal((await read.events(`mcp-${busy}`, { limit: 50 })).items.filter((e) => e.kind === "begin").length, 2, "linked once");
+  } finally {
+    await loader.apply([]);
+  }
 });
