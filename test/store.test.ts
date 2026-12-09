@@ -159,3 +159,24 @@ test("once its in-memory stores have closed, a process ends: the database doesn'
   const after = performance.now() - closed;
   assert.ok(after < 5000, `the process ended ${Math.round(after)} ms after its last store closed`);
 });
+
+test("a process that leaves a new database open still ends, once PGlite's timer after its last query has run", { timeout: 60_000 }, async () => {
+  // A new database starts from newCluster's files; Postgres's report on replaying them re-armed a timer every 10 s, for
+  // good, until QUIET turned it off (a test in the apps left a store open, and never ended).
+  const store = pathToFileURL(join(import.meta.dirname, "..", "runtime", "store.ts")).href;
+  const script = `
+    const { openStore } = await import(${JSON.stringify(store)});
+    const s = await openStore("left");
+    await s.exec("SELECT 1");
+    console.log("left open");
+  `;
+  const child = spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (out += d));
+  const kill = setTimeout(() => child.kill(), 40_000);
+  const code = await new Promise((ok) => child.on("close", ok));
+  clearTimeout(kill);
+  assert.equal(code, 0, `ended by itself, not killed after 40 s: ${out}`);
+  assert.match(out, /left open/);
+});

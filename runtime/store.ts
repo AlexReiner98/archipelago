@@ -120,8 +120,16 @@ export const RETRIES = 5;
  */
 export const LEAN = ["shared_buffers=16MB", "wal_buffers=1MB", "work_mem=1MB", "maintenance_work_mem=8MB", "temp_buffers=1MB"];
 
-/** PGlite's options for a map: its start parameters with `LEAN`. */
-export const leanStart = (): { startParams: string[] } => ({ startParams: [...PGlite.defaultStartParams, ...LEAN.flatMap((s) => ["-c", s])] });
+/**
+ * Postgres's settings that don't size anything. `log_startup_progress_interval`
+ * off: a database started from `newCluster`'s files replays them, and the
+ * timer that reports on that is armed again every 10 s for as long as the
+ * database is open, so a process that left one open never ended.
+ */
+export const QUIET = ["log_startup_progress_interval=0"];
+
+/** PGlite's options for a map: its start parameters with `LEAN` and `QUIET`. */
+export const leanStart = (): { startParams: string[] } => ({ startParams: [...PGlite.defaultStartParams, ...[...LEAN, ...QUIET].flatMap((s) => ["-c", s])] });
 
 let cluster: Promise<Blob> | undefined;
 /**
