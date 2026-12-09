@@ -1,5 +1,5 @@
 /**
- * The claim plugin: agents working on one repository at once (in one folder,
+ * The claim plugin: agents, working on one repository at once (in one folder,
  * in worktrees of it, or on other machines) agree on a shared plan, kept on
  * the map. An agent claims the files it will write, with what it means to do
  * (`claim.take`, through MCP's `do`), and is refused, in words, when another
