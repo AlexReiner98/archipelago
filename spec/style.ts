@@ -127,6 +127,17 @@ export const TOKENS = {
   // The frame's regions (edition 7).
   "frame-left": "260px",
   "frame-right": "360px",
+  // Glass (edition 16): cards and floating panels over a backdrop.
+  /** A translucent panel, for glass. */
+  surface: "Canvas",
+  /** The glass's edge, a light translucent line. */
+  "surface-line": "GrayText",
+  /** How much the glass blurs what is behind it: a length, for `backdrop-filter`. */
+  "surface-blur": "0px",
+  /** A card's shadow: a `box-shadow` value. */
+  shadow: "none",
+  /** The larger radius, for cards and floating panels. */
+  "radius-l": "3px",
   // Marks.
   ...plainGlyphs,
 } as const satisfies Record<string, string>;
@@ -164,5 +175,5 @@ export function read(name: Token, el?: Element): string {
   return /^".*"$/.test(value) ? value.slice(1, -1) : value;
 }
 
-/** The token vocabulary, edition 6; the frame's widths, edition 7. */
+/** The token vocabulary, edition 6; the frame's widths, edition 7; glass, edition 16. */
 export const terms: Term[] = [{ term: "style", doc: "Tokens as CSS custom properties on the page's root: colours, type, space and marks.", since: 6 }];

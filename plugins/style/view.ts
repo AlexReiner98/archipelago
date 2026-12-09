@@ -1,7 +1,7 @@
 /**
  * The style view: every token as it is drawn now, day and night side by
  * side. Colours as swatches, the marks for each base and verdict, the type
- * scale and the spaces. It reads the page's tokens (spec/style.md), not
+ * scale, the spaces and a glass card (edition 16). It reads the page's tokens (spec/style.md), not
  * the style plugin's data, so it shows whatever style is loaded, or the
  * plain fallback when none is.
  *
@@ -44,6 +44,8 @@ const STYLE = sheet(`
 .sv-mk.s-fresh { color:var(--mark-fresh); } .sv-mk.s-moving { color:var(--mark-moving); } .sv-mk.s-done { color:var(--mark-done); } .sv-mk.s-gone { color:var(--mark-gone); }
 .sv-mk.v-held { color:var(--held); } .sv-mk.v-failed { color:var(--failed); } .sv-mk.v-quiet, .sv-mk.v-none { color:var(--quiet); }
 .sv-gap { display:inline-block; height:10px; background:var(--pick); }
+.sv-glass-back { padding:var(--space-5); border-radius:var(--radius-l); background:linear-gradient(135deg, var(--bg), var(--dim) 60%, var(--fg)); }
+.sv-glass { background:var(--surface); border:1px solid var(--surface-line); border-radius:var(--radius-l); box-shadow:var(--shadow); backdrop-filter:blur(var(--surface-blur)); -webkit-backdrop-filter:blur(var(--surface-blur)); padding:var(--space-4) var(--space-5); }
 .sv-ctl { font:inherit; background:var(--control); color:var(--control-fg); border:1px solid var(--control-line); border-radius:var(--radius); padding:0 var(--space-3); }
 `);
 
@@ -72,6 +74,8 @@ const styleView: Plugin = {
         <div class="sv-row">${SPACE.map((n) => html`<span><span class="sv-gap" style=${`width:var(--${n})`}></span><span class="sv-n">${n}</span></span>`)}</div>
         <div class="sv-group">controls</div>
         <div class="sv-row"><button class="sv-ctl">inside</button><button class="sv-ctl">around</button></div>
+        <div class="sv-group">glass: surface, surface-line, surface-blur, shadow, radius-l</div>
+        <div class="sv-glass-back"><div class="sv-glass">A card over a backdrop <span class="sv-n">blur ${read("surface-blur")}</span></div></div>
       </div>
     `;
 

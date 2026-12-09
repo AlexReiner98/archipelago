@@ -2,7 +2,7 @@
  * The grid, page side: a view in center that lays out tiles. A tile is a
  * small component another plugin puts in the slot `grid.tile`: a plugin
  * adds a part of a page, not a whole view. Each tile shows under its fill's
- * title, in a card, and gets `{ size }`, its width and height in cells, so
+ * title, in a glass card (the style's glass tokens, edition 16), and gets `{ size }`, its width and height in cells, so
  * it can show more when it is bigger.
  *
  * Order and sizes are the grid's config (layout.ts), keyed by
@@ -27,11 +27,11 @@ export const TILE = "grid.tile";
 export const VIEW = "grid/grid";
 
 const STYLE = sheet(`
-.gr { height:100%; overflow:auto; padding:var(--space-4); box-sizing:border-box; }
+.gr { height:100%; overflow:auto; padding:var(--space-4); box-sizing:border-box; background:transparent; }
 .gr-grid { display:grid; gap:var(--space-4); grid-auto-rows:minmax(10em, auto); grid-auto-flow:row dense; }
-.gr-tile { display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; }
-.gr-head { padding:var(--space-3) var(--space-4) var(--space-2); color:var(--dim); font-size:var(--text-s); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.gr-body { flex:1; min-height:0; overflow:auto; padding:0 var(--space-4) var(--space-3); }
+.gr-tile { display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--surface); border:1px solid var(--surface-line); border-radius:var(--radius-l); box-shadow:var(--shadow); backdrop-filter:blur(var(--surface-blur)); -webkit-backdrop-filter:blur(var(--surface-blur)); overflow:hidden; }
+.gr-head { padding:var(--space-4) var(--space-5) var(--space-2); color:var(--fg); font-size:var(--text-s); font-weight:var(--bold); letter-spacing:0.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.gr-body { flex:1; min-height:0; overflow:auto; padding:0 var(--space-5) var(--space-4); }
 .gr-empty { color:var(--dim); max-width:36em; line-height:var(--leading); }
 .gr-empty code { font-family:var(--mono); font-size:var(--text-s); }
 `);

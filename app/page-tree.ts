@@ -19,7 +19,11 @@ export function pageTree(): Entry[] {
     { id: "here", plugin: "plugins/here/index.ts" },
     { id: "style", plugin: "plugins/style/index.ts" },
     { id: "renderer", plugin: "plugins/renderer/index.ts", config: { mount: "#app" } },
+    // A frame of floating glass panels over a backdrop, off until turned on; on, it stands in front of `frame` (plugins/glass).
+    { id: "glass", plugin: "plugins/glass/index.ts", config: { folded: ["harness/run"], wait: true }, disabled: true },
     { id: "frame", plugin: "plugins/frame/index.ts", config: { folded: ["harness/run"], wait: true } },
+    // What shows behind the glass frame's panels: soft shapes in the style's colours (plugins/backdrop).
+    { id: "backdrop", plugin: "plugins/backdrop/index.ts", disabled: true },
     { id: "views", plugin: "plugins/views/view.ts", config: { home: "field" } },
     { id: "activity", plugin: "plugins/activity/index.ts" },
     // The view Then: what changed between two points in the log, and an item as it was at each (plugins/history).
@@ -34,6 +38,7 @@ export function pageTree(): Entry[] {
     { id: "grid", plugin: "plugins/grid/index.ts" },
     { id: "history-tile", plugin: "plugins/history/tile.ts" },
     { id: "find-tile", plugin: "plugins/find/tile.ts" },
+    { id: "claim-tile", plugin: "plugins/claim/tile.ts" },
     // A run opened into a graph on the Landscape, from the exchange (plugins/trail).
     { id: "trail", plugin: "plugins/trail/index.ts" },
     { id: "connect", plugin: "plugins/connect/view.ts" },

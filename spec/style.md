@@ -34,7 +34,18 @@ and font, and the page still reads.
 | Type | `font` `mono` `text-xs` `text-s` `text-m` `text` `text-l` `leading` `bold` |
 | Space | `space-1` … `space-5` `radius` |
 | Frame | `frame-left` `frame-right`: the widths of those regions (edition 7, [frame](frame.md)) |
+| Glass | `surface` (a translucent panel) `surface-line` (its edge) `surface-blur` (a length, for `backdrop-filter`) `shadow` (a `box-shadow`) `radius-l` (the larger radius, for cards and floating panels): edition 16, proposed |
 | Glyphs | `glyph-<shape>-<side>` (edition 10 adds `pentagon` and `hexagon`), `glyph-<verdict>` |
+
+## Glass
+
+Edition 16, proposed and not accepted yet: cards and floating panels drawn
+as frosted glass over whatever is behind the view. A card's background is
+`surface`, its border one pixel of `surface-line`, its corners `radius-l`,
+its shadow `shadow`, and it blurs what is behind it by `surface-blur`
+(`backdrop-filter`). With no style loaded it is a
+plain panel: `surface` is `panel`'s plain value, `surface-line` is `line`'s,
+`radius-l` is `radius`'s, no blur and no shadow.
 
 ## Marks
 

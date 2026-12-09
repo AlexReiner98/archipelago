@@ -20,12 +20,16 @@ Fill the slot `grid.tile` (`many`) with a component and a `title`:
 ctx.get<SlotFill>("slot.fill").fill({ slot: "grid.tile", name: "doing", title: "In progress", view: Tile });
 ```
 
-The grid draws it in a card under its title and gives it `{ size: { w, h } }`,
-its width and height in cells, so a bigger tile can show more. A tile keeps
+The grid draws it in a card under its title, frosted glass from the style's
+glass tokens ([spec/style.md](../../spec/style.md), edition 16) over
+whatever is behind the grid, which stays transparent. It gives the tile
+`{ size: { w, h } }`, its width and height in cells, so a bigger tile can
+show more. A tile keeps
 to the style tokens and keeps its reads bounded, like any view. It goes when
-its plugin unloads. Two come with this repository: Today
-([history](../history/README.md)) and In progress ([find](../find/README.md)),
-each its own entry, so either goes on and off apart from its plugin's view.
+its plugin unloads. Four come with this repository: Today
+([history](../history/README.md)), In progress and The map
+([find](../find/README.md)), and Agents now ([claim](../claim/README.md)),
+each plugin's tiles their own entry, so they go on and off apart from its view.
 
 ## Arranging
 

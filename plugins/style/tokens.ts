@@ -32,6 +32,10 @@ export const LIGHT: Tokens = {
   "hue-4": "#e3b65f",
   "hue-5": "#9d79bc",
   "hue-6": "#4ecdc4",
+  // Glass (edition 16): white frost over a grey backdrop, a lit edge, a soft wide shadow.
+  surface: "rgba(255, 255, 255, 0.55)",
+  "surface-line": "rgba(255, 255, 255, 0.7)",
+  shadow: "0 1px 2px rgba(20, 20, 18, 0.04), 0 12px 32px -8px rgba(20, 20, 18, 0.12)",
 };
 
 /**
@@ -67,6 +71,10 @@ export const DARK: Tokens = {
   learned: "#e8b04a",
   schema: "#8c9bb0",
   harness: "#e0896a",
+  // Glass (edition 16): smoked frost, a faint lit edge, a deeper shadow.
+  surface: "rgba(30, 30, 28, 0.5)",
+  "surface-line": "rgba(255, 255, 255, 0.08)",
+  shadow: "0 1px 2px rgba(0, 0, 0, 0.3), 0 16px 40px -8px rgba(0, 0, 0, 0.45)",
 };
 
 export const TYPE: Tokens = {
@@ -90,6 +98,9 @@ export const SPACE: Tokens = {
   radius: "3px",
   "frame-left": "260px",
   "frame-right": "360px",
+  // Glass (edition 16): the same by day and night.
+  "surface-blur": "24px",
+  "radius-l": "18px",
 };
 
 /** Each shape at each side: hollow, half, full, and full again (a later closed status is told by its colour). */

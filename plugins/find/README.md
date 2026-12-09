@@ -70,4 +70,15 @@ The suggestions list and the count follow the query once it holds still for `LIS
 [grid](../grid/README.md). How many items match `status:doing` in the index,
 then the first of them by title, more as the tile is taller; a click jumps
 to one. It reads only the index, again whenever the index changes. Injects
-`find.index`, `find.line` and `slot.fill`.
+`find.index`, `find.line`, `here.set`, `slot.fill` and `slot.read`.
+
+## The map tile
+
+The same entry fills a second tile, **The map**: how many items the index
+holds, then each type with items, the biggest first, its count and a thin
+bar of its share in the style's hues, more as the tile is taller (the rest
+summed in a line). Each count is one `run("type:<t>", 1)`: what came back and
+how many more matched; a base's own count is that less its flavours'
+([shares.ts](shares.ts), pure, tested in `test/find-tile.test.ts`). A click
+on a type sets `find.query` to `type:<t>` (a base's finds its flavours too)
+and opens Map, or Landscape when Map is not loaded.

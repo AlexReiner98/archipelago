@@ -5,7 +5,7 @@ be changed silently. Each contract is a TypeScript module (the types) and a
 short doc.
 
 <!-- contracts: written by scripts/contracts.ts from the spec -->
-This is **edition 15**. A capability that came after edition 1 shows the edition it came in.
+This is **edition 16**. A capability that came after edition 1 shows the edition it came in.
 
 | Contract | Capabilities | What it is |
 |---|---|---|
@@ -38,6 +38,9 @@ Edition 3 adds the place `compact` and the person's acts, `decision` and
 `notice` ([agent](agent.md)). Edition 4 says a node's same words once per
 context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 ([agent](agent.md)), and the read side of profiles ([profile](profile.md)).
+Edition 16, proposed and not accepted yet, adds the glass tokens: `surface`,
+`surface-line`, `surface-blur`, `shadow` and `radius-l`, for cards and
+floating panels drawn as frosted glass over a backdrop ([style](style.md)).
 Edition 15, proposed and not accepted yet, seals content per item so an
 item can be forgotten while the log stays add-only: the journal keeps each
 content value sealed with its item's key, a retraction names the sealed

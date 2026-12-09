@@ -20,6 +20,8 @@ agent B ─ claim.take {…, wait_s} ─ waits ─ A ends ─▶ intent "add far
 | [plan.ts](plan.ts) | both | The plan as plain data: holds, intents, plans, rounds, paths, the words an agent hears |
 | [index.ts](index.ts) | server | The flavours `plan` and `intent`, two nodes, three actions, `claim.read`. Injects `agent.node`, `action.register`, `action.invoke`, `exchange.watch`, `graph.read`, `graph.watch`, `types.define` |
 | [view.ts](view.ts) | page | The page key `claim.plan` and the view **Shared plan** (below). Injects `claim.read`, `here.*`, `slot.fill` |
+| [tile.ts](tile.ts) | page | Its own entry `claim-tile`: the tile **Agents now** on the [grid](../grid/README.md) (below). Injects `claim.read`, `here.set`, `slot.fill` |
+| [now.ts](now.ts) | page | The plan now in short, for the tile; pure |
 
 ## On the map
 
@@ -120,6 +122,20 @@ minutes apart (a tab per round, the latest first).
   write, ◌ waiting, ◍ claimed by a run not heard since the map restarted).
 
 The page key `claim.plan` holds the same data for any other look or query.
+
+## The Agents now tile
+
+A tile on the [grid](../grid/README.md), [tile.ts](tile.ts), its own entry
+`claim-tile`, so it goes on and off apart from the view. How many agents
+hold files now and how many files are held (a file two runs name counts
+once), then each agent with its current intent, the words of its latest
+hold, newest first; a run waiting for files is listed too, marked
+*waiting*, and not counted as a holder. A taller tile lists more. With no
+plan on the map it says no agent has claimed a file; with a plan and
+nothing held, that no agent holds a file now. A click opens Shared plan.
+It reads the plan from `claim.read`, as the view does, again whenever it
+changes. The summary is [now.ts](now.ts), pure, tested in
+`test/claim-tile.test.ts`.
 
 A replay ([replay](https://github.com/AlexReiner98/archipelago-loop/blob/main/replay/README.md)) plays a past run again to judge a
 trial node: it is not an agent working now, so the nodes leave it alone.

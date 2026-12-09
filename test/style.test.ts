@@ -39,3 +39,21 @@ test("the sheet sets the root by day, by night when the system is dark, and eith
   assert.match(out, /@media \(prefers-color-scheme: dark\) \{ :root \{.*--fg:#e8e6e1;/);
   assert.match(out, /\[data-scheme="dark"\] \{ color-scheme:dark;.*--mark-done:var\(--held\);/);
 });
+
+test("glass, edition 16: plain values that read as a panel, and both schemes set the colours", () => {
+  assert.equal(TOKENS.surface, TOKENS.panel);
+  assert.equal(TOKENS["surface-line"], TOKENS.line);
+  assert.equal(TOKENS["surface-blur"], "0px");
+  assert.equal(TOKENS.shadow, "none");
+  assert.equal(TOKENS["radius-l"], TOKENS.radius);
+  for (const k of ["surface", "surface-line", "shadow"] as const) {
+    assert.ok(LIGHT[k], `${k} by day`);
+    assert.ok(DARK[k], `${k} by night`);
+    assert.notEqual(LIGHT[k], DARK[k], `${k} differs by night`);
+  }
+  assert.match(SPACE["surface-blur"]!, /^\d+px$/);
+  assert.match(SPACE["radius-l"]!, /^\d+px$/);
+  const out = css();
+  assert.match(out, /^:root \{.*--surface-blur:24px;.*--surface:rgba\(255, 255, 255, 0\.55\);/m);
+  assert.match(out, /\[data-scheme="dark"\] \{.*--surface:rgba\(30, 30, 28, 0\.5\);/);
+});
