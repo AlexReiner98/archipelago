@@ -64,6 +64,17 @@ const probe: Plugin = {
         return null;
       },
     });
+    // Undoes a change and writes facts of its own, in one change set: an undo inside another action.
+    ctx.get<ActionRegister>("action.register").register({
+      name: "probe.undo_and_write",
+      title: "Undo a change, and write facts",
+      input: { type: "object", required: ["change", "facts"] },
+      async run(input: { change: string; facts: Fact[] }, call: ActionContext) {
+        await call.call("history.undo", { change: input.change });
+        call.write(input.facts);
+        return null;
+      },
+    });
   },
 };
 
@@ -322,6 +333,41 @@ test("a link given a new type is checked with the ends it already had, which exi
 });
 
 const link = (id: string, from: string, to: string, type = "depends_on"): Fact[] => [["+", id, "type", type], ["+", id, "from", from], ["+", id, "to", to]];
+
+test("an undo always applies, even of what the types defined now no longer allow; an undo inside another action is checked (#177)", async () => {
+  const s = await setup();
+  try {
+    // Work has a field `old`, and an item holds a value in it.
+    defined.set("work", { ...work, fields: { ...work.fields, old: { kind: "text" } } });
+    await s.ok(s.write(...task("a", [["+", "a", "old", "kept then"]])));
+    // The field goes from the type, and the old value is cleared (a retraction fits any type).
+    defined.set("work", work);
+    retyped();
+    const cleared = await s.ok(s.write(["-", "a", "old", "kept then"]));
+    // Written now, the field doesn't fit.
+    assert.equal((await s.refused(s.write(["+", "a", "old", "again"]))).code, "schema.quarantined");
+    assert.equal((await s.held("held")).length, 1);
+
+    // Undone, the value comes back: what the map held before, held back by nothing.
+    const undo = await s.ok(s.call("history.undo", { change: cleared.change! }));
+    assert.equal((await s.read.get(["a"]))[0]!.fields.old, "kept then");
+    assert.equal((await s.held("held")).length, 1, "nothing more held");
+    // Undoing the undo clears it again, and that applies too.
+    await s.ok(s.call("history.undo", { change: undo.change! }));
+    assert.equal((await s.read.get(["a"]))[0]!.fields.old, undefined);
+
+    // An undo inside another action's change is checked whole: that action may write what doesn't fit.
+    const again = await s.ok(s.write(["+", "a", "note", "n"]));
+    const mixed = await s.refused(s.call("probe.undo_and_write", { change: again.change!, facts: [["+", "a", "colour", "red"]] } as unknown as Json));
+    assert.equal(mixed.code, "schema.quarantined");
+    assert.equal((await s.read.get(["a"]))[0]!.fields.note, "n", "nothing of it applied");
+    // With facts that fit, it applies.
+    await s.ok(s.call("probe.undo_and_write", { change: again.change!, facts: [["+", "a", "due", "2026-12-01"]] } as unknown as Json));
+    assert.deepEqual([(await s.read.get(["a"]))[0]!.fields.note, (await s.read.get(["a"]))[0]!.fields.due], [undefined, "2026-12-01"]);
+  } finally {
+    await s.stop();
+  }
+});
 
 test("a kind of link held acyclic refuses a set that would close a loop, wherever the loop runs", async () => {
   const s = await setup();

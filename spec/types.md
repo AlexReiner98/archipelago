@@ -2,7 +2,9 @@
 
 What kinds of item and link the map holds. The graph knows no types; the
 types broker holds them, plugins fill it, and the schema plugin checks writes
-against it in the write chain. Types: [types.ts](types.ts).
+against it in the write chain; an undo it never holds back, as anything
+applied can be undone ([schema](../plugins/schema/README.md), #177). Types:
+[types.ts](types.ts).
 
 ## Capabilities
 

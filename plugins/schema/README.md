@@ -6,7 +6,15 @@ now (`types.read`, [spec](../../spec/types.md)). A set that doesn't fit is
 refused whole and **quarantined**: kept with what was wrong, in the
 schema `schema` of the map's Postgres database (`config.store`: `{ dir }` or
 `{ url }`, [runtime/store.ts](../../runtime/store.ts)), or in memory
-without one. It is neither dropped nor applied on its own. The old
+without one. It is neither dropped nor applied on its own.
+
+**An undo always applies** (#177). A set made by `history.undo` alone
+(its header's `action` is `history.undo` and `undoes` is set) is the
+inverse of one that applied: it puts back what the map held, even what the
+types defined now no longer allow, such as a field a flavour has dropped
+since its old values were cleared. Anything applied can be undone. An undo
+inside another action's change is checked whole, as any change is, since
+that action may write facts of its own. The old
 `config.db` (a SQLite file) is refused with words: the map moves with
 `npm run vault -- migrate`. Encryption at rest is the database's.
 
