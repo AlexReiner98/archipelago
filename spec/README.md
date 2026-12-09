@@ -41,6 +41,10 @@ Edition 3 adds the place `compact` and the person's acts, `decision` and
 `notice` ([agent](agent.md)). Edition 4 says a node's same words once per
 context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 ([agent](agent.md)), and the read side of profiles ([profile](profile.md)).
+Edition 26, proposed and not accepted yet (#172), adds a box view's state
+([box](box.md) "A view's state"): the page keeps what a person had in
+progress in a view, set and read with two messages, so the view's next
+version takes it up when its plugin reloads; it is never written to the map.
 Edition 25, proposed and not accepted yet (#164), lets a box opt in to
 WebAssembly ([box](box.md) "WebAssembly"): a box that says `"wasm": true`
 is served with `'wasm-unsafe-eval'` in its `script-src`, and nothing else

@@ -1,6 +1,7 @@
 /**
  * box: a plugin's page code the map doesn't trust, in a sandboxed frame.
- * Edition 14, proposed; `wasm` edition 25 (#164). See box.md.
+ * Edition 14, proposed; `wasm` edition 25 (#164); a view's state edition 26
+ * (#172). See box.md.
  *
  * A box is not a capability: nothing is injected. It is a format, like a
  * frame or a change set: what a page host puts around a box, and the
@@ -106,7 +107,20 @@ export interface BoxSize {
   height: number;
 }
 
-export type FromBox = BoxReady | BoxCall | BoxSize;
+/**
+ * A view's state (edition 26, #172): what the person had in progress in it
+ * (a half-typed edit, a pick), which the page keeps for that view while it
+ * is open, so a new version of the view, loaded after its plugin reloads,
+ * can take it up. Never written to the map, and gone with the page. `get`
+ * answers `{ id, value }`, the last one set or null; `set` answers
+ * `{ id, value: null }`, or an error for one over `STATE_MAX`.
+ */
+export type BoxState = { channel: typeof CHANNEL; id: number; state: "get" } | { channel: typeof CHANNEL; id: number; state: "set"; value: Json };
+
+/** The most a view's state may be, as JSON, in characters. */
+export const STATE_MAX = 256 * 1024;
+
+export type FromBox = BoxReady | BoxCall | BoxSize | BoxState;
 
 /** A call's answer: `value`, or `error` and the refusal when there is one. */
 export interface BoxAnswer {
@@ -127,11 +141,22 @@ export interface BoxTokens {
   tokens: Record<string, string>;
 }
 
-export type ToBox = BoxAnswer | BoxTokens;
+/**
+ * The view's state, set by the version of the view shown before this one
+ * after this one read it (edition 26): sent when this one comes to the
+ * front, so nothing typed while it loaded is lost.
+ */
+export interface BoxStateNow {
+  channel: typeof CHANNEL;
+  state: Json;
+}
 
-/** The box vocabulary, edition 14; seen by both, edition 23; for the person at the page, edition 24. */
+export type ToBox = BoxAnswer | BoxTokens | BoxStateNow;
+
+/** The box vocabulary, edition 14; seen by both, edition 23; for the person at the page, edition 24; view state, edition 26. */
 export const terms: Term[] = [
   { term: "box", doc: "A plugin's page code the map doesn't trust, in a sandboxed frame from another origin; it reaches the map only through messages, as the plugin.", since: 14 },
   { term: "seen by both", doc: "What a box's read gave in edition 23: what the plugin sees that the person at the page sees too. Replaced in edition 24 by a call for the person at the page.", since: 23 },
   { term: "for the person at the page", doc: "How a box's call is made: as the plugin, for the person at the page, so their sight and rights apply, and a change set names them as for beside the plugin as actor. An action asked of a plugin at a distance for a person is for them while the plugin answers it.", since: 24 },
+  { term: "view state", doc: "What a person had in progress in a box view, kept by the page for that view while it is open, so the view's next version takes it up; never written to the map.", since: 26 },
 ];

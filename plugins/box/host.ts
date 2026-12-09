@@ -18,11 +18,16 @@
  * load leaves the one before, with a line saying so. A frame is never
  * shown before it has loaded, so the page's own surface is what shows
  * until it has.
+ *
+ * Each view's state (edition 26, #172) is kept here, by the view, for as
+ * long as the page is open: a new version takes up what the person had in
+ * progress in the one before (`held`), and what the one before set while
+ * the new one loaded is sent to it as it comes to the front.
  */
 import { h } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import htm from "htm";
-import { BOX_CALLS, boxActor, CHANNEL, SANDBOX, type BoxAnswer, type BoxDef, type BoxTokens } from "../../spec/box.ts";
+import { BOX_CALLS, boxActor, CHANNEL, SANDBOX, STATE_MAX, type BoxAnswer, type BoxDef, type BoxStateNow, type BoxTokens } from "../../spec/box.ts";
 import type { Actor, Json } from "../../spec/common.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import { CHANGED, TOKENS } from "../../spec/style.ts";
@@ -53,10 +58,32 @@ export interface BoxHostConfig {
 export type CallAs = (actor: Actor, key: string, method: string, args: Json[]) => Promise<Json>;
 
 /**
- * Answers one message from a box, or undefined when it is no call: what
- * isn't in `BOX_CALLS` is refused here, and nothing is called.
+ * How long a box's invocation of its own plugin's action is tried again
+ * while no such action is registered, ms (#173): its plugin is reloading,
+ * and the page may load the new view before the action is back. An action
+ * that isn't registered never ran, so trying it again does nothing twice.
  */
-export async function answer(plugin: string, msg: unknown, call: CallAs): Promise<BoxAnswer | undefined> {
+export const REGISTER_MS = 90_000;
+/** The waits between tries, ms: short at first, then every few seconds. */
+const AGAIN_MS = [250, 500, 1000, 2000, 4000];
+
+const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
+
+/** Whether an invocation's outcome, or what it threw, is "no such action is registered now". */
+const unregistered = (out: { value?: Json; refusal?: Json }): boolean => {
+  const code = (r: unknown) => (r && typeof r === "object" ? (r as { code?: unknown }).code : undefined);
+  const v = out.value as { ok?: unknown; refused?: unknown } | undefined;
+  return code(out.refusal) === "action.unknown" || (!!v && typeof v === "object" && v.ok === false && code(v.refused) === "action.unknown");
+};
+
+/**
+ * Answers one message from a box, or undefined when it is no call: what
+ * isn't in `BOX_CALLS` is refused here, and nothing is called. An
+ * invocation of the plugin's own action (`<plugin>.…`) that isn't
+ * registered is tried again for up to `REGISTER_MS` (`wait` sleeps between
+ * tries), then answered as it came.
+ */
+export async function answer(plugin: string, msg: unknown, call: CallAs, wait: (ms: number) => Promise<void> = sleep): Promise<BoxAnswer | undefined> {
   const m = msg as { channel?: unknown; id?: unknown; key?: unknown; method?: unknown; args?: unknown };
   if (!m || typeof m !== "object" || m.channel !== CHANNEL || typeof m.id !== "number" || typeof m.key !== "string") return undefined;
   const at = { channel: CHANNEL, id: m.id } as const;
@@ -64,19 +91,60 @@ export async function answer(plugin: string, msg: unknown, call: CallAs): Promis
     return { ...at, error: `a box may not call ${m.key}.${String(m.method)}` };
   if (!Array.isArray(m.args)) return { ...at, error: "args: a list" };
   let args = m.args as Json[];
+  let own = false;
   if (m.key === "action.invoke") {
     // On the box's own judgment: no person told it, whatever it says.
-    const inv = args[0] as { authority?: { basis?: unknown } } | null;
+    const inv = args[0] as { action?: unknown; authority?: { basis?: unknown } } | null;
     if (!inv || typeof inv !== "object" || Array.isArray(inv)) return { ...at, error: "invoke: { action, input, reason }" };
     const basis = typeof inv.authority?.basis === "string" ? inv.authority.basis : `the ${plugin} box`;
     args = [{ ...(inv as Record<string, Json>), authority: { of: "agent", basis } }];
+    own = typeof inv.action === "string" && inv.action.startsWith(`${plugin}.`);
   }
+  const once = async (): Promise<BoxAnswer> => {
+    try {
+      return { ...at, value: await call(boxActor(plugin), m.key as string, m.method as string, args) };
+    } catch (err) {
+      const refusal = (err as { refusal?: Json }).refusal;
+      return { ...at, error: (err as Error).message ?? String(err), ...(refusal ? { refusal } : {}) };
+    }
+  };
+  let out = await once();
+  // Its plugin is reloading: the action comes back once the new one has registered it.
+  for (let waited = 0, i = 0; own && unregistered(out) && waited < REGISTER_MS; i++) {
+    const ms = Math.min(AGAIN_MS[Math.min(i, AGAIN_MS.length - 1)]!, REGISTER_MS - waited);
+    await wait(ms);
+    waited += ms;
+    out = await once();
+  }
+  return out;
+}
+
+/** Each box view's state (edition 26), by `<plugin>/<name>`, with how many times it was set. */
+export type Kept = Map<string, { value: Json; n: number }>;
+
+/**
+ * Answers a view's `state` message, or undefined when it is none: `get`
+ * gives the last value set for the view, or null; `set` keeps one, up to
+ * `STATE_MAX` as JSON. `n` is how many times it was set as of this answer,
+ * so the host knows what that frame has seen.
+ */
+export function held(kept: Kept, view: string, msg: unknown): { answer: BoxAnswer; n: number } | undefined {
+  const m = msg as { channel?: unknown; id?: unknown; state?: unknown; value?: unknown };
+  if (!m || typeof m !== "object" || m.channel !== CHANNEL || typeof m.id !== "number" || (m.state !== "get" && m.state !== "set")) return undefined;
+  const at = { channel: CHANNEL, id: m.id } as const;
+  const had = kept.get(view);
+  if (m.state === "get") return { answer: { ...at, value: had?.value ?? null }, n: had?.n ?? 0 };
+  let text: string | undefined;
   try {
-    return { ...at, value: await call(boxActor(plugin), m.key, m.method, args) };
-  } catch (err) {
-    const refusal = (err as { refusal?: Json }).refusal;
-    return { ...at, error: (err as Error).message ?? String(err), ...(refusal ? { refusal } : {}) };
+    text = JSON.stringify(m.value ?? null);
+  } catch {
+    text = undefined;
   }
+  if (text === undefined) return { answer: { ...at, error: "state: a JSON value" }, n: had?.n ?? 0 };
+  if (text.length > STATE_MAX) return { answer: { ...at, error: `state: at most ${STATE_MAX} characters as JSON, not ${text.length}` }, n: had?.n ?? 0 };
+  const now = { value: JSON.parse(text) as Json, n: (had?.n ?? 0) + 1 };
+  kept.set(view, now);
+  return { answer: { ...at, value: null }, n: now.n };
 }
 
 /** The bridge's `/call`, naming the actor (plugins/bridge/server.ts `agentActor`), for the person at the page (`for: "page"`). */
@@ -178,6 +246,10 @@ const painted = () =>
 const wanted = new Map<string, { url: string; title: string; plugin: string }>();
 /** Every box frame in the page, to its plugin: shared by every host, so a view kept through a reload is answered by the new one. */
 const frameOf = new Map<HTMLIFrameElement, string>();
+/** Each view's state, kept while the page is open (`held`). */
+const kept: Kept = new Map();
+/** How many times its view's state had been set when each frame last read or set it. */
+const seen = new WeakMap<HTMLIFrameElement, number>();
 /** One view per box, the same across reloads of its entry: the renderer keeps it in place (plugins/renderer), and its frames with it. */
 const views = new Map<string, () => any>();
 
@@ -217,8 +289,16 @@ function viewOf(key: string): () => any {
         at[which] = el;
         if (el && w) frameOf.set(el, w.plugin);
       };
-      return { a: ref("a"), b: ref("b") };
+      return { a: ref("a"), b: ref("b"), at };
     }, []);
+    // Come to the front: what the one before set after this one read it is sent to it.
+    useEffect(() => {
+      const el = refs.at[s.front];
+      const had = kept.get(key);
+      if (!el || !s.shown || !had || !seen.has(el) || seen.get(el) === had.n) return;
+      seen.set(el, had.n);
+      el.contentWindow?.postMessage({ channel: CHANNEL, state: had.value } satisfies BoxStateNow, "*");
+    }, [s.front, s.shown]);
     if (!w) return null;
     const frame = (which: "a" | "b") => {
       const url = s[which];
@@ -297,9 +377,16 @@ const host: Plugin<BoxHostConfig> = {
       const onMessage = async (e: MessageEvent) => {
         const el = mine().find((f) => f.contentWindow === e.source);
         if (!el) return;
-        const m = e.data as { channel?: unknown; ready?: unknown; height?: unknown };
+        const m = e.data as { channel?: unknown; ready?: unknown; height?: unknown; state?: unknown };
         if (!m || m.channel !== CHANNEL) return;
         if (m.ready === true) return send(el, tokensFor(el));
+        if (m.state !== undefined) {
+          const view = el.dataset.box;
+          const out = view ? held(kept, view, e.data) : undefined;
+          if (!out) return;
+          seen.set(el, out.n);
+          return send(el, out.answer);
+        }
         if (typeof m.height === "number" && Number.isFinite(m.height)) {
           el.style.height = `${Math.max(0, Math.min(m.height, 10000))}px`;
           return;
