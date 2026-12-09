@@ -96,7 +96,7 @@ export function parts(d: Deps) {
     marks.length > 0 &&
     html`<dl class="ip-fields">
       ${marks.map(
-        (m) => html`<dt title=${m.field}>${words(m.field)}</dt><dd title=${m.full}>${m.id ? html`<${Ref} id=${m.id} />` : m.value || "yes"}</dd>`,
+        (m) => html`<dt title=${m.field}>${words(m.field)}</dt><dd title=${m.full}>${m.value || "yes"}</dd>`,
       )}
     </dl>`;
 

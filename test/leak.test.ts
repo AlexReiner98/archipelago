@@ -90,7 +90,7 @@ const probe: Plugin = {
   id: "probe",
   inject: ["action.register", "action.invoke", "action.list", "types.define"],
   apply(ctx) {
-    ctx.get<{ flavour(d: unknown): void }>("types.define").flavour({ name: "bill", base: "work", doc: "A bill.", fields: { for: { kind: "id" }, amount: { kind: "number" } } });
+    ctx.get<{ flavour(d: unknown): void }>("types.define").flavour({ name: "bill", base: "work", doc: "A bill.", fields: { for: { kind: "text" }, amount: { kind: "number" } } });
     ctx.get<{ register(d: unknown): void }>("action.register").register({
       name: "probe.facts",
       title: "Write facts",

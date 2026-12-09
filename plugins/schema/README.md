@@ -45,7 +45,8 @@ What it checks (check.ts):
   type was defined isn't refused for being touched.
 - A field the type doesn't have: `schema.field_unknown`. A value not of the
   field's kind: `schema.field_kind`. A `status` not among its base's:
-  `schema.status`. An `id` field naming nothing: `schema.id_missing`.
+  `schema.status`. A field never names an item (types edition 28): a
+  link's end naming nothing is `schema.link_end`.
   Any type has `forgotten` (edition 15), `true` or absent: what
   `history.forget` marks ([vault](../../spec/vault.md)).
 - A link needs `from` and `to` naming items that exist, of the bases the
