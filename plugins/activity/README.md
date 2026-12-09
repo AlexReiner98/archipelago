@@ -6,7 +6,7 @@ on each change set. Page side. Two fills over one store:
 | Fill | Region | Shows |
 |---|---|---|
 | Activity (`activity/view`) | `center` | Each run with the change sets it made; changes made outside a run, grouped by who made them |
-| Status | `bottom` | The live runs, whether the page reaches the server, and the newest change with its undo |
+| Status | `bottom` | Only what is so and matters: the agents working while there are any, that the page lost the server while it has, and the newest change, which opens Activity (where each change is undone) |
 
 Marks: ● a live run (begun or heard from in the last 15 minutes), ◌ open
 but quiet (not ended, nothing heard: a session left open or one that
