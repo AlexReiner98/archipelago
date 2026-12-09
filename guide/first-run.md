@@ -46,7 +46,8 @@ into your AI**. It holds one prompt. Press **Copy prompt** and paste it into you
 tool (Claude Code, Codex, Cursor, Gemini CLI). The tool does the rest, and
 asks you only where you choose or approve:
 
-1. It connects itself to the map with the published SDK. On a map such as
+1. It connects itself to the map with the published SDK, installing Node
+   first if you don't have it. On a map such as
    one on app.archipelago.tools, `npx -y archipelago-sdk@latest connect`:
    a page opens where you approve this computer. On a map on this
    computer, the same with `--local`. Either way every AI tool
