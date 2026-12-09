@@ -34,6 +34,7 @@ Messages, with `postMessage`, each carrying `channel: "archipelago.box"`
 | `{ ready: true }` | sends the tokens |
 | `{ id, key, method, args }` | calls it, if `BOX_CALLS` has it, and answers `{ id, value }` or `{ id, error, refusal? }` |
 | `{ height }` | sizes the frame to it |
+| `{ id, state: "get" }`, `{ id, state: "set", value }` | keeps the view's state (edition 26, below), and answers `{ id, value }` |
 
 - **Calls**: `graph.read` `get`, `of` and `links` (bounded, as
   [graph](graph.md) says), and `action.invoke` `invoke`
@@ -69,8 +70,15 @@ Messages, with `postMessage`, each carrying `channel: "archipelago.box"`
   frame sets each as a custom property on its own root, so a box's sheet
   refers to `var(--fg)` as any view's does.
 - The host posts to the frame with the target `*`, as an opaque origin
-  can't be named. What it sends is the plugin's own answers and the
-  tokens, nothing of the person's.
+  can't be named. What it sends is the plugin's own answers, the tokens
+  and the view's own state, nothing else of the person's.
+- **While its plugin reloads.** An invocation of the plugin's own action
+  (`<plugin>.…`) that is refused as not registered (`action.unknown`) is
+  tried again by the host for up to 90 s, at first every quarter second,
+  then every few seconds, and answered once it runs or the time is up
+  (#173). The page may load a new version of the view before the new
+  plugin has registered its actions; an action that wasn't registered
+  never ran, so trying it again does nothing twice.
 
 ## A plugin folder's box
 
@@ -89,6 +97,29 @@ the map's parts for a box, so it can look like any view: `/@box/ui.js`
 (sdk/box-ui.ts, the markup of sdk/ui.ts in plain DOM) and `/@box/ui.css`
 (their sheet, with the style's typeface from `/@box/fonts/`). They are
 the box's own origin's, so the policy above holds; a box needn't use them.
+
+## A view's state
+
+Edition 26, proposed (#172). When a plugin reloads, its view loads again
+in a new frame, so whatever the person had in progress in it (a
+half-typed edit, a pick, a place in a list) would be lost, and the box
+can't keep it itself: its origin is opaque, so it has no storage, and a
+new frame is a new window. So the page keeps it for each view:
+
+- `{ id, state: "set", value }`: the view's state is now `value`, any JSON
+  up to `STATE_MAX` characters (256 KB) as text. Answered `{ id, value:
+  null }`, or `{ id, error }` for one too big, which keeps what was there.
+- `{ id, state: "get" }`: answered `{ id, value }`, the last one set for
+  this view, by this version of it or one before, or `null`.
+- `{ state }` from the host, without an id: the one before set it again
+  after this one read it, while this one loaded behind it. Sent once, as
+  this one comes to the front, so nothing typed meanwhile is lost.
+
+It is kept by the view (`<plugin>/<name>`), in the page only: never
+written to the map, never sent anywhere, and gone when the page closes.
+Each person's page keeps its own. In `/@box/frame.js` it is `state.get()`,
+`state.set(value)`, and the event `state:changed` on the document, whose
+`detail` is the value.
 
 ## WebAssembly
 

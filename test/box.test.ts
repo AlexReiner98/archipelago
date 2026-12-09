@@ -9,13 +9,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { BOX_CALLS, boxActor, boxPolicy, CHANNEL } from "../spec/box.ts";
+import { BOX_CALLS, boxActor, boxPolicy, CHANNEL, STATE_MAX } from "../spec/box.ts";
 import type { Actor, Json } from "../spec/common.ts";
 import { TOKENS } from "../spec/style.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
 import { boxEntries, boxFolders, mounts, readFolder, wasmBoxes } from "../runtime/folders.ts";
-import { answer, bridgeCall, tokensAt } from "../plugins/box/host.ts";
+import { answer, bridgeCall, held, REGISTER_MS, tokensAt, type Kept } from "../plugins/box/host.ts";
 import boxServer, { FRAME, UI_JS, UI_SHEET } from "../plugins/box/server.ts";
 import action from "../plugins/action/index.ts";
 import actor from "../plugins/actor/index.ts";
@@ -70,6 +70,60 @@ test("an invocation is always on the box's own judgment, and a refusal comes bac
   const out = await answer("chart", msg(4, "action.invoke", "invoke", [{ action: "items.create", input: {}, reason: "r", authority: { of: "human", basis: "the owner said so" } }]), call);
   assert.deepEqual(seen, [{ action: "items.create", input: {}, reason: "r", authority: { of: "agent", basis: "the owner said so" } }]);
   assert.deepEqual(out, { channel: CHANNEL, id: 4, error: "refused", refusal: { code: "x" } });
+});
+
+test("while its plugin reloads, a box's own action is tried again until it is registered, and only its own", async () => {
+  const unknown = (name: string) => ({ ok: false, refused: { code: "action.unknown", message: `No action ${name} is registered now.`, by: { plugin: "action" } } });
+  const waits: number[] = [];
+  const wait = async (ms: number) => void waits.push(ms);
+  const inv = (action: string) => msg(5, "action.invoke", "invoke", [{ action, input: {}, reason: "r" }]);
+
+  // Registered on the fourth try: the box gets its outcome, as if it had been there all along.
+  let tries = 0;
+  const back = async () => (++tries < 4 ? unknown("chart.save") : { ok: true, output: "saved" });
+  assert.deepEqual(await answer("chart", inv("chart.save"), back, wait), { channel: CHANNEL, id: 5, value: { ok: true, output: "saved" } });
+  assert.equal(tries, 4);
+  assert.deepEqual(waits, [250, 500, 1000]);
+
+  // Never registered: tried for REGISTER_MS in all, then answered as it came.
+  waits.length = 0;
+  tries = 0;
+  const never = async () => (tries++, unknown("chart.save"));
+  assert.deepEqual(await answer("chart", inv("chart.save"), never, wait), { channel: CHANNEL, id: 5, value: unknown("chart.save") });
+  assert.equal(waits.reduce((a, b) => a + b, 0), REGISTER_MS);
+  assert.ok(waits.every((ms) => ms <= 4000));
+  assert.equal(tries, waits.length + 1);
+
+  // Another plugin's action, or another refusal: answered at once.
+  waits.length = 0;
+  assert.deepEqual(await answer("chart", inv("items.create"), async () => unknown("items.create"), wait), { channel: CHANNEL, id: 5, value: unknown("items.create") });
+  assert.deepEqual(await answer("chart", inv("chartist.save"), async () => unknown("chartist.save"), wait), { channel: CHANNEL, id: 5, value: unknown("chartist.save") });
+  const no = { ok: false, refused: { code: "action.input", message: "x" } };
+  assert.deepEqual(await answer("chart", inv("chart.save"), async () => no, wait), { channel: CHANNEL, id: 5, value: no });
+  assert.deepEqual(waits, []);
+});
+
+test("a view's state: kept by the page for that view, set and got, within its size, never a call", () => {
+  const kept: Kept = new Map();
+  const st = (id: number, state: string, value?: Json) => ({ channel: CHANNEL, id, state, ...(value === undefined ? {} : { value }) });
+  assert.deepEqual(held(kept, "chart/view", st(1, "get")), { answer: { channel: CHANNEL, id: 1, value: null }, n: 0 });
+  assert.deepEqual(held(kept, "chart/view", st(2, "set", { draft: "half" })), { answer: { channel: CHANNEL, id: 2, value: null }, n: 1 });
+  assert.deepEqual(held(kept, "chart/view", st(3, "get")), { answer: { channel: CHANNEL, id: 3, value: { draft: "half" } }, n: 1 });
+  // Each view its own.
+  assert.deepEqual(held(kept, "chart/other", st(4, "get"))?.answer.value, null);
+  // Too big: refused, and what was kept stays.
+  const big = held(kept, "chart/view", st(5, "set", "x".repeat(STATE_MAX)));
+  assert.match(big?.answer.error ?? "", /at most/);
+  assert.equal(big?.n, 1);
+  assert.deepEqual(kept.get("chart/view"), { value: { draft: "half" }, n: 1 });
+  // A copy is kept, not the object the message carried.
+  const value = { draft: "more" };
+  held(kept, "chart/view", st(6, "set", value));
+  value.draft = "changed after";
+  assert.deepEqual(kept.get("chart/view")?.value, { draft: "more" });
+  // Not a state message: none.
+  assert.equal(held(kept, "chart/view", { channel: CHANNEL, id: 7, state: "clear" }), undefined);
+  assert.equal(held(kept, "chart/view", { id: 8, state: "get" }), undefined);
 });
 
 test("the tokens: every one the spec names, the page's value where it has one", () => {

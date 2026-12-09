@@ -15,8 +15,14 @@ shows each person what they may see, and changes only what they may.
   `box:<plugin>` for the person at the page (`for: "page"`), so each
   change set is the plugin's, made for them (`HeaderFor.for`), and what it
   reads is what they see; an invocation's authority is always the box's own
-  judgment. The style tokens go to the frame on `ready` and whenever they
-  change. A box's view is the same across reloads of its entry, so it
+  judgment. An invocation of the plugin's own action (`<plugin>.…`) that
+  isn't registered, as while its plugin reloads, is tried again for up to
+  90 s (`REGISTER_MS`, #173) before the box hears the refusal. The style
+  tokens go to the frame on `ready` and whenever they change. Each view's
+  state (`held`, edition 26, #172) is kept in the page by the view, so a
+  new version of it takes up what the person had in progress, and what
+  the one before set while it loaded is sent to it as it comes to the
+  front. A box's view is the same across reloads of its entry, so it
   stays in use while the entry reloads; a new `version` in the entry (a
   host's generation of the plugin's code, added to the frame's URL as
   `?v=`) or a new `src` loads in a hidden frame behind it, with a thin
@@ -39,8 +45,9 @@ shows each person what they may see, and changes only what they may.
   WebAssembly (`wasm` in its config, `wasmBoxes` in runtime/folders.ts;
   [spec/box.md](../../spec/box.md) "WebAssembly"). Nothing outside a folder. A folder with boxes and no
   `page` entries isn't served on the page's origin at all.
-- [frame.ts](frame.ts), the box's side, at `/@box/frame.js`: `call` and
-  `invoke`, the tokens set on the box's root as they come (firing
+- [frame.ts](frame.ts), the box's side, at `/@box/frame.js`: `call`,
+  `invoke`, `state.get` and `state.set` (the view's state, with
+  `state:changed` when the one before set it later), the tokens set on the box's root as they come (firing
   `style:changed`), and the frame sized to its content. The host puts the
   frame in a box that fills the slot and scrolls when the content is taller.
 - The map's parts for a box: `/@box/ui.js` ([sdk/box-ui.ts](../../sdk/box-ui.ts),
@@ -55,14 +62,22 @@ shows each person what they may see, and changes only what they may.
 
 ```js
 // box/chart.js, loaded by box/chart.html as a module
-import { call, invoke } from "/@box/frame.js";
+import { call, invoke, state } from "/@box/frame.js";
 import { page, head, status } from "/@box/ui.js"; // with <link rel="stylesheet" href="/@box/ui.css"> in chart.html
 const [item] = await call("graph.read", "get", [["i_1"]]);
 await invoke({ action: "items.create", input: { type: "work", title: "Seen" }, reason: "the chart marked it" });
+// A note being typed survives a reload of the plugin:
+note.value = (await state.get())?.note ?? "";
+note.oninput = () => void state.set({ note: note.value });
+document.addEventListener("state:changed", (e) => (note.value = e.detail?.note ?? ""));
 ```
 
-Tested in `test/box.test.ts` (the calls, the policy, a folder's boxes, and
-an action through a real bridge credited to the plugin),
+Tested in `test/box.test.ts` (the calls, the policy, a folder's boxes, an
+action through a real bridge credited to the plugin, the plugin's own
+action tried again while it reloads, and a view's state),
+`test/box-state.test.ts` (in headless Chrome or Edge: a draft typed in a
+view is in its new version, and what was typed while that loaded reaches
+it as it comes to the front),
 `test/box-swap.test.ts` (the swap's rules, and a box updated twice in
 headless Chrome or Edge: the one before shows until the new one has loaded,
 and a version that isn't there leaves it) and
