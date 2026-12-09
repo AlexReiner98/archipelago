@@ -5,8 +5,15 @@
  * refused whole and quarantined (quarantine.ts): kept with what was wrong,
  * seen through `schema.quarantined`, sent again through `schema.release`,
  * neither dropped nor applied on its own. Node only.
+ *
+ * An undo always applies (#177): a set made by `history.undo` alone
+ * (`header.action` is it, and `header.undoes` is set) is the inverse of one
+ * that applied, so it puts back what the map held then, even what the
+ * types defined now no longer allow (a field a flavour has dropped since).
+ * Anything applied can be undone. An undo inside another action's change
+ * is checked as any change is: that action may write facts of its own.
  */
-import type { ActionContext, ActionRegister } from "../../spec/action.ts";
+import { UNDO, type ActionContext, type ActionRegister } from "../../spec/action.ts";
 import type { Fact } from "../../spec/changeset.ts";
 import type { Id, Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
@@ -146,7 +153,9 @@ const schema: Plugin<SchemaConfig> = {
       const key = change.header.action === RELEASE ? JSON.stringify(change.facts) : undefined;
       const releases = key !== undefined ? releasing.get(key) : undefined;
       if (releases) releasing.delete(key!);
-      if (problems.length) {
+      // Undone, it is what the map held before: never held back.
+      const undo = change.header.action === UNDO && change.header.undoes !== undefined;
+      if (problems.length && !undo) {
         const list = problems.map((p) => p.message).join(" ");
         if (releases) {
           throw new Refused({ code: "schema.misfit", message: `${releases} still doesn't fit, so it stays held: ${list}`, by, detail: problems as unknown as Json });
