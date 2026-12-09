@@ -48,7 +48,8 @@ The data key never travels in a backup, so a backup opens only where its
 key is. `npm run vault -- recovery --data <map folder> --out <file>` writes
 the data key wrapped under a secret the person keeps (scrypt, at least 12
 characters), outside the map; `npm run vault -- restore --file <file>`
-keeps it on another machine under that machine's root key. A new map says
+keeps it on another machine under that machine's root key. The secret typed
+at either is never shown (scripts/hidden.ts). A new map says
 so on its first start, and the top bar says "No recovery copy" until a copy
 is written.
 
