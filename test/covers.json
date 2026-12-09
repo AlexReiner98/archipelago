@@ -47,6 +47,16 @@
   "spec/box.ts",
   "spec/common.ts"
  ],
+ "test/box-swap.test.ts": [
+  "plugins/box/host.ts",
+  "runtime/guard.ts",
+  "runtime/hmr.ts",
+  "runtime/loader.ts",
+  "runtime/serve.ts",
+  "runtime/watch.ts",
+  "spec/box.ts",
+  "spec/style.ts"
+ ],
  "test/box.test.ts": [
   "plugins/action/index.ts",
   "plugins/action/input.ts",
@@ -1354,6 +1364,19 @@
   "spec/style.ts",
   "spec/types.ts",
   "spec/vault.ts"
+ ],
+ "test/page-folders.test.ts": [
+  "app/folders.ts",
+  "plugins/box/host.ts",
+  "plugins/here/index.ts",
+  "plugins/renderer/index.ts",
+  "runtime/core.ts",
+  "runtime/loader.ts",
+  "spec/box.ts",
+  "spec/common.ts",
+  "spec/here.ts",
+  "spec/slot.ts",
+  "spec/style.ts"
  ],
  "test/page-tree.test.ts": [
   "app/page-tree.ts",
