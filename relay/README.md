@@ -19,7 +19,7 @@ AI tool ─ stdio ─▶ relay (in the session's folder)
 | File | What it is |
 |---|---|
 | [routes.ts](routes.ts) | `<home>/connections.json`: each repository to a map or `off`; the route, in order: the session's own, else the repository's, else the default map (`<home>/current`), else none |
-| [sessions.ts](sessions.ts) | `<home>/sessions/<pid>.json`: one file per session while it runs, with its own map when one was chosen for it; a stale one goes when the list is read. `<home>/seen.json`: the repositories a session has run in, and when |
+| [sessions.ts](sessions.ts) | `<home>/sessions/<pid>.json`: one file per session while it runs, with its own map when one was chosen for it and the session that map gave its client (`mcp`: the map and its `Mcp-Session-Id`); a stale one goes when the list is read. `<home>/seen.json`: the repositories a session has run in, and when |
 | [page.ts](page.ts) | The Connections page, served by `archipelago connections` |
 | [analysis.ts](analysis.ts) | Optional analysis: the transcripts of the repositories turned on (`<home>/analysis.json`), filtered here and sent to their map; every payload written to the traffic log first |
 | [relay.ts](relay.ts) | The MCP server: records the session, routes each message through [proxy.ts](../plugins/claude-code/proxy.ts), and logs it and its answer |
@@ -237,7 +237,7 @@ never read.
 
 | Level | Sent | Never sent |
 |---|---|---|
-| `filtered` (on) | prompts and replies; tool names; the path a call names, relative to the repository's top, when it is inside it; how long each call took; token counts and the model; whether each call worked | file contents, edits, commands, their output, any tool's result, any path outside the repository |
+| `filtered` (on) | prompts and replies; tool names; the path a call names, relative to the repository's top, when it is inside it; how long each call took; token counts and the model; whether each call worked; each compaction, with what started it and the context's tokens before and after | file contents, edits, commands, their output, any tool's result, any path outside the repository |
 | `full` | the same, and each call's input and result, cut at 4,000 characters | |
 
 Every payload is appended to the traffic log (`<home>/traffic.log`) before
@@ -246,6 +246,16 @@ lists the last ones; the page shows them under Traffic, as Analysis). A transcri
 (`<home>/transcripts.json`) moves on only once its map took what was read:
 while the map isn't running, it waits. One relay on the computer reads, every
 15 seconds, holding `<home>/analysis.lock`; the others wait for it.
+
+Each run sent names the MCP session it is, when the relay can tell: the
+`Mcp-Session-Id` its map gave that client, from the session's file. Only
+when exactly one Claude Code session is connected in the transcript's
+folder, it started before what is sent, and it reaches the same map; with
+two in one folder, or none, nothing is named rather than a guess. The map
+then links the transcript's run, which carries the token counts, to the MCP
+session's run ([intake](../plugins/claude-code/README.md#runs-from-transcripts)).
+A map from before compactions refuses them: the call is sent again without
+them.
 
 Codex's and Gemini CLI's transcripts are not read yet. What is recorded shows
 on the map wherever runs do. It is a record only: nothing is suggested from

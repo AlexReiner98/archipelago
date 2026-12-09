@@ -21,18 +21,29 @@
  * Never a file's contents, an edit, a command, its output or a tool's result.
  * `full` adds each call's input and result, cut at TEXT_MAX characters.
  *
+ * A compaction (the transcript's `compact_boundary`) is sent as one too:
+ * what started it and the context's tokens before and after.
+ *
+ * Each batch names the session it is (issue #146), so the map can link the
+ * transcript's run to the MCP session's: the `Mcp-Session-Id` the relay
+ * holds for that client (sessions.ts, `mcp`). Only when exactly one Claude
+ * Code session is connected in the transcript's folder, it started before
+ * what is sent, and it reaches the same map; with two, or none, nothing is
+ * named rather than a guess.
+ *
  * Transcripts read: Claude Code's (`~/.claude/projects`, or
  * `CLAUDE_CONFIG_DIR`). Codex's and Gemini CLI's are not read yet.
  *
- * Plain Node, no imports from the repository but the registry, the routes
- * and the intake's types.
+ * Plain Node, no imports from the repository but the registry, the routes,
+ * the sessions and the intake's types.
  */
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { alive, homeOf, reachOf } from "../plugins/claude-code/registry.ts";
 import { RUNS_METHOD, TEXT_MAX, type RunBatch, type RunEvent } from "../plugins/claude-code/intake.ts";
 import { repoOf, routeOf, type Repo } from "./routes.ts";
+import { sessions, type Session } from "./sessions.ts";
 import { append, tail } from "./traffic.ts";
 
 export type Level = RunBatch["level"];
@@ -135,6 +146,12 @@ const tokensOf = (u: Record<string, unknown> | undefined): RunEvent["tokens"] | 
  */
 export function eventsOf(r: Record<string, any>, level: Level, root: string | undefined, fs: FileState): RunEvent[] {
   const time = typeof r.timestamp === "string" ? r.timestamp : undefined;
+  if (time && r.type === "system" && r.subtype === "compact_boundary") {
+    const m = r.compactMetadata ?? {};
+    const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
+    const tokens = { ...(n(m.preTokens) !== undefined ? { before: n(m.preTokens) } : {}), ...(n(m.postTokens) !== undefined ? { after: n(m.postTokens) } : {}) };
+    return [{ time, kind: "compact", ...(typeof m.trigger === "string" && m.trigger ? { trigger: m.trigger.slice(0, 40) } : {}), ...(Object.keys(tokens).length ? { tokens } : {}) }];
+  }
   if (!time || r.isMeta || r.isCompactSummary) return [];
   const content = r.message?.content;
   const out: RunEvent[] = [];
@@ -264,8 +281,31 @@ export interface PassOptions {
   repoAt?: (folder: string) => Repo | undefined;
   /** How a payload is posted: the map's answer, or an error. */
   post?: (url: string, token: string | undefined, body: unknown) => Promise<{ ok: boolean; result?: unknown; why?: string }>;
+  /** The sessions connected now (sessions.ts). */
+  sessions?: () => Session[];
   now?: () => string;
 }
+
+/** Two folders, as one compares on this computer. */
+const sameFolder = (a: string, b: string) => {
+  const n = (f: string) => (process.platform === "win32" ? resolve(f).toLowerCase() : resolve(f));
+  return n(a) === n(b);
+};
+
+/**
+ * The map's session id for a transcript (issue #146): only when exactly one
+ * Claude Code session (or one not yet named) is connected in its folder, it
+ * started by `from`, and the map it holds a session with is `map`.
+ */
+export function sessionFor(live: Session[], folder: string, map: string, from: string): string | undefined {
+  const here = live.filter((s) => (s.client === undefined || s.client === "claude-code") && sameFolder(s.folder, folder));
+  const s = here.length === 1 ? here[0]! : undefined;
+  return s?.mcp?.map === map && Date.parse(s.started) <= Date.parse(from) ? s.mcp.id : undefined;
+}
+
+/** An older map takes only prompts, replies and tools: what it refuses with, and the call without the rest. */
+const OLD_REFUSAL = "an event is a prompt, a reply or a tool";
+const withoutNew = (runs: RunBatch[]) => runs.map((b) => ({ ...b, events: b.events.filter((e) => e.kind === "prompt" || e.kind === "reply" || e.kind === "tool") })).filter((b) => b.events.length);
 
 const defaultPost: NonNullable<PassOptions["post"]> = async (url, token, body) => {
   try {
@@ -298,6 +338,7 @@ export async function pass(opts: PassOptions = {}): Promise<Pass> {
   };
   // Each map's batches, and the transcripts' new places, kept until the map takes them.
   const byMap = new Map<string, { batches: RunBatch[]; moves: [string, FileState][] }>();
+  let live: Session[] | undefined;
   for (const file of transcripts(opts.projects ?? claudeProjects(), Math.min(...since) - 60_000)) {
     const known = state[file];
     // A transcript first seen, last written before any repository was turned on: nothing in it is new.
@@ -344,6 +385,9 @@ export async function pass(opts: PassOptions = {}): Promise<Pass> {
       continue;
     }
     const sub = typeof head.agentId === "string" && head.agentId ? head.agentId : undefined;
+    // The session's own run names its MCP session; a subagent's shares it.
+    live ??= opts.sessions?.() ?? sessions(home);
+    const mcp = !sub && events.length ? sessionFor(live, repo.root, reach.map, events[0]!.time) : undefined;
     const batch: RunBatch = {
       run: sub ? `${head.sessionId}:${sub}` : head.sessionId,
       client: "claude-code",
@@ -352,6 +396,7 @@ export async function pass(opts: PassOptions = {}): Promise<Pass> {
       events,
       ...(typeof head.gitBranch === "string" && head.gitBranch ? { branch: head.gitBranch } : {}),
       ...(sub ? { parent: head.sessionId } : {}),
+      ...(mcp ? { session: mcp } : {}),
     };
     const m = byMap.get(reach.map) ?? { batches: [], moves: [] };
     if (events.length) m.batches.push(batch);
@@ -381,10 +426,18 @@ export async function pass(opts: PassOptions = {}): Promise<Pass> {
     let runs = 0;
     let events = 0;
     for (const runsOf of calls) {
-      const body = { jsonrpc: "2.0", id: `runs-${Date.now()}`, method: RUNS_METHOD, params: { runs: runsOf } };
-      // What leaves is written down first.
-      append({ at: opts.now?.() ?? new Date().toISOString(), kind: "analysis", map, to: reach.mcp, payload: body.params }, home);
-      const r = await (opts.post ?? defaultPost)(reach.mcp, reach.token, body);
+      const send = (runs: RunBatch[]) => {
+        const body = { jsonrpc: "2.0", id: `runs-${Date.now()}`, method: RUNS_METHOD, params: { runs } };
+        // What leaves is written down first.
+        append({ at: opts.now?.() ?? new Date().toISOString(), kind: "analysis", map, to: reach.mcp, payload: body.params }, home);
+        return (opts.post ?? defaultPost)(reach.mcp, reach.token, body);
+      };
+      let r = await send(runsOf);
+      // A map from before compactions refuses the call: it is sent again without them, so the rest isn't held back.
+      if (!r.ok && r.why === OLD_REFUSAL) {
+        const old = withoutNew(runsOf);
+        r = old.length ? await send(old) : { ok: true };
+      }
       if (!r.ok) {
         ok = false;
         break;

@@ -93,6 +93,13 @@ export function relay({ send, folder = process.cwd(), repo, home = homeOf(), pid
     send,
     ...(poll ? { poll } : {}),
     ...(log ? { wire } : {}),
+    // The map's session for this client, listed so analysis can name it beside the transcript (analysis.ts).
+    onSession: (s) => {
+      if (s) session.mcp = s;
+      else delete session.mcp;
+      const map = own();
+      record({ ...session, ...(map ? { map } : {}) }, home);
+    },
     map: () => routeOf(key, home, own()).map,
     missing: () => {
       const route = routeOf(key, home, own());

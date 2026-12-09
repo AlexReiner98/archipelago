@@ -23,12 +23,12 @@ import { Refused } from "../../spec/common.ts";
 import type { InnerResult, McpHost, ToolDef, ToolResult, ToolRun } from "../mcp/host.ts";
 import { HOST } from "../mcp/host.ts";
 import { MEMORY_INSTRUCTIONS } from "../mcp/memory.ts";
-import type { AgentRun, AgentTree } from "../../spec/agent.ts";
+import type { AgentRun, AgentTree, RunStart } from "../../spec/agent.ts";
 import { CONTEXT_MAX, refusalText, spoken, trim, type Speakers } from "./context.ts";
 import type { Actor, Json } from "../../spec/common.ts";
 import { META } from "../../spec/common.ts";
 import type { ExchangeAppend, ExchangeRead } from "../../spec/exchange.ts";
-import { checkBatches, record, RUNS_METHOD } from "./intake.ts";
+import { checkBatches, record, RUNS_METHOD, type Link } from "./intake.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { refuse, type LocalAccess } from "../../runtime/guard.ts";
 import { rpc, type JsonRpc } from "./mcp.ts";
@@ -165,6 +165,8 @@ interface Session {
   person?: string;
   /** What that host calls them (`nameHeader`), for their node on the map. */
   name?: string;
+  /** The run the relay read from this session's transcript, which carries its tokens (intake.ts): the run's fact `transcript`. */
+  transcript?: string;
   /** When it was last heard from (ms): quiet past `idleMinutes`, it is ended. */
   last: number;
 }
@@ -317,6 +319,24 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
         })
         .catch(() => undefined);
     };
+    /** A session's run as it begins: its person and, once the relay linked it, its transcript's run. */
+    const startOf = (s: Session): RunStart => {
+      const facts = { ...(s.person ? { person: s.person } : {}), ...(s.transcript ? { transcript: s.transcript } : {}) };
+      return { run: s.run, agent: s.actor, harness: s.client, reaches: MCP_REACHES, title: s.client, ...(Object.keys(facts).length ? { facts } : {}) };
+    };
+    /**
+     * The relay's transcript run for an open session (issue #146): the session is told which run carries its tokens,
+     * in its first begin, or in a later one if it began already. Only a session open here and the same person's.
+     */
+    const link: Link = async (id, transcript, person) => {
+      const s = sessions.get(id);
+      if (!s || (s.person ?? "") !== (person ?? "")) return undefined;
+      if (s.transcript !== transcript) {
+        s.transcript = transcript;
+        if (s.state.begun) await queued(s.state)(() => s.state.agent.begin(startOf(s)));
+      }
+      return s.run;
+    };
     /** A call from a session's client: the adapter reaches its places and records it. */
     const sessionCall = (s: Session, tool: ToolDef, args: Args, run: ToolRun): Promise<ToolResult> => {
       const st = s.state;
@@ -324,7 +344,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
         const start: (string | undefined)[] = [];
         if (!st.begun) {
           if (s.person) await lendOnce(s);
-          await st.agent.begin({ run: s.run, agent: s.actor, harness: s.client, reaches: MCP_REACHES, title: s.client, ...(s.person ? { facts: { person: s.person } } : {}) });
+          await st.agent.begin(startOf(s));
           st.begun = true;
           start.push(HOOKLESS);
           start.push(spoken(await st.agent.reach({ run: s.run, places: ["session_start"], time: now() }), speakers, ["session_start"], budget));
@@ -449,7 +469,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
           if (!Array.isArray(parsed) && parsed?.method === RUNS_METHOD) {
             const batches = checkBatches(parsed.params);
             if (typeof batches === "string") return send(res, 200, { jsonrpc: "2.0", id: parsed.id ?? null, error: { code: -32602, message: batches } });
-            return send(res, 200, { jsonrpc: "2.0", id: parsed.id ?? null, result: await record(batches, { append: (e) => append.append(e), read }, person) });
+            return send(res, 200, { jsonrpc: "2.0", id: parsed.id ?? null, result: await record(batches, { append: (e) => append.append(e), read }, person, link) });
           }
           const opened = session || Array.isArray(parsed) ? undefined : sessionOf(parsed, req, person, fromHere(req), nameOf(req, config.nameHeader));
           if (opened) res.setHeader("mcp-session-id", opened);

@@ -15,6 +15,13 @@
  *
  * Who a run is for comes from the host in front (`person`), never from the
  * relay; a run already on the record for another person is refused.
+ *
+ * Its MCP session (issue #146): a batch may name the `Mcp-Session-Id` the
+ * relay holds for the session the transcript is (`session`). Where that
+ * session is open here and the same person's, the two runs name each other
+ * by facts: the transcript run's `mcp` is the MCP run (`mcp-<id>`), and the
+ * MCP run's `transcript` is the transcript run, which carries its tokens.
+ * One the map doesn't know, or another person's, links nothing.
  */
 import type { Act, RunStart } from "../../spec/agent.ts";
 import type { Json, Time } from "../../spec/common.ts";
@@ -53,7 +60,8 @@ export const TEXT_MAX = 4000;
 /** One thing a run did, as the relay sends it. */
 export interface RunEvent {
   time: Time;
-  kind: "prompt" | "reply" | "tool";
+  /** `compact`: the harness compacted the run's context (its `compact_boundary`). */
+  kind: "prompt" | "reply" | "tool" | "compact";
   /** A prompt's or a reply's text. */
   text?: string;
   /** A tool call's name. */
@@ -63,8 +71,10 @@ export interface RunEvent {
   ok?: boolean;
   /** How long a tool call took, in milliseconds. */
   ms?: number;
-  /** The model's tokens for the message this came in. */
-  tokens?: { input?: number; output?: number; cache_read?: number; cache_write?: number };
+  /** The model's tokens for the message this came in; a compaction's: the context before it, and after if the harness says. */
+  tokens?: { input?: number; output?: number; cache_read?: number; cache_write?: number; before?: number; after?: number };
+  /** What started a compaction: `auto` or `manual`. */
+  trigger?: string;
   model?: string;
   /** With `full` only: the call's input and its result. */
   input?: Json;
@@ -84,8 +94,13 @@ export interface RunBatch {
   parent?: string;
   /** `filtered` (the default) or `full`. */
   level: "filtered" | "full";
+  /** The map's `Mcp-Session-Id` for the session this transcript is, when the relay can tell which one it is. */
+  session?: string;
   events: RunEvent[];
 }
+
+/** The kinds of event the map takes; another (from a newer relay) is passed over, not refused. */
+const KINDS = new Set(["prompt", "reply", "tool", "compact"]);
 
 const cut = (v: unknown): Json | undefined => {
   if (v === undefined) return undefined;
@@ -109,17 +124,27 @@ export function checkBatches(params: unknown): RunBatch[] | string {
     if (typeof r.repo !== "string" || !r.repo || r.repo.length > 300) return "each run needs its repository";
     if (typeof r.client !== "string" || !TOOL.test(r.client)) return "each run needs its client";
     if (r.parent !== undefined && (typeof r.parent !== "string" || !RUN_ID.test(r.parent))) return "a parent is a run's id";
+    if (r.session !== undefined && (typeof r.session !== "string" || !RUN_ID.test(r.session))) return "a session is an MCP session's id";
     if (r.level !== "filtered" && r.level !== "full") return "level: filtered or full";
     if (!Array.isArray(r.events)) return "each run needs its events";
     events += r.events.length;
     for (const e of r.events) {
       if (!e || typeof e.time !== "string" || Number.isNaN(Date.parse(e.time))) return "each event needs its time";
-      if (e.kind !== "prompt" && e.kind !== "reply" && e.kind !== "tool") return "an event is a prompt, a reply or a tool";
+      if (typeof e.kind !== "string") return "each event needs its kind";
       if (e.kind === "tool" && (typeof e.tool !== "string" || !TOOL.test(e.tool))) return "a tool event needs its tool";
     }
   }
   if (events > EVENTS_MAX) return `at most ${EVENTS_MAX} events a call`;
   return runs as RunBatch[];
+}
+
+/** A compaction as the exchange keeps it (spec/exchange.ts, `compact`): what started it, and the context's tokens before and after. */
+export function compactOf(e: RunEvent): Json {
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
+  const before = n(e.tokens?.before);
+  const after = n(e.tokens?.after);
+  const tokens = { ...(before !== undefined ? { before } : {}), ...(after !== undefined ? { after } : {}) };
+  return { ...(typeof e.trigger === "string" && e.trigger ? { trigger: e.trigger.slice(0, 40) } : {}), ...(Object.keys(tokens).length ? { tokens } : {}) };
 }
 
 /** An event as the exchange keeps it: an act at its place. */
@@ -150,8 +175,18 @@ export interface Recorded {
   refused: string[];
 }
 
-/** Records each batch on the exchange. `person`: who the host says sent it. */
-export async function record(batches: RunBatch[], ex: { append: ExchangeAppend["append"]; read: ExchangeRead }, person?: string): Promise<Recorded> {
+/** Transcript runs linked to their MCP run since this server started: a later begin keeps the fact. */
+const linked = new Map<string, string>();
+
+/**
+ * Links a transcript run to the MCP session the relay named: the MCP run's
+ * id when that session is open here and `person`'s, after it was told which
+ * run carries its tokens; undefined otherwise.
+ */
+export type Link = (session: string, run: string, person: string | undefined) => Promise<string | undefined>;
+
+/** Records each batch on the exchange. `person`: who the host says sent it. `link`: the MCP sessions open here (index.ts). */
+export async function record(batches: RunBatch[], ex: { append: ExchangeAppend["append"]; read: ExchangeRead }, person?: string, link?: Link): Promise<Recorded> {
   const out: Recorded = { runs: 0, events: 0, refused: [] };
   for (const b of batches) {
     const first = (await ex.read.events(b.run, { limit: 1 })).items[0];
@@ -160,11 +195,22 @@ export async function record(batches: RunBatch[], ex: { append: ExchangeAppend["
       out.refused.push(b.run);
       continue;
     }
-    if (!b.events.length) continue;
+    const events = b.events.filter((e) => KINDS.has(e.kind));
+    if (!events.length) continue;
     // The run is named by its first prompt that says something, as a run from hooks is (a later begin says more).
-    const title = (first?.detail as { title?: unknown } | undefined)?.title || titled.has(b.run) ? undefined : b.events.filter((e) => e.kind === "prompt").map((e) => promptTitle(e.text ?? "")).find(Boolean);
+    const title = (first?.detail as { title?: unknown } | undefined)?.title || titled.has(b.run) ? undefined : events.filter((e) => e.kind === "prompt").map((e) => promptTitle(e.text ?? "")).find(Boolean);
     if (title) titled.add(b.run);
-    if (first && title) await ex.append({ run: b.run, time: b.events[0]!.time, direction: "from_agent", kind: "begin", plugin: "claude-code", detail: { ...(first.detail as object), title } as Json });
+    // Its MCP session's run, when the relay named one and it is this person's (issue #146).
+    const facts = ((first?.detail as { facts?: Record<string, Json> } | undefined)?.facts ?? {}) as Record<string, Json>;
+    // A subagent shares its session's MCP session: only the session's own run is linked.
+    const mcp = b.session && link && !b.parent ? await link(b.session, b.run, person) : undefined;
+    const relinked = mcp !== undefined && facts.mcp !== mcp;
+    if (mcp) linked.set(b.run, mcp);
+    if (first && (title || relinked)) {
+      const was = linked.get(b.run);
+      const detail = { ...(first.detail as object), ...(title ? { title } : {}), facts: { ...facts, ...(was ? { mcp: was } : {}) } };
+      await ex.append({ run: b.run, time: events[0]!.time, direction: "from_agent", kind: "begin", plugin: "claude-code", detail: detail as Json });
+    }
     if (!first) {
       const start: RunStart & { started: Time } = {
         run: b.run,
@@ -173,12 +219,17 @@ export async function record(batches: RunBatch[], ex: { append: ExchangeAppend["
         reaches: [],
         ...(b.parent ? { parent: b.parent } : {}),
         ...(title ? { title } : {}),
-        started: b.events[0]!.time,
-        facts: { remote: b.repo, source: "transcript", level: b.level, ...(b.branch ? { branch: b.branch.slice(0, 200) } : {}), ...(person ? { person } : {}) },
+        started: events[0]!.time,
+        facts: { remote: b.repo, source: "transcript", level: b.level, ...(b.branch ? { branch: b.branch.slice(0, 200) } : {}), ...(person ? { person } : {}), ...(mcp ? { mcp } : {}) },
       };
       await ex.append({ run: b.run, time: start.started, direction: "from_agent", kind: "begin", plugin: "claude-code", detail: start as unknown as Json });
     }
-    for (const e of b.events) {
+    for (const e of events) {
+      if (e.kind === "compact") {
+        await ex.append({ run: b.run, time: e.time, place: "compact", direction: "from_agent", kind: "compact", plugin: "claude-code", detail: compactOf(e) });
+        out.events++;
+        continue;
+      }
       const { place, act, detail } = actOf(e, b.level);
       await ex.append({ run: b.run, time: e.time, place, direction: "from_agent", kind: "act", plugin: "claude-code", act, ...(detail !== undefined ? { detail } : {}) });
       out.events++;

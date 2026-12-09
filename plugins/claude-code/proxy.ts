@@ -50,6 +50,8 @@ export interface ProxyOptions {
   poll?: number;
   /** Hears each message as it leaves for the map, and what comes back, as it crossed: the relay logs them (relay/traffic.ts). */
   wire?: (w: Wire) => void;
+  /** Hears the session the map gave (its `Mcp-Session-Id`), and which map, each time one is opened: the relay lists it (relay/sessions.ts). */
+  onSession?: (s: { map: string; id: string } | undefined) => void;
 }
 
 /** A message on its way to a map, or the answer back for it: the body as it came, or why none did. */
@@ -60,7 +62,7 @@ export type Wire =
 export const PROXY = { name: "archipelago", version: "0.1.0" };
 
 /** A proxy for one client: `handle` each message it sends; `close` when it goes. */
-export function proxy({ map, send, home = homeOf(), poll = 2000, missing: say, wire }: ProxyOptions) {
+export function proxy({ map, send, home = homeOf(), poll = 2000, missing: say, wire, onSession }: ProxyOptions) {
   let init: Msg | undefined;
   let session: string | undefined;
   let at: string | undefined;
@@ -104,6 +106,13 @@ export function proxy({ map, send, home = homeOf(), poll = 2000, missing: say, w
       },
       body: JSON.stringify(msg),
     });
+  /** The map's session id, as it was just given: heard by `onSession`. */
+  const opened = (id: string | undefined) => {
+    session = id;
+    try {
+      onSession?.(id && reach?.map ? { map: reach.map, id } : undefined);
+    } catch {}
+  };
   /** One message to the map; with `wire`, it and its answer are heard as they crossed, and the answer is read here whole. */
   const post = async (url: string, msg: Msg | Msg[], withSession: boolean): Promise<Response> => {
     if (!wire) return send1(url, msg, withSession);
@@ -134,7 +143,7 @@ export function proxy({ map, send, home = homeOf(), poll = 2000, missing: say, w
         session = undefined;
         const res = await post(url, init, false);
         if (!res.ok) return false;
-        session = res.headers.get("mcp-session-id") ?? undefined;
+        opened(res.headers.get("mcp-session-id") ?? undefined);
         await res.text();
         at = url;
         await post(url, { jsonrpc: "2.0", method: "notifications/initialized" }, true).then((r) => r.text()).catch(() => undefined);
@@ -197,7 +206,7 @@ export function proxy({ map, send, home = homeOf(), poll = 2000, missing: say, w
       if (msg.method === "initialize") {
         session = undefined;
         const res = await post(url, msg, false);
-        session = res.headers.get("mcp-session-id") ?? undefined;
+        opened(res.headers.get("mcp-session-id") ?? undefined);
         at = url;
         const out = (await res.json()) as Msg & { result?: { capabilities?: { tools?: object } } };
         // The proxy may tell the client its tools changed (a map that starts later).
