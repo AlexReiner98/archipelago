@@ -18,7 +18,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID, scryptSync } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { inClear } from "../../runtime/sqlite.ts";
@@ -75,39 +75,94 @@ function writePrivate(file: string, text: string): void {
   renameSync(tmp, file);
 }
 
-/** The system's root key: read where it is kept, made there the first time. */
-function systemRoot(keys: string, platform: NodeJS.Platform, make: boolean): Root {
-  const none = () => new Error("there is none yet, and this only reads it");
+/** How long one process may hold `<keys>/root.lock` before another takes it as left behind. */
+const LOCK_STALE_MS = 60_000;
+/** How long a process waits for the lock before it gives up. */
+const LOCK_WAIT_MS = 30_000;
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Runs `fn` holding `<keys>/root.lock`, made with exclusive create, so of
+ * several processes starting at once (two servers for two maps) one makes
+ * the root key and the others read it. A lock older than a minute was left
+ * by a process that died, and is taken.
+ */
+export function underRootLock<T>(keys: string, fn: () => T): T {
+  mkdirSync(keys, { recursive: true });
+  const lock = join(keys, "root.lock");
+  const until = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      closeSync(openSync(lock, "wx"));
+      break;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== "EEXIST" && code !== "EPERM" && code !== "EBUSY") throw err;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmSync(lock, { force: true });
+      } catch {}
+      if (Date.now() > until) throw new Error(`another process has held ${lock} for over ${LOCK_WAIT_MS / 1000} s`);
+      sleepSync(25);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    rmSync(lock, { force: true });
+  }
+}
+
+/** The system's root key where it is kept, or none. */
+function readSystemRoot(keys: string, platform: NodeJS.Platform): Root | undefined {
   if (platform === "win32") {
     const file = join(keys, "root.dpapi");
-    if (existsSync(file)) return { key: Buffer.from(dpapi("Unprotect", readFileSync(file, "utf8").trim()), "base64"), place: "windows" };
-    if (!make) throw none();
-    const key = randomBytes(32);
-    mkdirSync(keys, { recursive: true });
-    writePrivate(file, dpapi("Protect", key.toString("base64")) + "\n");
-    return { key, place: "windows" };
+    return existsSync(file) ? { key: Buffer.from(dpapi("Unprotect", readFileSync(file, "utf8").trim()), "base64"), place: "windows" } : undefined;
   }
   if (platform === "darwin") {
     try {
       const hex = run("security", ["find-generic-password", "-s", SERVICE, "-a", ACCOUNT, "-w"]);
       if (HEX.test(hex)) return { key: Buffer.from(hex, "hex"), place: "macos" };
     } catch {}
-    if (!make) throw none();
-    const key = randomBytes(32);
-    run("security", ["add-generic-password", "-s", SERVICE, "-a", ACCOUNT, "-l", "Archipelago root key", "-w", key.toString("hex"), "-U"]);
-    return { key, place: "macos" };
+    return undefined;
   }
   if (platform === "linux") {
     try {
       const hex = run("secret-tool", ["lookup", "service", SERVICE, "key", ACCOUNT]);
       if (HEX.test(hex)) return { key: Buffer.from(hex, "hex"), place: "linux" };
     } catch {}
-    if (!make) throw none();
-    const key = randomBytes(32);
-    run("secret-tool", ["store", "--label=Archipelago root key", "service", SERVICE, "key", ACCOUNT], key.toString("hex"));
-    return { key, place: "linux" };
+    return undefined;
   }
   throw new Error(`no key store on ${platform}`);
+}
+
+/** Makes a new root key and keeps it in the system's key store. Only under the root lock. */
+function makeSystemRoot(keys: string, platform: NodeJS.Platform): Root {
+  const key = randomBytes(32);
+  if (platform === "win32") {
+    writePrivate(join(keys, "root.dpapi"), dpapi("Protect", key.toString("base64")) + "\n");
+    return { key, place: "windows" };
+  }
+  if (platform === "darwin") {
+    run("security", ["add-generic-password", "-s", SERVICE, "-a", ACCOUNT, "-l", "Archipelago root key", "-w", key.toString("hex"), "-U"]);
+    return { key, place: "macos" };
+  }
+  run("secret-tool", ["store", "--label=Archipelago root key", "service", SERVICE, "key", ACCOUNT], key.toString("hex"));
+  return { key, place: "linux" };
+}
+
+/**
+ * The system's root key: read where it is kept, made there the first time.
+ * Making it holds the root lock and reads again first, so processes that
+ * start together all end with the one key, never each its own.
+ */
+function systemRoot(keys: string, platform: NodeJS.Platform, make: boolean): Root {
+  const found = readSystemRoot(keys, platform);
+  if (found) return found;
+  if (!make) throw new Error("there is none yet, and this only reads it");
+  return underRootLock(keys, () => readSystemRoot(keys, platform) ?? makeSystemRoot(keys, platform));
 }
 
 /**

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -25,7 +27,7 @@ import types from "../plugins/types/index.ts";
 import vault, { Keys } from "../plugins/vault/index.ts";
 import status from "../plugins/vault/status.ts";
 import { digestOf, open, sameStored, seal, squeeze, storeKey, unsqueeze } from "../plugins/vault/crypto.ts";
-import { openChain, outside, restoreRecovery, rootKey, writeRecovery } from "../plugins/vault/keys.ts";
+import { openChain, outside, restoreRecovery, rootKey, underRootLock, writeRecovery } from "../plugins/vault/keys.ts";
 import { lineOf, rowsOf, type Status } from "../plugins/vault/view.ts";
 import { dbKey, openMap, type MapDb } from "../plugins/vault/db.ts";
 import { folderState } from "../plugins/vault/pgfs.ts";
@@ -442,6 +444,47 @@ test("the root key from the system's key store: Windows keeps it as a DPAPI blob
     const b = rootKey({ keys, env });
     assert.ok(a.key.equals(b.key));
     assert.ok(statSync(join(keys, "root.dpapi")).size > 100);
+  } finally {
+    clean(keys);
+  }
+});
+
+test("the root lock: one holder at a time, released after, and a lock left by a dead process is taken", () => {
+  const keys = tmp();
+  try {
+    assert.equal(underRootLock(keys, () => existsSync(join(keys, "root.lock"))), true);
+    assert.equal(existsSync(join(keys, "root.lock")), false);
+    writeFileSync(join(keys, "root.lock"), "");
+    const old = new Date(Date.now() - 120_000);
+    utimesSync(join(keys, "root.lock"), old, old);
+    assert.equal(underRootLock(keys, () => 7), 7);
+    assert.throws(() => underRootLock(keys, () => { throw new Error("inside"); }), /inside/);
+    assert.equal(existsSync(join(keys, "root.lock")), false);
+  } finally {
+    clean(keys);
+  }
+});
+
+test("servers that start at once on a new machine all get the one root key, never each its own", { skip: process.platform !== "win32" }, async () => {
+  const keys = tmp();
+  const mod = new URL("../plugins/vault/keys.ts", import.meta.url).href;
+  const code = `import { rootKey } from ${JSON.stringify(mod)}; console.log(rootKey({ keys: process.argv[1], env: {} }).key.toString("hex"));`;
+  try {
+    const one = () =>
+      new Promise<string>((done, fail) => {
+        const env = { ...process.env };
+        delete env.ARCHIPELAGO_ROOT_KEY;
+        const p = spawn(process.execPath, ["--input-type=module", "-e", code, keys], { env, windowsHide: true });
+        let out = "";
+        let err = "";
+        p.stdout.on("data", (b) => (out += b));
+        p.stderr.on("data", (b) => (err += b));
+        p.on("close", (c) => (c === 0 ? done(out.trim()) : fail(new Error(err))));
+      });
+    const got = await Promise.all([one(), one(), one(), one()]);
+    assert.equal(new Set(got).size, 1, "every process reads the same key");
+    assert.ok(rootKey({ keys, env: {} as NodeJS.ProcessEnv }).key.equals(Buffer.from(got[0]!, "hex")));
+    assert.equal(existsSync(join(keys, "root.lock")), false);
   } finally {
     clean(keys);
   }
