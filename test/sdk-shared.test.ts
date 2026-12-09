@@ -23,6 +23,8 @@ import items from "../plugins/items/index.ts";
 import links from "../plugins/links/index.ts";
 import record from "../plugins/record/index.ts";
 import types from "../plugins/types/index.ts";
+import actor from "../plugins/actor/index.ts";
+import share from "../plugins/share/index.ts";
 import work from "../plugins/work/index.ts";
 import server from "../plugins/bridge/server.ts";
 import remote, { SHARED_KEYS, type BoxCheck } from "../sdk/remote.ts";
@@ -219,6 +221,82 @@ test("an action asked of a plugin at a distance for a person: what it calls back
   const own = await jot(ctx.intercept({ actor: AGENT }));
   assert.ok(own.ok, JSON.stringify(own));
   assert.equal((own.output as unknown as { for?: Actor }).for, undefined);
+});
+
+test("an action asked of a plugin at a distance by a person's token agent reads what that agent sees: what it filed before, it finds again", async (t) => {
+  let port = 0;
+  const OLIVE: Actor = { id: "person:olive@example.org", kind: "person" };
+  const SYNC: Actor = { id: "books-sync:olive@example.org", kind: "agent" };
+  const AGENT: Actor = { id: "agent:plugin/me/tally", kind: "agent" };
+  const modules: Record<string, Plugin> = { graph, action, types, work, record, actor, links, items, share, stub, probe, bridge: server as Plugin };
+  const rt = new Runtime();
+  const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length, -3)] }) });
+  await loader.apply([
+    ...["graph", "action", "types", "work", "record", "actor", "links", "items", "stub", "probe"].map((id) => ({ id, plugin: `${id}.ts` })),
+    // A map that enforces sight: Olive owns it, and no one else sees what isn't theirs.
+    { id: "share", plugin: "share.ts", config: { owners: [OLIVE.id] } },
+    { id: "bridge", plugin: "bridge.ts", config: { port: 0, onListen: (p: number) => (port = p), plugins: { wait: 5000 } } },
+  ]);
+  await rt.settle();
+  t.after(() => loader.apply([]));
+  const url = `http://127.0.0.1:${port}/`;
+  // The plugin's side: reads through the bridge's /call as its agent, naming the ask it answers, as the bridge client does.
+  const calls: Plugin = {
+    id: "calls",
+    apply(c: Context) {
+      c.provide("graph.read", () => ({
+        of: async (type: string) => {
+          const a = asking();
+          const r = await (await fetch(url + "call", { method: "POST", body: JSON.stringify({ key: "graph.read", method: "of", args: [type], actor: AGENT, ...(a ? { ask: a } : {}) }) })).json();
+          if (r.error) throw new Error(r.error);
+          return r.value;
+        },
+      }));
+    },
+  };
+  // Files a work item once: it reads every one first, as Books reads every sale before it files one, and writes as its answer.
+  const tally: Plugin = {
+    id: "tally",
+    inject: ["action.register", "graph.read"],
+    apply(c: Context) {
+      const g = c.get<GraphRead>("graph.read");
+      c.get<ActionRegister>("action.register").register({
+        name: "tally.file",
+        title: "File the sale once",
+        input: { type: "object" },
+        run: async (_input: unknown, call: ActionContext) => {
+          const seen = (await g.of("work")).items.filter((i) => i.fields.title === "Sale 1").length;
+          if (!seen) call.write([["+", "i_sale1", "type", "work"], ["+", "i_sale1", "title", "Sale 1"], ["+", "i_sale1", "status", "current"]]);
+          return { seen };
+        },
+      });
+    },
+  };
+  const away = new Runtime();
+  const theirs: Record<string, Plugin> = { remote: remote as Plugin, tally, calls };
+  const plugin = new Loader(away, { base: BASE, import: async (u) => ({ default: theirs[u.slice(BASE.length, -3)] }) });
+  await plugin.apply([{ id: "calls", plugin: "calls.ts" }, { id: "remote", plugin: "remote.ts", config: { url, name: "tally", closed: () => {} } }, { id: "tally", plugin: "tally.ts" }]);
+  await away.settle();
+  t.after(() => plugin.apply([]));
+  const ctx = loader.fiber("probe")!.ctx;
+  for (let i = 0; i < 250 && !ctx.get<ActionList>("action.list").list().some((a) => a.name === "tally.file"); i++) await new Promise((r) => setTimeout(r, 20));
+  const invoke = (who: Actor, name: string, input: Json = {}) =>
+    ctx.intercept({ actor: who }).get<ActionInvoke>("action.invoke").invoke({ action: name, input, authority: { of: who.kind === "person" ? "human" : "agent", basis: "a test" }, reason: "a test" });
+
+  // Olive lends her token's agent her rights, as her first call through the host does (share.agent).
+  const lent = await invoke(OLIVE, "share.agent", { client: "books-sync" });
+  assert.ok(lent.ok, JSON.stringify(lent));
+  // The agent files the sale through the map: none seen yet, so it is filed, and credited to the agent.
+  const first = await invoke(SYNC, "tally.file");
+  assert.ok(first.ok, JSON.stringify(first));
+  assert.deepEqual(first.output, { seen: 0 });
+  // Asked again the same way, the plugin reads it back with the agent's sight, so it files nothing twice.
+  const again = await invoke(SYNC, "tally.file");
+  assert.ok(again.ok, JSON.stringify(again));
+  assert.deepEqual(again.output, { seen: 1 });
+  // Its own agent, asking on its own, has only its own sight: the sale isn't its own, so it doesn't see it.
+  const own = await invoke(AGENT, "tally.file");
+  assert.ok(!own.ok || (own.output as { seen: number }).seen === 0, JSON.stringify(own));
 });
 
 // ---------------------------------------------------------------- a test map, as a team's map holds a plugin

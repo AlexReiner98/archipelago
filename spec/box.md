@@ -59,8 +59,12 @@ Messages, with `postMessage`, each carrying `channel: "archipelago.box"`
   they made it. An action the plugin runs at a distance, asked for a
   person, is for them too while the plugin answers it: the ask names
   them, and each call the plugin makes back naming the ask (`/call`'s
-  `ask: { stream, ask }`, while it waits for its answer) is for them. What
-  the plugin does on its own, outside any call, is its agent's alone. So a
+  `ask: { stream, ask }`, while it waits for its answer) is for them.
+  Asked by an actor for no one else (a person, or another agent, such as
+  a person's AI client or a script with their token), it is for that
+  actor: the plugin reads back with that agent's sight, what it was lent
+  and what it made. What the plugin does on its own, outside any call,
+  is its agent's alone, and so is an ask its own agent makes. So a
   plugin a person uses may see what they see, during that use: installing
   it means trusting it with that ([trust](../guide/trust.md)). On a map
   that enforces nothing, everyone sees everything, and nothing changes.

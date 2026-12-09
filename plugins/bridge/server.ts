@@ -242,7 +242,7 @@ const bridge: Plugin<BridgeConfig> = {
       who ? ctx.intercept({ [META.actor]: who, ...(forWhom ? { [META.for]: forWhom } : {}) }) : as;
     /**
      * Who an agent's `/call` is for (box, edition 24): `for: "page"`, the person at the page (a plugin's view, as the
-     * page host sends it); `ask: { stream, ask }`, the person an open ask to a plugin at a distance is for (its run,
+     * page host sends it); `ask: { stream, ask }`, whom an open ask to a plugin at a distance is for (its run,
      * reading the map back). Only with an agent: a person's call is their own.
      */
     const forCall = (msg: { for?: unknown; ask?: unknown }, who: Actor | undefined, person: Actor | undefined): Actor | { error: string } | undefined => {
@@ -255,7 +255,9 @@ const bridge: Plugin<BridgeConfig> = {
       }
       const a = msg.ask as { stream?: unknown; ask?: unknown } | null;
       const f = a && typeof a === "object" ? remote?.forAsk(a.stream, a.ask) : undefined;
-      return f ?? { error: "ask: no such ask is waiting for its answer, or it is for no one" };
+      if (!f) return { error: "ask: no such ask is waiting for its answer, or it is for no one" };
+      // Asked by the very agent that calls back (its plugin's own, on its own): its own work, for no one.
+      return f.id === who.id ? undefined : f;
     };
     ctx.provide(SERVE, (_caller, from): BridgeServe => ({
       serve: (key, cap, sync) => {
