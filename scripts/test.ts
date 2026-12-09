@@ -41,7 +41,7 @@ const rel = (p: string) => relative(root, p).split(sep).join("/");
 const COVERS = join(root, "test", "covers.json");
 const TIMES = join(root, "test", "times.json");
 /** A change to one of these can break any test: every file runs. */
-const EVERY = ["package.json", "package-lock.json", ".npmrc", "tsconfig.json", "scripts/test.ts"];
+const EVERY = ["package.json", "package-lock.json", ".npmrc", "tsconfig.json", "scripts/test.ts", "scripts/test-times.ts"];
 /** Read by tests, never run: what reads the tree, or names it, covers them. */
 const READ_ONLY = /\.md$|^\.github\/|^LICENSE$/;
 const AT = Math.max(4, availableParallelism());
