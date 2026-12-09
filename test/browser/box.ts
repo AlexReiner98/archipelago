@@ -1,6 +1,7 @@
 /**
  * Fixture page for test/box-browser.test.ts: the real box host in the real
- * browser runtime, filling the region `right` with the probe box. The page
+ * browser runtime, filling the region `right` with the probe box and `left`
+ * with the one that compiles WebAssembly. The page
  * holds a cookie and a storage key the box must not reach, and says what it
  * sees of the frame to the test's bridge (`/report`).
  */
@@ -18,7 +19,7 @@ await startBrowser({
     { id: "here", plugin: "plugins/here/index.ts" },
     { id: "renderer", plugin: "plugins/renderer/index.ts" },
     { id: "regions", plugin: "test/browser/plugins/regions.ts" },
-    { id: "box-probe", plugin: "plugins/box/host.ts", config: { plugin: "probe", boxes: [{ name: "probe", slot: "right", title: "Probe", src: "box/probe.html" }], origin: q.get("box"), bridge } },
+    { id: "box-probe", plugin: "plugins/box/host.ts", config: { plugin: "probe", boxes: [{ name: "probe", slot: "right", title: "Probe", src: "box/probe.html" }, { name: "compile", slot: "left", title: "Compile", src: "box/compile.html", wasm: true }], origin: q.get("box"), bridge } },
   ],
 });
 

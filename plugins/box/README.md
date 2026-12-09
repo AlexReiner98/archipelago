@@ -34,7 +34,10 @@ shows each person what they may see, and changes only what they may.
   folders' files on an origin of their own, three ports above the page
   ([app/server.ts](../../app/server.ts)), each with `boxPolicy`: a
   sandbox even when opened on its own, no network, framed only by the
-  page's origins. Nothing outside a folder. A folder with boxes and no
+  page's origins. A box that declares `"wasm": true` has its page served
+  with `boxPolicy(ancestors, { wasm: true })`, so it may compile
+  WebAssembly (`wasm` in its config, `wasmBoxes` in runtime/folders.ts;
+  [spec/box.md](../../spec/box.md) "WebAssembly"). Nothing outside a folder. A folder with boxes and no
   `page` entries isn't served on the page's origin at all.
 - [frame.ts](frame.ts), the box's side, at `/@box/frame.js`: `call` and
   `invoke`, the tokens set on the box's root as they come (firing

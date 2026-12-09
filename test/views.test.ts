@@ -210,6 +210,10 @@ test("sources: a folder's plugin is that folder's, a box is its plugin's with th
   assert.deepEqual(from({ plugin: "box", name: "jobs" }), { name: "job-search", repo: "acme/job-search" });
   assert.deepEqual(from({ plugin: "box", name: "probe" }), { name: "probe" }, "a box host with no repo");
   assert.equal(from({ plugin: "box", name: "other" }), undefined, "a box no host names");
+  // A box that declares `wasm` (spec/box.md, edition 25): its view says it runs WebAssembly.
+  const typst = sources([{ id: "box-typst", plugin: "plugins/box/host.ts", config: { plugin: "typst", boxes: [{ name: "doc", slot: "center", src: "box/doc.html", wasm: true }, { name: "list", slot: "center", src: "box/list.html" }] } }], [{ id: "box-typst", plugin: "box" }]);
+  assert.deepEqual(typst({ plugin: "box", name: "doc" }), { name: "typst", wasm: true });
+  assert.deepEqual(typst({ plugin: "box", name: "list" }), { name: "typst" });
 });
 
 test("groups: built in first, then one group per plugin that added views, each named in words", () => {

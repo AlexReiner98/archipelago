@@ -67,7 +67,9 @@ own.
   loaded from a plugin folder (`/ext/<name>/`, an app on a hosted map, a
   folder of one's own) is that folder's; a box's fill is its box host's,
   as the plugin in `config.plugin`, with `config.repo` when given. Every
-  other fill is built in. A saved view is its center fill's.
+  other fill is built in. A saved view is its center fill's. A box that
+  declares `wasm` ([spec/box.md](../../spec/box.md) "WebAssembly") says
+  "It runs WebAssembly" after its plugin, on its line and its group's.
 - **The hash** names the view shown (`#map`, `#i_…`), so a link opens it.
   An older `#map/map` link opens that kind.
   Each view picked is a history entry of its own, so the browser's Back

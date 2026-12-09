@@ -16,6 +16,10 @@
  * `Origin: null`. They are a box's own files, public to the box. The guard
  * answers this server's Host only (runtime/guard.ts), and an Origin that is
  * `null` or one of the page's.
+ *
+ * A box that declares `wasm` (edition 25) has its page, and only its page,
+ * served with `boxPolicy(ancestors, { wasm: true })`: a document's policy is
+ * what its scripts run under.
  */
 import { readFile, stat } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -35,6 +39,8 @@ export interface BoxServerConfig {
   folders: Record<string, string>;
   /** The page's origins: the only ones that may frame a box. */
   ancestors: string[];
+  /** The boxes that compile WebAssembly: a folder's name to their `src` (runtime/folders.ts `wasmBoxes`). */
+  wasm?: Record<string, string[]>;
   /** More Host values answered (runtime/guard.ts). */
   hosts?: string[];
   onListen?: (port: number) => void;
@@ -77,6 +83,8 @@ const boxServer: Plugin<BoxServerConfig> = {
   async apply(ctx: Context, config: BoxServerConfig) {
     const folders = new Map(Object.entries(config.folders ?? {}).map(([name, dir]) => [name, resolve(dir)]));
     const policy = boxPolicy(config.ancestors ?? []);
+    const wasmPolicy = boxPolicy(config.ancestors ?? [], { wasm: true });
+    const wasm = new Set(Object.entries(config.wasm ?? {}).flatMap(([name, srcs]) => srcs.map((src) => `/${name}/${src.replaceAll("\\", "/")}`)));
     const access = { hosts: config.hosts, origins: ["null", ...(config.ancestors ?? [])] };
     const server = createServer(async (req, res) => {
       if (refuse(req, res, access)) return;
@@ -120,7 +128,7 @@ const boxServer: Plugin<BoxServerConfig> = {
         if (!(await stat(file)).isFile()) return no(404);
         let body: string | Buffer = await readFile(file);
         if (ext === ".ts") body = stripTypeScriptTypes(body.toString("utf8"), { mode: "strip" });
-        res.writeHead(200, { ...head, "content-type": type });
+        res.writeHead(200, { ...head, "content-type": type, ...(wasm.has(path) ? { "content-security-policy": wasmPolicy } : {}) });
         res.end(req.method === "HEAD" ? undefined : body);
       } catch {
         no(404);

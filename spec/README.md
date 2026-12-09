@@ -41,6 +41,10 @@ Edition 3 adds the place `compact` and the person's acts, `decision` and
 `notice` ([agent](agent.md)). Edition 4 says a node's same words once per
 context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 ([agent](agent.md)), and the read side of profiles ([profile](profile.md)).
+Edition 25, proposed and not accepted yet (#164), lets a box opt in to
+WebAssembly ([box](box.md) "WebAssembly"): a box that says `"wasm": true`
+is served with `'wasm-unsafe-eval'` in its `script-src`, and nothing else
+changes; the views menu says the view runs it.
 Edition 24, proposed and not accepted yet (#160), makes a box's call for
 the person at the page ([box](box.md)): a plugin used from its view acts
 for them, with their sight and rights, and a change set names them as

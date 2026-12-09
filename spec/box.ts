@@ -1,6 +1,6 @@
 /**
  * box: a plugin's page code the map doesn't trust, in a sandboxed frame.
- * Edition 14, proposed. See box.md.
+ * Edition 14, proposed; `wasm` edition 25 (#164). See box.md.
  *
  * A box is not a capability: nothing is injected. It is a format, like a
  * frame or a change set: what a page host puts around a box, and the
@@ -26,12 +26,17 @@ export const SANDBOX = "allow-scripts";
  * leaves the frame no network of its own, so the messages are its one
  * way out; script, style, picture and font come from the box's own
  * server, styles inline too.
+ *
+ * `wasm` (edition 25, #164): a box that declares it (`BoxDef.wasm`) may
+ * also compile WebAssembly (`'wasm-unsafe-eval'` in `script-src`), and
+ * nothing else changes. It allows no JS `eval`; the module runs with only
+ * the imports the box's own script hands it, and it still has no network.
  */
-export function boxPolicy(ancestors: readonly string[]): string {
+export function boxPolicy(ancestors: readonly string[], opts: { wasm?: boolean } = {}): string {
   return [
     `sandbox ${SANDBOX}`,
     "default-src 'none'",
-    "script-src 'self'",
+    opts.wasm ? "script-src 'self' 'wasm-unsafe-eval'" : "script-src 'self'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self'",
@@ -54,6 +59,11 @@ export interface BoxDef {
   title?: string;
   /** Shown only while `here` matches (FillDef `when`). */
   when?: Record<string, Json>;
+  /**
+   * It compiles WebAssembly (edition 25, #164): its page is served with
+   * `boxPolicy(ancestors, { wasm: true })`. The views menu says so.
+   */
+  wasm?: boolean;
 }
 
 /** Who a box acts as: the plugin (its folder's name), an agent, never the person at the page. */
