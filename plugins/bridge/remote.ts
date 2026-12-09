@@ -23,7 +23,7 @@ import { randomUUID } from "node:crypto";
 import type { ActionContext, ActionRegister } from "../../spec/action.ts";
 import { hinted } from "../../spec/action.ts";
 import type { Fact, Proposed } from "../../spec/changeset.ts";
-import type { Dispose, Json } from "../../spec/common.ts";
+import type { Actor, Dispose, Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
 import { LIMIT_MAX, type GraphRead, type GraphStage } from "../../spec/graph.ts";
 import { capabilities } from "../../spec/index.ts";
@@ -45,7 +45,7 @@ export interface RemoteConfig {
 
 /** What the map asks a remote, down its stream. */
 type Asked =
-  | { kind: "action"; name: string; input: Json; actor: Json; authority: Json; reason: string }
+  | { kind: "action"; name: string; input: Json; actor: Json; for?: Json; authority: Json; reason: string }
   | { kind: "check"; name: string; change: Proposed };
 export type Ask = Asked & { ask: number };
 
@@ -66,6 +66,8 @@ interface Remote {
   fiber: Fiber;
   ctx: Promise<Context>;
   asks: Map<number, (a: Answer | undefined) => void>;
+  /** The person each open action ask is for (box, edition 24): a call the remote makes naming it is for them too. */
+  fors: Map<number, Actor>;
   added: Map<number, Dispose>;
   n: number;
 }
@@ -73,21 +75,27 @@ interface Remote {
 const isFact = (f: unknown): f is Fact =>
   Array.isArray(f) && f.length === 4 && (f[0] === "+" || f[0] === "-") && typeof f[1] === "string" && typeof f[2] === "string";
 
+/** The person a call is made for: the one its actor acts for, else its actor when that is a person. */
+export const forOf = (caller: { actor?: Actor; for?: Actor }): Actor | undefined =>
+  caller.for ?? (caller.actor?.kind === "person" ? caller.actor : undefined);
+
 /** The remote plugins of one bridge, by the stream each came on. */
 export function remotes(bridge: Context, config: RemoteConfig, push: (stream: string, value: unknown) => boolean) {
   const wait = Math.min(Math.max(Number(config.wait ?? 3000) || 3000, 1), 30000);
   const byStream = new Map<string, Remote>();
 
-  const ask = (stream: string, r: Remote, msg: Asked): Promise<Answer | undefined> =>
+  const ask = (stream: string, r: Remote, msg: Asked, person?: Actor): Promise<Answer | undefined> =>
     new Promise((ok) => {
       const n = ++r.n;
       const timer = setTimeout(() => done(undefined), wait);
       const done = (a: Answer | undefined) => {
         clearTimeout(timer);
         r.asks.delete(n);
+        r.fors.delete(n);
         ok(a);
       };
       r.asks.set(n, done);
+      if (person) r.fors.set(n, person);
       if (!push(stream, { ...msg, ask: n })) done(undefined);
     });
 
@@ -109,6 +117,15 @@ export function remotes(bridge: Context, config: RemoteConfig, push: (stream: st
   };
 
   return {
+    /**
+     * Who a remote's call naming an open ask is for (box, edition 24): the person the ask was made for, while it waits
+     * for its answer. Undefined for an ask that isn't open on that stream, or was made for no person.
+     */
+    forAsk(stream: unknown, n: unknown): Actor | undefined {
+      const r = typeof stream === "string" ? byStream.get(stream) : undefined;
+      return r && typeof n === "number" && r.asks.has(n) ? r.fors.get(n) : undefined;
+    },
+
     /** `POST /plugin { stream, id }`: connects a plugin at a distance on that stream. */
     async connect(stream: string, id: unknown): Promise<void> {
       if (byStream.has(stream)) throw new Error(`a plugin is connected on this stream already: ${byStream.get(stream)!.id}`);
@@ -117,7 +134,7 @@ export function remotes(bridge: Context, config: RemoteConfig, push: (stream: st
       let ready!: (c: Context) => void;
       const ctx = new Promise<Context>((ok) => (ready = ok));
       const child: Plugin = { id, about: "A plugin at a distance, connected through the bridge.", inject: REMOTE_INJECT, apply: (c) => void ready(c) };
-      const r: Remote = { id, fiber: bridge.plugin(child), ctx, asks: new Map(), added: new Map(), n: 0 };
+      const r: Remote = { id, fiber: bridge.plugin(child), ctx, asks: new Map(), fors: new Map(), added: new Map(), n: 0 };
       byStream.set(stream, r);
       const timer = new Promise<undefined>((ok) => setTimeout(ok, wait, undefined));
       if (!(await Promise.race([ctx, timer]))) {
@@ -151,7 +168,8 @@ export function remotes(bridge: Context, config: RemoteConfig, push: (stream: st
           ...(typeof def?.readOnly === "boolean" ? { readOnly: def.readOnly } : {}),
           ...(typeof def?.destructive === "boolean" ? { destructive: def.destructive } : {}),
           async run(input: Json, actx: ActionContext) {
-            const a = await ask(stream, r, { kind: "action", name, input, actor: (actx.caller.actor ?? null) as Json, authority: actx.authority as unknown as Json, reason: actx.reason });
+            const person = forOf(actx.caller);
+            const a = await ask(stream, r, { kind: "action", name, input, actor: (actx.caller.actor ?? null) as Json, ...(person ? { for: person as unknown as Json } : {}), authority: actx.authority as unknown as Json, reason: actx.reason }, person);
             if (!a) throw new Refused({ code: "bridge.no_answer", message: `${id} didn't answer ${name} within ${wait} ms.`, by: { plugin: id } });
             if (a.refuse !== undefined) throw new Refused({ code: "bridge.refused", message: `${id}: ${String(a.refuse).slice(0, 500)}`, by: { plugin: id } });
             if (a.facts !== undefined) {

@@ -21,7 +21,7 @@
  *
  * Isomorphic: no Node or DOM imports, so the browser runs the same file.
  */
-import type { Actor, Caller, Dispose, PluginId } from "../spec/common.ts";
+import type { Actor, Caller, CallerFor, Dispose, PluginId } from "../spec/common.ts";
 import { META, byPosition } from "../spec/common.ts";
 import type { EffectDef } from "../spec/effect.ts";
 
@@ -69,12 +69,14 @@ export type Serve<T = unknown> = (caller: Called, from: Context) => T;
  * spec yet (a candidate for its next edition, with spec/agent.md "Who a call
  * is for"); `caller.actor` is unchanged by it.
  */
-export type Called = Caller & { readonly as: string };
+export type Called = CallerFor & { readonly as: string };
 
 /** What a call carries down to the calls it makes: its runtime, actor and run. */
 interface Scope {
   runtime: Runtime;
   actor?: Actor;
+  /** The person the call is made for, when the actor acts for one (box, edition 24). */
+  for?: Actor;
   run?: string;
 }
 interface Carrier {
@@ -309,7 +311,7 @@ export class Context {
     if (!this.served.has(b.id)) {
       const value = b.serve(this.caller(b.key), this);
       // An intercepted context that names someone: its calls carry them down.
-      const names = this.intercepted && (META.actor in this.meta.all || META.run in this.meta.all || META.actor in (this.meta.keys[b.key] ?? {}));
+      const names = this.intercepted && (META.actor in this.meta.all || META.for in this.meta.all || META.run in this.meta.all || META.actor in (this.meta.keys[b.key] ?? {}) || META.for in (this.meta.keys[b.key] ?? {}));
       this.served.set(b.id, names ? carried(value, (fn) => this.enter(fn, b.key)) : value);
     }
     return this.served.get(b.id);
@@ -326,7 +328,9 @@ export class Context {
     const read = (name: string) => (own && name in own ? own[name] : this.meta.all[name]);
     const actor = read(META.actor) as Actor | undefined;
     const run = read(META.run) as string | undefined;
-    return carrier.run({ runtime: this.runtime, ...(actor ? { actor } : {}), ...(run ? { run } : {}) }, fn);
+    // A context that names its own actor and no one it acts for acts for no one, whatever the call it began in did.
+    const f = (read(META.for) as Actor | undefined) ?? (actor ? undefined : this.runtime.actingFor());
+    return carrier.run({ runtime: this.runtime, ...(actor ? { actor } : {}), ...(f ? { for: f } : {}), ...(run ? { run } : {}) }, fn);
   }
 
   /**
@@ -348,9 +352,17 @@ export class Context {
       get run() {
         return read(META.run) as string | undefined;
       },
+      get for() {
+        const f = read(META.for) as Actor | undefined;
+        if (f) return f;
+        return read(META.actor) ? undefined : ctx.runtime.actingFor();
+      },
       get as() {
+        const f = read(META.for) as Actor | undefined;
+        if (f) return f.id;
         const own = read(META.actor) as Actor | undefined;
-        return own?.id ?? ctx.runtime.acting()?.id ?? `plugin:${ctx.fiber.plugin.id}`;
+        if (own) return own.id;
+        return ctx.runtime.actingFor()?.id ?? ctx.runtime.acting()?.id ?? `plugin:${ctx.fiber.plugin.id}`;
       },
       get position() {
         return ctx.fiber.position();
@@ -656,6 +668,12 @@ export class Runtime {
   acting(): Actor | undefined {
     const s = carrier.getStore();
     return s && s.runtime === this ? s.actor : undefined;
+  }
+
+  /** The person the call running now is made for, when its actor acts for one (box, edition 24). */
+  actingFor(): Actor | undefined {
+    const s = carrier.getStore();
+    return s && s.runtime === this ? s.for : undefined;
   }
 
   bind(b: Binding): void {

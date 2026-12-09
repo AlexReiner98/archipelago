@@ -138,12 +138,15 @@ test("the provider is told who calls: plugin, actor and run, as, position", asyn
       ctx.get<{ ask(): void }>("demo.who").ask();
       const run = ctx.intercept({ actor: { id: "e_agent", kind: "agent" }, run: "e_run1" });
       run.get<{ ask(): void }>("demo.who").ask();
+      // An agent for a person (box, edition 24): the agent acts, the call is for the person.
+      ctx.intercept({ actor: { id: "e_agent", kind: "agent" }, for: { id: "e_pat", kind: "person" } }).get<{ ask(): void }>("demo.who").ask();
     },
   });
   await rt.settle();
   assert.deepEqual(seen, [
-    { plugin: "asker", actor: undefined, run: undefined, as: "plugin:asker", position: [1] },
-    { plugin: "asker", actor: { id: "e_agent", kind: "agent" }, run: "e_run1", as: "e_agent", position: [1] },
+    { plugin: "asker", actor: undefined, run: undefined, for: undefined, as: "plugin:asker", position: [1] },
+    { plugin: "asker", actor: { id: "e_agent", kind: "agent" }, run: "e_run1", for: undefined, as: "e_agent", position: [1] },
+    { plugin: "asker", actor: { id: "e_agent", kind: "agent" }, run: undefined, for: { id: "e_pat", kind: "person" }, as: "e_pat", position: [1] },
   ]);
 });
 

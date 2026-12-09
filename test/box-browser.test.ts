@@ -36,7 +36,7 @@ const browser = [
 
 test("a box in a real browser: draws, reads, acts as the plugin, has the tokens, and reaches nothing of the page", { skip: !browser && "no Chrome or Edge here", timeout: 150000 }, async () => {
   // The test's bridge: records each call and what the page reports.
-  const calls: { key: string; method: string; args: unknown[]; actor?: unknown }[] = [];
+  const calls: { key: string; method: string; args: unknown[]; actor?: unknown; for?: unknown }[] = [];
   const reports: Record<string, unknown>[] = [];
   let heard: () => void = () => {};
   const both = new Promise<void>((ok) => (heard = () => reports.length === 1 && calls.some((c) => c.args[0]?.[0 as never] === "report") && ok()));
@@ -88,11 +88,9 @@ test("a box in a real browser: draws, reads, acts as the plugin, has the tokens,
     assert.match(String(seen.height), /^\d+px$/);
     assert.equal(seen.inside, "blocked");
 
-    // The box: every call as the plugin. The host's own reads as the person at the page (edition 23, seen by both)
-    // are the same ids again, by graph.read get, and nothing else.
-    const own = calls.filter((c) => c.actor === undefined);
-    for (const c of calls) if (c.actor !== undefined) assert.deepEqual(c.actor, { id: "box:probe", kind: "agent" });
-    assert.ok(own.length > 0 && own.every((c) => c.key === "graph.read" && c.method === "get" && JSON.stringify(c.args) === JSON.stringify([["i_1"]])), JSON.stringify(own));
+    // The box: every call as the plugin, for the person at the page (edition 24), and no other call.
+    assert.ok(calls.length > 0);
+    for (const c of calls) assert.deepEqual([c.actor, c.for], [{ id: "box:probe", kind: "agent" }, "page"], JSON.stringify(c));
     const invoked = calls.find((c) => c.key === "action.invoke")!;
     assert.deepEqual((invoked.args[0] as { authority: unknown }).authority, { of: "agent", basis: "a person told me" });
     const said = JSON.parse((calls.find((c) => (c.args[0] as string[])[0] === "report")!.args[0] as string[])[1]!);

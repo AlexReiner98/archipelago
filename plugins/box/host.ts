@@ -2,11 +2,10 @@
  * The page host of boxes (spec/box.md): fills each box's slot with a
  * sandboxed frame from the box server's origin, and answers its messages.
  * A message is a box's by the window it came from, never by what it says.
- * Calls go to the bridge as the plugin (`boxActor`), never as the person at
- * the page; only `BOX_CALLS` pass. A read gives only what the person at the
- * page sees too (edition 23, `seenBoth`): the host reads the same ids again
- * as them, which they may do anyway. The tokens go to each frame on `ready`
- * and whenever they change.
+ * Calls go to the bridge as the plugin (`boxActor`) for the person at the
+ * page (edition 24): their sight and rights apply, and the plugin is
+ * credited with what it makes. Only `BOX_CALLS` pass. The tokens go to each
+ * frame on `ready` and whenever they change.
  *
  * One entry of this plugin per plugin folder that declares boxes
  * (runtime/folders.ts `boxEntries`), with the bridge's address added by the
@@ -50,28 +49,8 @@ export interface BoxHostConfig {
   version?: string | number;
 }
 
-/** Calls the map as an actor, or as the person at the page (no actor): what the host hands a box's calls to. */
-export type CallAs = (actor: Actor | undefined, key: string, method: string, args: Json[]) => Promise<Json>;
-
-type Row = { id?: unknown } | null;
-
-/**
- * A read the plugin made, cut to what the person at the page sees too (edition 23): its items' ids read again as
- * the person, and each they don't get back taken out (`get` keeps its place as `null`, as a missing id does; a page's
- * `next` stays, so a page may come back shorter than asked). On a map where everyone sees everything it changes
- * nothing. Exported for its test.
- */
-export async function seenBoth(method: string, value: Json, call: CallAs): Promise<Json> {
-  const rows = (method === "get" ? value : (value as { items?: Json } | null)?.items) as Row[] | undefined;
-  if (!Array.isArray(rows)) return value;
-  const ids = [...new Set(rows.flatMap((r) => (r && typeof r.id === "string" ? [r.id] : [])))];
-  if (!ids.length) return value;
-  const theirs = (await call(undefined, "graph.read", "get", [ids])) as Row[] | null;
-  const seen = new Set((Array.isArray(theirs) ? theirs : []).flatMap((r) => (r && typeof r.id === "string" ? [r.id] : [])));
-  const kept = (r: Row) => !!r && typeof r.id === "string" && seen.has(r.id);
-  if (method === "get") return rows.map((r) => (kept(r) ? r : null)) as Json;
-  return { ...(value as Record<string, Json>), items: rows.filter(kept) as Json };
-}
+/** Calls the map as an actor for the person at the page (edition 24): what the host hands a box's calls to. */
+export type CallAs = (actor: Actor, key: string, method: string, args: Json[]) => Promise<Json>;
 
 /**
  * Answers one message from a box, or undefined when it is no call: what
@@ -93,17 +72,16 @@ export async function answer(plugin: string, msg: unknown, call: CallAs): Promis
     args = [{ ...(inv as Record<string, Json>), authority: { of: "agent", basis } }];
   }
   try {
-    const value = await call(boxActor(plugin), m.key, m.method, args);
-    return { ...at, value: m.key === "graph.read" ? await seenBoth(m.method, value, call) : value };
+    return { ...at, value: await call(boxActor(plugin), m.key, m.method, args) };
   } catch (err) {
     const refusal = (err as { refusal?: Json }).refusal;
     return { ...at, error: (err as Error).message ?? String(err), ...(refusal ? { refusal } : {}) };
   }
 }
 
-/** The bridge's `/call`, naming the actor (plugins/bridge/server.ts `agentActor`); with none, as the person at the page. */
+/** The bridge's `/call`, naming the actor (plugins/bridge/server.ts `agentActor`), for the person at the page (`for: "page"`). */
 export const bridgeCall = (bridge: string, f: typeof fetch = fetch): CallAs => async (actor, key, method, args) => {
-  const res = await f(bridge + "call", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, method, args, ...(actor ? { actor } : {}) }) });
+  const res = await f(bridge + "call", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, method, args, actor, for: "page" }) });
   const out = (await res.json()) as { value?: Json; error?: string; refusal?: Json };
   if (out.error !== undefined) throw Object.assign(new Error(out.error), out.refusal ? { refusal: out.refusal } : {});
   return out.value ?? null;

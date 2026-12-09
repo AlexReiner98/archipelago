@@ -5,7 +5,7 @@ be changed silently. Each contract is a TypeScript module (the types) and a
 short doc.
 
 <!-- contracts: written by scripts/contracts.ts from the spec -->
-This is **edition 23**. A capability that came after edition 1 shows the edition it came in.
+This is **edition 24**. A capability that came after edition 1 shows the edition it came in.
 
 | Contract | Capabilities | What it is |
 |---|---|---|
@@ -41,6 +41,12 @@ Edition 3 adds the place `compact` and the person's acts, `decision` and
 `notice` ([agent](agent.md)). Edition 4 says a node's same words once per
 context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 ([agent](agent.md)), and the read side of profiles ([profile](profile.md)).
+Edition 24, proposed and not accepted yet (#160), makes a box's call for
+the person at the page ([box](box.md)): a plugin used from its view acts
+for them, with their sight and rights, and a change set names them as
+`for` (`CallerFor.for`, `HeaderFor.for`, [agent](agent.md) "Who a call is for");
+an action asked of a plugin at a distance for a person is for them while
+it answers. It replaces edition 23's "seen by both".
 Edition 23, proposed and not accepted yet (#155), adds a box's read seen
 by both ([box](box.md)): a box view's read gives only what the plugin sees
 that the person at the page sees too, so on a map that enforces sight a

@@ -87,6 +87,17 @@ test("a call at the bridge is for its person three calls deep; an agent it names
     // A key another plugin had the bridge serve: called in the person's call too.
     assert.equal(await call("probe.served", "go"), PAT.id);
     assert.deepEqual(seen, [PAT.id, "agent:script", PAT.id]);
+    // An agent for the person at the page (box, edition 24): the agent acts, and every call it reaches is for them.
+    assert.equal(await call("action.invoke", "invoke", { actor: { id: "agent:script", kind: "agent" }, for: "page" }), PAT.id);
+    assert.equal(seen.at(-1), PAT.id);
+    // Only an agent acts for someone, only for the person at the page, and only for an ask that is waiting.
+    const said = async (extra: Record<string, unknown>) => {
+      const r = await fetch(`http://127.0.0.1:${port}/call`, { method: "POST", headers: { "x-archipelago-person": "pat@example.org" }, body: JSON.stringify({ key: "action.invoke", method: "invoke", args: [], ...extra }) });
+      return ((await r.json()) as { error?: string }).error;
+    };
+    assert.match((await said({ for: "page" })) ?? "", /only with an agent/);
+    assert.match((await said({ actor: { id: "agent:script", kind: "agent" }, for: "person:someone" })) ?? "", /only "page"/);
+    assert.match((await said({ actor: { id: "agent:script", kind: "agent" }, ask: { stream: "s", ask: 1 } })) ?? "", /no such ask/);
     // The same chain started by a plugin on its own names no one: each link is told the plugin that called it.
     seen.length = 0;
     assert.equal(await loader.fiber("stub")!.ctx.get<{ go(): Promise<string> }>("probe.one").go(), "plugin:two");

@@ -12,7 +12,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { ActionContext, ActionInvoke, ActionList, ActionRegister } from "../spec/action.ts";
 import type { Fact } from "../spec/changeset.ts";
-import type { Json } from "../spec/common.ts";
+import type { Actor, Json } from "../spec/common.ts";
 import type { GraphRead } from "../spec/graph.ts";
 import type { TypesDefine, TypesRead } from "../spec/types.ts";
 import { Runtime, type Context, type Plugin } from "../runtime/core.ts";
@@ -26,6 +26,7 @@ import types from "../plugins/types/index.ts";
 import work from "../plugins/work/index.ts";
 import server from "../plugins/bridge/server.ts";
 import remote, { SHARED_KEYS, type BoxCheck } from "../sdk/remote.ts";
+import { asking } from "../plugins/bridge/asking.ts";
 import { entryLines } from "../sdk/shared.ts";
 import { checkFolder, styleNotes } from "../sdk/check.ts";
 import { testMap } from "../sdk/testing.ts";
@@ -149,6 +150,75 @@ test("the client adds a plugin's type, action and check to a map through its bri
   assert.ok(!ctx.get<ActionList>("action.list").list().some((a) => a.name.startsWith("ferns.")));
   assert.ok(!ctx.get<TypesRead>("types.read").all().types.some((t) => t.name === "ferns.fern"));
   assert.equal(closed, 0);
+});
+
+test("an action asked of a plugin at a distance for a person: what it calls back on the map is for them too (box, edition 24)", async (t) => {
+  let port = 0;
+  const modules: Record<string, Plugin> = { graph, action, types, work, record, links, items, stub, probe, bridge: server as Plugin };
+  const rt = new Runtime();
+  const loader = new Loader(rt, { base: BASE, import: async (url) => ({ default: modules[url.slice(BASE.length, -3)] }) });
+  await loader.apply([
+    ...["graph", "action", "types", "work", "record", "links", "items", "stub", "probe"].map((id) => ({ id, plugin: `${id}.ts` })),
+    { id: "bridge", plugin: "bridge.ts", config: { port: 0, onListen: (p: number) => (port = p), plugins: { wait: 5000 } } },
+  ]);
+  await rt.settle();
+  t.after(() => loader.apply([]));
+  const url = `http://127.0.0.1:${port}/`;
+  const AGENT: Actor = { id: "agent:notes", kind: "agent" };
+  const PAT: Actor = { id: "person:pat@example.org", kind: "person" };
+  // The plugin's side: action.invoke through the bridge's /call as its agent, naming the ask it answers, as the bridge client does.
+  const calls: Plugin = {
+    id: "calls",
+    apply(c: Context) {
+      c.provide("action.invoke", () => ({
+        invoke: async (inv: unknown) => {
+          const a = asking();
+          return (await (await fetch(url + "call", { method: "POST", body: JSON.stringify({ key: "action.invoke", method: "invoke", args: [inv], actor: AGENT, ...(a ? { ask: a } : {}) }) })).json()).value;
+        },
+      }));
+    },
+  };
+  const notes: Plugin = {
+    id: "notes",
+    inject: ["action.register", "action.invoke"],
+    apply(c: Context) {
+      const invoke = c.get<ActionInvoke>("action.invoke");
+      c.get<ActionRegister>("action.register").register({
+        name: "notes.jot",
+        title: "Jot a note",
+        input: { type: "object" },
+        // Writes nothing itself: it makes an item through the map, after an await, as a box's plugin reads and calls back.
+        run: async () => {
+          await new Promise((r) => setTimeout(r, 5));
+          const made = await invoke.invoke({ action: "items.create", input: { type: "work", title: "Jotted" }, authority: { of: "agent", basis: "notes" }, reason: "a note" });
+          return made.ok ? (made.committed!.header as unknown as Json) : (made.refused as unknown as Json);
+        },
+      });
+    },
+  };
+  const away = new Runtime();
+  const theirs: Record<string, Plugin> = { remote: remote as Plugin, notes, calls };
+  const plugin = new Loader(away, { base: BASE, import: async (u) => ({ default: theirs[u.slice(BASE.length, -3)] }) });
+  await plugin.apply([{ id: "calls", plugin: "calls.ts" }, { id: "remote", plugin: "remote.ts", config: { url, name: "notes", closed: () => {} } }, { id: "notes", plugin: "notes.ts" }]);
+  await away.settle();
+  t.after(() => plugin.apply([]));
+  const ctx = loader.fiber("probe")!.ctx;
+  for (let i = 0; i < 250 && !ctx.get<ActionList>("action.list").list().some((a) => a.name === "notes.jot"); i++) await new Promise((r) => setTimeout(r, 20));
+
+  const jot = (from: Context) => from.get<ActionInvoke>("action.invoke").invoke({ action: "notes.jot", input: {}, authority: { of: "agent", basis: "a test" }, reason: "a test" });
+  // Asked by the plugin's agent for Pat (a view's call): the item it makes back on the map is its agent's, for Pat.
+  const forPat = await jot(ctx.intercept({ actor: AGENT, for: PAT }));
+  assert.ok(forPat.ok, JSON.stringify(forPat));
+  const header = forPat.output as unknown as { actor: Actor; for?: Actor };
+  assert.deepEqual([header.actor, header.for], [AGENT, PAT]);
+  // Asked by Pat directly: for Pat too.
+  const byPat = await jot(ctx.intercept({ actor: PAT }));
+  assert.ok(byPat.ok, JSON.stringify(byPat));
+  assert.deepEqual((byPat.output as unknown as { for?: Actor }).for, PAT);
+  // Asked by the agent on its own: for no one, so its calls name no ask and are the agent's alone.
+  const own = await jot(ctx.intercept({ actor: AGENT }));
+  assert.ok(own.ok, JSON.stringify(own));
+  assert.equal((own.output as unknown as { for?: Actor }).for, undefined);
 });
 
 // ---------------------------------------------------------------- a test map, as a team's map holds a plugin

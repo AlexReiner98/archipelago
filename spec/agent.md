@@ -134,6 +134,15 @@ background work it starts in its own context (`ctx.enter`) is its own,
 itself names. Not frozen in the spec yet: a candidate for edition 18 with
 the share plugin (issue #99).
 
+**An actor for a person** (edition 24, #160). A context may also name
+whom its actor acts for (`META.for`, `CallerFor.for`): a plugin's agent used
+from its view acts for the person at the page ([box](box.md)). Then
+`caller.as` is that person, so the database reads and checks as them; the
+change sets it makes keep the agent as `actor` and name the person as
+`for`, are checked against the person's rights, and what they make is the
+person's. A context that names its own actor and no one it acts for acts
+for no one, whatever the call it began in did.
+
 ```
 begin(run) → reach({places: ["session_start"]}) → …
   reach({places: ["tool:Edit", "file:spec/agent.ts"], input}) → Answer

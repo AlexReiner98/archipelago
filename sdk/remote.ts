@@ -22,6 +22,7 @@
  * (default: the process ends with 3, so whatever runs it starts again).
  */
 import type { Context, Plugin } from "../runtime/core.ts";
+import { answering } from "../plugins/bridge/asking.ts";
 
 /** `box.check`: asked before a change set touching `types` is saved. */
 export interface BoxCheck {
@@ -76,6 +77,8 @@ interface Ask {
   name: string;
   input?: unknown;
   actor?: unknown;
+  /** The person the ask is for (edition 24): its run's reads of the map are for them too. */
+  for?: unknown;
   authority?: unknown;
   reason?: string;
   change?: unknown;
@@ -110,7 +113,7 @@ const remote: Plugin<RemoteConfig> = {
         if (!run) return void (await post("answer", { stream, ask: m.ask, refuse: `no action ${m.name} here` }));
         const facts: unknown[] = [];
         const actx = {
-          caller: { actor: m.actor ?? undefined },
+          caller: { actor: m.actor ?? undefined, ...(m.for ? { for: m.for } : {}) },
           authority: m.authority,
           reason: m.reason ?? "",
           write: (f: unknown[]) => void facts.push(...f),
@@ -119,7 +122,8 @@ const remote: Plugin<RemoteConfig> = {
             throw new Error("an action at a distance writes only its own facts: ctx.write, not ctx.call");
           },
         };
-        const value = await run(m.input, actx);
+        // For a person, its reads of the map name this ask, so they are for that person too (edition 24).
+        const value = m.for && stream ? await answering({ stream, ask: m.ask }, () => run(m.input, actx)) : await run(m.input, actx);
         await post("answer", { stream, ask: m.ask, value: value ?? null, ...(facts.length ? { facts } : {}) });
       } catch (err) {
         await post("answer", { stream, ask: m.ask, refuse: (err as Error)?.message ?? String(err) }).catch(() => {});

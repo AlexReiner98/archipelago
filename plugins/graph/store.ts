@@ -18,7 +18,7 @@
  * Every read is bounded. `apply` is all or nothing, in one transaction.
  */
 import { map, migrate, type Query, type Sql, type Where } from "../../runtime/store.ts";
-import type { Committed, Fact, Proposed } from "../../spec/changeset.ts";
+import type { Committed, Fact, HeaderFor, Proposed } from "../../spec/changeset.ts";
 import type { Cursor, Id, Json, Page, PageRequest } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
 import type { Direction, ForgetInSet, Item, Link } from "../../spec/graph.ts";
@@ -164,7 +164,8 @@ export class Store {
     const ids = [...new Set(change.facts.map((f) => f[1]))];
     const T = this.T;
     // Who the set is for (app.actor): a plugin keeping who made what (plugins/share) reads it in the same transaction.
-    const actor = change.header?.actor?.id;
+    // A set an agent made for a person (box, edition 24) is theirs: what it makes, they made.
+    const actor = (change.header as HeaderFor | undefined)?.for?.id ?? change.header?.actor?.id;
     const committed = await this.sql.tx(async (q) => {
       // Taking the number first holds the row: the next writer waits here, and reads what this one left.
       const [n] = await q.query<{ value: number }>(`UPDATE ${T.meta} SET value = value + 1 WHERE key = 'seq' RETURNING value`);

@@ -49,6 +49,17 @@ export interface Proposed {
   facts: Fact[];
 }
 
+/**
+ * A header that names whom its actor acted for (box, edition 24, #160): a
+ * plugin's agent used from its view acts for the person at the page, so
+ * the set was checked against their rights, and what it makes is theirs.
+ * Absent `for`: the actor acted for itself. A reader that knows only
+ * `Header` reads the same set, without it.
+ */
+export interface HeaderFor extends Header {
+  for?: Actor;
+}
+
 /** A change set the graph has applied. */
 export interface Committed extends Proposed {
   id: ChangeSetId;
