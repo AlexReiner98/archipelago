@@ -4,7 +4,7 @@
  * server; `npm run dev:*` for the dev one.
  *
  *   node scripts/server.ts start  [options]   start it detached, if not running
- *   node scripts/server.ts stop   [options]   stop it
+ *   node scripts/server.ts stop   [options]   stop it, its plugins unloaded first (scripts/stop.ts)
  *   node scripts/server.ts status [options]   say whether it runs, and where
  *
  * Options:
@@ -22,6 +22,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, write
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { stoppedLine, stopServer } from "./stop.ts";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "..");
 const { values, positionals } = parseArgs({
@@ -110,14 +111,14 @@ switch (positionals[0] ?? "status") {
       console.log("not running");
       break;
     }
-    process.kill(running);
+    const how = await stopServer(running, data);
     rmSync(pidFile, { force: true });
     if (!(await down())) {
       console.log(`stopped (pid ${running}), but ${PAGE} still answers`);
       process.exitCode = 1;
       break;
     }
-    console.log(`stopped (pid ${running})`);
+    console.log(`stopped (pid ${running})${stoppedLine(how)}`);
     break;
   }
   case "status": {

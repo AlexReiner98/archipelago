@@ -58,6 +58,10 @@
  * in one line; the rest start. Which folders loaded, and from where, are in
  * the map's registry entry and `serving.about` (live:status, the Plugins view).
  *
+ * Ctrl+C or SIGTERM unloads every plugin, then exits. On Windows, where
+ * stopping another process is always hard, it also looks for a request to
+ * stop in its data folder, and does the same (scripts/stop.ts).
+ *
  * Point Claude Code at the adapter (plugins/claude-code/README.md) and open
  * http://127.0.0.1:5180/app/.
  *
@@ -77,6 +81,7 @@ import { boxEntries, boxFolders, chooseFolders, downloadBoxes, wasmBoxes, FROM_W
 import { pageAccess, pageTree, serverTree } from "./tree.ts";
 import { temporaryPlace } from "../scripts/place.ts";
 import { claim, commitOf, freePort, hasMap, homeOf, letPortGo, MAP_NAME, mapDir, release, snapshot, sourceOf, takenLine, takenOf, update } from "../scripts/maps.ts";
+import { onAsked } from "../scripts/stop.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const { values } = parseArgs({
@@ -230,3 +235,9 @@ const stop = async () => {
 };
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
+if (process.platform === "win32") {
+  onAsked(data, () => {
+    console.log("asked to stop: unloading the plugins");
+    void stop();
+  });
+}
