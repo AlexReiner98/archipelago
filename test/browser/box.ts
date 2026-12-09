@@ -34,7 +34,7 @@ for (let i = 0; i < 200; i++) {
     }
     await fetch(bridge + "report", {
       method: "POST",
-      body: JSON.stringify({ sandbox: el.getAttribute("sandbox"), box: el.dataset.box, height: el.style.height, inside }),
+      body: JSON.stringify({ sandbox: el.getAttribute("sandbox"), box: el.dataset.box, height: el.style.height, scrolls: getComputedStyle(el.closest("[data-box-view]")!).overflowY, inside }),
     });
     break;
   }
