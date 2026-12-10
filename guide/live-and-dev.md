@@ -32,7 +32,7 @@ since the live code would go with it;
 
 Live is map `live` ([Maps by name](#maps-by-name)), served by the
 worktree's code: `live:start` is `npm run map -- up --map live --no-watch`
-run there, and `live:stop` is `map down live`. Open the address it prints.
+run there, and `live:stop` is `map down live` ([Stopping](#stopping-a-server)). Open the address it prints.
 Live runs from its own worktree, so
 `live:start` tells it the checkout you set it up from
 (`ARCHIPELAGO_CHECKOUT`): its empty map shows the line that gives your AI
@@ -96,6 +96,35 @@ back. Each move is a line in `promotions.log` in map live's folder, which
 moves. A commit from before maps by name (no `scripts/archipelago.ts`)
 can't serve map live, so `promote` and `rollback` refuse one.
 
+## Stopping a server
+
+`map down`, and so `live:stop`, `promote` and `rollback`, stops a map's
+server once its plugins have unloaded: each takes back what it did outside
+the map. `dev:stop`, SIGTERM and Ctrl+C do the same. `map down` says which
+way it went.
+
+Windows can only end another process at once, with no undo run. There, the
+server is asked through a file in its data folder,
+`~/.archipelago/maps/<name>/stop.json`
+([scripts/stop.ts](../scripts/stop.ts)). Nothing listens for it, so no web
+page can send it. A host that runs the server its own way doesn't look for
+it. The server has 5 seconds to take the request, then 15 to exit. After
+either runs out, or for a server from an older commit, it is a hard stop:
+nothing unloads, and the plugins that keep a ledger put things right at the
+next start. Elsewhere the server gets SIGTERM, as before.
+
+The writers that change files outside the map are the learning loop's. This
+is what each does at a clean stop, and again at the next start:
+
+| Writer | When it stops | At the next start |
+|---|---|---|
+| `lean-write` | What filters leave out of project settings is taken out | Written again |
+| `written` | Adopted skill and memory files go back to their text from when they were adopted | Written with the map's words |
+| `placed` | Copies taken out, with their git exclude lines; the originals go home | Placed again in the folders of its newest 500 runs; another folder gets its copy with its next run |
+
+So a session started while a map is down, during a long `promote` for one,
+loads the original files, not the map's words.
+
 ## Dev
 
 ```
@@ -125,7 +154,7 @@ npm run map -- serve --map try --from live   # a named map, copied from another 
 npm run map -- serve --map new --empty       # a new map with nothing on it, not a copy of live
 npm run map -- up --map live          # detached: outlives the terminal or preview that started it
 npm run map -- ls                     # every server: map, port, commit, checkout
-npm run map -- down try
+npm run map -- down try               # its plugins unload, then it exits
 npm run map -- go                     # jump in: live running, its page open
 npm run map -- use live               # the switch: the default map every session reaches
 npm run map -- remote add hosted https://maps.example.org --token-env MAP_TOKEN   # a map served elsewhere

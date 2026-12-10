@@ -215,8 +215,8 @@ export function sourceOf(from: string, home = homeOf()): { dir: string; takeover
   throw new Error(`nothing to copy from: no map named ${from}, and no map's database (postgres/) or graph.sqlite in ${dir}`);
 }
 
-/** What a server keeps of its own beside its map: what its writers wrote into folders (connect before #129, lean), and live's moves. */
-export const LEDGERS = ["connect.json", "lean.json", "promotions.log"];
+/** What a server keeps of its own beside its map: what its writers did to files outside it (connect before #129; lean, written and placed in the learning loop), and live's moves. */
+export const LEDGERS = ["connect.json", "lean.json", "written.json", "placed.json", "promotions.log"];
 
 /**
  * Copies a data folder's graph, schema, history and exchange journal,

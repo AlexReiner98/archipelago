@@ -9,9 +9,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
-import { addRemote, claim, defaultMap, freePort, holdPort, letPortGo, nameFrom, release, remotes, removeRemote, servers, snapshot, useMap } from "../scripts/maps.ts";
+import { addRemote, claim, defaultMap, freePort, holdPort, letPortGo, nameFrom, release, remotes, removeRemote, servers, snapshot, sourceOf, useMap } from "../scripts/maps.ts";
 import { remember, remembered } from "../runtime/folders.ts";
 import { adapterOf, currentFile, currentOf, entryOf, reachOf, serverFile, type Served } from "../plugins/claude-code/registry.ts";
 import { proxy } from "../plugins/claude-code/proxy.ts";
@@ -462,6 +463,29 @@ test("a map restarted with no variable set loads the plugin folders it remembers
   // A copy of the map loads the same folders.
   snapshot(join(home, "maps", "gamma"), join(home, "maps", "gamma-copy"));
   assert.deepEqual(remembered(join(home, "maps", "gamma-copy")), [dir, gone]);
+});
+
+test("a data folder moved in brings every writer's ledger; a map copied by name leaves them all behind", () => {
+  const ledgers = ["connect.json", "lean.json", "written.json", "placed.json"];
+  const old = join(home, "older", ".data");
+  const moved = join(home, "maps", "moved");
+  mkdirSync(old, { recursive: true });
+  new DatabaseSync(join(old, "graph.sqlite")).close();
+  for (const f of ledgers) writeFileSync(join(old, f), JSON.stringify({ of: f }));
+
+  // As `--from <dir>` does.
+  const dir = sourceOf(old, home);
+  assert.deepEqual(dir, { dir: old, takeover: true });
+  snapshot(dir.dir, moved, { takeover: dir.takeover });
+  for (const f of ledgers) assert.deepEqual(JSON.parse(readFileSync(join(moved, f), "utf8")), { of: f }, `${f} comes along`);
+
+  // As `--from <map>` does: what the map wrote stays its own to put back.
+  const named = sourceOf("moved", home);
+  assert.deepEqual(named, { dir: moved, takeover: false });
+  const copied = join(home, "maps", "moved-copy");
+  snapshot(named.dir, copied, { takeover: named.takeover });
+  assert.ok(existsSync(join(copied, "graph.sqlite")), "the map is copied");
+  for (const f of ledgers) assert.equal(existsSync(join(copied, f)), false, `${f} stays behind`);
 });
 
 test("the Plugins view says which folders loaded, from where, and which didn't", () => {
