@@ -1,11 +1,9 @@
 # Views that read calmly
 
-How a view should look, and the check before it is done: the one place
-for it, which a plugin folder's agent is pointed to. The parts are in
-[sdk/ui.ts](../sdk/ui.ts); colours, type and space are the style's tokens
-([spec/style.md](../spec/style.md)), so a view follows any
-[theme](../plugins/style/README.md#themes). The `archipelago-ui` skill
-([sdk/skills](../sdk/skills/archipelago-ui/SKILL.md)) walks an agent through it.
+How a view should look, and the check before it is done. The parts are in
+[sdk/ui.ts](../sdk/ui.ts), colours, type and space the [tokens](../spec/style.md),
+so a view follows any [theme](../plugins/style/README.md#themes). The
+[`archipelago-ui` skill](../sdk/skills/archipelago-ui/SKILL.md) walks an agent through it.
 
 ## Useful first
 
@@ -17,9 +15,8 @@ agents change together. So:
 
 - **A view per problem.** The screens people use daily come from plugins
   made for their problem, never from the core.
-- **Plumbing goes in Settings.** What runs the map (plugins, roles,
-  agents, history) is behind Settings at the foot of the side list. Help
-  is beside it.
+- **Plumbing goes in Settings** (plugins, roles, agents, history), at the
+  foot of the side list beside Help.
 - **One main action per screen**, the next thing to do, so it is plain
   what comes next. Everything on the screen leads to it; when there is
   nothing to do, the screen says so in its place ("Nothing needs you").
@@ -62,12 +59,14 @@ needs a reason a person would give, or it goes.
    each, in everyday words and sentence case. Say what it means for the
    person, not how the system works. No internal terms (journal, change
    set, slot, runtime, edition, sealed, MCP, hooks) unless the person must
-   act on them. Details go on hover; no word the status already says.
-   Empty, loading and error states say what to do next.
-   `test/plain-words.test.ts` checks the terms.
+   act on them. Details go on hover. `test/plain-words.test.ts` checks.
 10. **After an action, say what happened** in a `Toast` with **Undo**, as a
     mail app does. Anything done can be taken back, so nothing asks "are
     you sure". In a queue of items to work through, the next opens.
+11. **Quick as people feel it**: a click shows its effect within 0.1 s
+    (draw the change, then save), a view opens within 1 s, and anything
+    longer shows progress in words. Reads stay bounded; typing never
+    reads the map on each key.
 
 ## The parts
 
@@ -85,18 +84,16 @@ Use these; if one doesn't fit, change it in `sdk/ui.ts` for every view.
 | `Head`, `Page` | What the screen is for, its heading and one short line under it; the whole view: it scrolls, centres a readable column, and keeps a `Foot` flush on the bottom edge and clear of buttons. Every view starts with one |
 | `Progress`, `Foot`, `TOP`, `TopItem` | How far along the list is, as a plain bar with words; the sticky bar at the foot holding the button that finishes the list; where a fill of the top bar sits (start, mid, end), and a fact there: a mark and a few words, the rest on hover |
 
-Call `addUi(ctx)` once in `apply`. A box ([shared maps](shared-maps.md))
-has the same parts as plain DOM, from `/@box/ui.js` and `/@box/ui.css`
-([sdk/box-ui.ts](../sdk/box-ui.ts)). `plugins check` notes a colour or font
-of a plugin's own.
+Call `addUi(ctx)` once in `apply`; a [box](shared-maps.md) has them as plain DOM ([sdk/box-ui.ts](../sdk/box-ui.ts)).
 
 ## The check
 
 Run it before saying a view is done, on a screenshot, not on the code.
 
-1. Open the view with made-up data in every state (none, some done, all
-   done) on a map of your own (`plugins try`, or `npm run map -- serve`).
-2. Screenshot it at 1600 × 900 and 560 wide, in dark and in light.
+1. Open it with made-up data on a map of your own (`plugins try`, or
+   `npm run map -- serve`), in every state: empty, loading, an error,
+   some done, all done, and too many (500 rows).
+2. Screenshot each at 1600 × 900 and 560 wide, in dark and in light.
 3. Answer each with yes or no, and write the answers down:
    - Which question does it answer, or which job does it do, in one sentence?
    - Does it look and work like the familiar product you named, with a
@@ -106,13 +103,16 @@ Run it before saying a view is done, on a screenshot, not on the code.
    - For each done item, can you see what was chosen?
    - Is there exactly one main action, a primary button, and is it what
      a new person would do next?
-   - Is any word, figure or status said twice?
-   - Would someone new understand every line in one read?
+   - Would someone new understand every line in one read, each said once?
    - Is any border, box, colour or size not a token, or separating nothing?
-   - Do the empty state and an error say what to do next?
-   - Other scheme, wide, narrow: centred, nothing overflowing, the foot
-     flush on the bottom with nothing under it?
-4. Fix every no and look again. After three rounds, show the person the
+   - Does every state, empty and error too, say what to do next?
+   - Does any click take longer than 0.1 s to show, or the view 1 s?
+   - Other scheme, wide, narrow: centred, nothing overflowing, foot flush?
+4. The task test: give an agent that has never seen the view one task
+   ("undo the last invoice"), with only screenshots and clicks. Write
+   down its steps. It finds the main action first try, or the view
+   changes. Before a release, five people try its main task.
+5. Fix every no and look again. After three rounds, show the person the
    screenshot and what is still open.
 
 From: [Nielsen's heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/); the [GOV.UK task list](https://design-system.service.gov.uk/components/);

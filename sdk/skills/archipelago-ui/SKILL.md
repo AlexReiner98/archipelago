@@ -69,4 +69,13 @@ narrow, dark and light, and its questions answered in writing.
 
 `plugins check` and the tests pass, and the guide's check has no "no"
 left, or after three rounds the person has seen the screenshots and what
-is still open.
+is still open. That check covers:
+
+- **Every state**, not just the full one: empty, loading, an error, some
+  done, all done, and too many (500 rows), each saying what to do next.
+- **Speed as people feel it**: a click shows its effect within 0.1 s, a
+  view opens within 1 s, and anything longer shows progress in words.
+- **The task test**: a fresh agent, given one task and only screenshots
+  and clicks, finds the main action on its first try. Write down its
+  steps; if it hunts, the view changes, not the agent's instructions.
+  Before a release, five people try the main task.
