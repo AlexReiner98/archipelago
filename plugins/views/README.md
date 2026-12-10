@@ -12,7 +12,7 @@ view item ─▶ center (here.view) + settings (here keys) + arrange (slot.arran
 | [pick.ts](pick.ts) | both | The flavour `view`, and the list: home, tabs, sections, search |
 | [apply.ts](apply.ts) | page | Shows a view, taking the last one back |
 | [index.ts](index.ts) | server | Defines the flavour. Injects `types.define` |
-| [view.ts](view.ts) | page | The side list, Home and the page's name; declares `views.first`. Injects `slot.declare`, `slot.fill`, `slot.read`, `slot.arrange`, `here.*`, `find.index`, `loader.tree` (read only, for where each view came from) |
+| [view.ts](view.ts) | page | The side list, Home and the page's name; declares `views.first` and `views.card`. Injects `slot.declare`, `slot.fill`, `slot.read`, `slot.arrange`, `here.*`, `find.index`, `loader.tree` (read only, for where each view came from) |
 
 ## A view item
 
@@ -51,13 +51,17 @@ item tagged `home`, else the home kind: `views`, the plugins' views.
   **Back** above them, as a settings screen does. Help is the Guide
   (pick.ts `place`, `HELP`). It folds away like any side.
 - **Home** (`views/home`, the kind `views`): the plugins' views, one card
-  each, as a phone's home screen, under one main action (guide/ui.md):
-  **Continue in** the view used last in this browser, else **Open** the
-  first (pick.ts `nextView`). With none, it says what a plugin is and how
-  to get one. A new map's first step leads above it, in the slot
-  `views.first` (the connect plugin's prompt); while that has a fill,
-  Home's own button is plain. The top bar holds the page's name, and no picker or
-  search: the side list is the way between views.
+  each, as a phone's home screen. A card is worth more than the side
+  list's line: it shows where the view stands, from the slot `views.card`
+  (a fill named as the view's center fill, by the same plugin, pick.ts
+  `cardFor`: what needs you, a figure or two, no buttons), else what its
+  plugin is for (its `about`). The whole card opens the view. Home has no
+  main button of its own (10 Dec 2026: "Continue in" the view used last
+  named one view and read as singling it out). A new map's first step
+  leads above the cards, in the slot `views.first` (the connect plugin's
+  prompt). With no views, it says what a plugin is and how to get one.
+  The top bar holds the page's name, and no picker or search: the side
+  list is the way between views.
 - **Where each view came from** (8 Dec 2026). A plugin's group is named
   in words (`job-search` is "Job search"); the tooltip says "Added by the
   plugin job-search, from acme/job-search" when the host gives the

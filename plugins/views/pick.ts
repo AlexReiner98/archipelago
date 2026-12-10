@@ -188,9 +188,14 @@ export function place(v: View): "home" | "added" | "help" | "settings" {
   return HELP.includes(v.center) ? "help" : "settings";
 }
 
-/** Home's main action: the plugin view used last, while it is still there, else the first. */
-export function nextView(added: View[], last: string | null | undefined): View | undefined {
-  return added.find((v) => v.id === last) ?? added[0];
+/**
+ * A view's summary on its Home card: the `views.card` fill its own plugin made under the name of the view's
+ * center fill. Another plugin can't speak for a view it didn't add.
+ */
+export function cardFor<F extends { plugin: string; name: string }>(view: Pick<View, "center">, fills: readonly F[]): F | undefined {
+  const at = view.center.indexOf("/");
+  const [plugin, name] = [view.center.slice(0, at), view.center.slice(at + 1)];
+  return fills.find((f) => f.plugin === plugin && f.name === name);
 }
 
 /**

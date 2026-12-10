@@ -28,21 +28,17 @@ import type { Context, Plugin } from "../../runtime/core.ts";
 import { sheet } from "../../spec/style.ts";
 import { addUi, Button, Head, MARKS, Page, TOP } from "../../sdk/ui.ts";
 
-/** Where the page keeps the plugin view used last, for Home's main action: this browser's, not the map's. */
-const LAST = "archipelago.views.last";
 /** Home's slot for the first step on a new map, such as connecting an AI tool: while it has a fill, that step leads. */
 export const FIRST_STEP = "views.first";
-const lastUsed = (): string | null => {
-  try {
-    return localStorage.getItem(LAST);
-  } catch {
-    return null;
-  }
-};
+/**
+ * Home's slot for a view's card: a fill named as the view's own center fill, by the same plugin, draws a short
+ * summary of it on its card (what needs the person, a figure or two). No buttons: the whole card opens the view.
+ */
+export const CARD = "views.card";
 import type { FindIndex } from "../find/index.ts";
 import { SHOWN, shower } from "./apply.ts";
 import { faded, FADE_STYLE } from "./fade.ts";
-import { byHash, byUrl, firstView, groups, hashStep, nextView, place, plainName, sections, sources, TYPE, views, type Config, type From, type View } from "./pick.ts";
+import { byHash, byUrl, cardFor, firstView, groups, hashStep, place, plainName, sections, sources, TYPE, views, type Config, type From, type View } from "./pick.ts";
 
 // htm ships CommonJS types; in the page its module export is the function itself.
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
@@ -65,8 +61,12 @@ const STYLE = sheet(`
 .vw-card { text-align:left; background:none; border:1px solid var(--line); border-radius:var(--radius); padding:var(--space-4); font:inherit; color:var(--fg); cursor:pointer; display:flex; flex-direction:column; gap:var(--space-1); }
 .vw-card:hover { background:color-mix(in srgb, var(--line) 45%, transparent); }
 .vw-card:focus-visible { outline:2px solid var(--pick); outline-offset:2px; }
-.vw-card b { font-weight:var(--bold); }
-.vw-card span { color:var(--dim); font-size:var(--text-s); }
+.vw-card { gap:var(--space-3); }
+.vw-card-head { display:flex; gap:var(--space-3); align-items:baseline; justify-content:space-between; }
+.vw-card-head b { font-weight:var(--bold); font-size:var(--text-l); }
+.vw-card-from, .vw-card-about { color:var(--dim); font-size:var(--text-s); }
+.vw-card-body { display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-2); }
+.vw-card-body small { color:var(--dim); font-size:var(--text-s); }
 `);
 
 const views_: Plugin<Config> = {
@@ -79,7 +79,8 @@ const views_: Plugin<Config> = {
     const here = ctx.get<HereRead>("here.read");
     const set = ctx.get<HereSet>("here.set");
     const index = ctx.get<FindIndex>("find.index");
-    ctx.get<SlotDeclare>("slot.declare").declare({ name: FIRST_STEP, merge: "many", doc: "Home's first step on a new map, above its own: while it has a fill, Home's button is plain." });
+    ctx.get<SlotDeclare>("slot.declare").declare({ name: FIRST_STEP, merge: "many", doc: "Home's first step on a new map, above the cards: what leads while it shows." });
+    ctx.get<SlotDeclare>("slot.declare").declare({ name: CARD, merge: "many", doc: "A view's summary on its Home card: a fill named as the view's center fill, by its plugin. No buttons." });
     ctx.get<HereDeclare>("here.declare").declare({ key: SHOWN, scope: "page", doc: "The view shown: a view item's id, or a kind's (map, field)." });
     const show = shower(here, set, ctx.get<SlotArrange>("slot.arrange"), (err) => ctx.runtime.report(ctx.fiber, err));
     ctx.effect(() => () => show.stop());
@@ -114,12 +115,6 @@ const views_: Plugin<Config> = {
     const pick = (v: View, chosen = true, keepHash = false) => {
       auto = !chosen;
       if (!keepHash) (away = undefined), clearTimeout(awayTimer);
-      if (chosen && place(v) === "added")
-        try {
-          localStorage.setItem(LAST, v.id);
-        } catch {
-          /* a browser that keeps nothing: Home offers the first view */
-        }
       show.show(v);
       // Only a choice goes in the URL, as an entry of its own, so the browser's Back and Forward step through
       // the views picked. Home shown on its own leaves it bare, so a reload opens home again.
@@ -245,35 +240,46 @@ const views_: Plugin<Config> = {
       </nav>`;
     };
 
+    /** What a plugin says it is for (its `about`), for a card with no summary of its own. */
+    const aboutOf = (plugin: string): string | undefined => {
+      for (const f of ctx.runtime.fibers) if (f.plugin?.id === plugin && typeof f.plugin.about === "string") return f.plugin.about;
+      return undefined;
+    };
+
     /**
-     * Home: the plugins' views, one card each, as a phone's home screen. Its main action (guide/ui.md) goes back to
-     * the view used last, else the first; with none, it adds a plugin.
+     * Home: the plugins' views, one card each, as a phone's home screen. A card is worth more than the side list's
+     * line: it shows the view's own summary (`views.card`), else what its plugin is for. Home has no main button of
+     * its own (guide/ui.md): only a first step on a new map leads (`views.first`), and the cards say what needs you.
      */
     const Home = () => {
       const all = useList();
       const added = all.filter((v) => place(v) === "added");
-      const plugins = all.find((v) => v.center === "docs/view");
-      const next = nextView(added, lastUsed());
-      // The first step on a new map (connect's prompt) leads while it shows: Home's own button steps back.
       const [, tick] = useState(0);
-      useEffect(() => read.watch(FIRST_STEP, () => tick((x) => x + 1)) as () => void, []);
+      useEffect(() => {
+        const a = read.watch(FIRST_STEP, () => tick((x) => x + 1)) as () => void;
+        const b = read.watch(CARD, () => tick((x) => x + 1)) as () => void;
+        return () => (a(), b());
+      }, []);
       const first = read.fills(FIRST_STEP).length > 0;
+      const cards = read.fills(CARD);
       const Slot = read.Slot;
-      if (!next)
+      if (!added.length)
         return html`<${Page}>
           <${Head} title="Home"><p>Nothing here yet. A plugin gives a problem a view of its own: your books, a shop, a project. ${first ? "Connect your AI, then ask it to make one for what you work on." : "Ask your agent to make one for what you work on."}</p></${Head}>
           <${Slot} name=${FIRST_STEP} />
-          ${plugins && html`<div class="ui-actions"><${Button} primary=${!first} onClick=${() => switchTo(plugins)}>Plugins</${Button}></div>`}
         </${Page}>`;
+      const card = (v: View) => {
+        const Summary = cardFor(v, cards)?.view as unknown as (() => unknown) | undefined;
+        const about = Summary ? undefined : aboutOf(v.center.slice(0, v.center.indexOf("/")));
+        return html`<button class="vw-card" key=${v.id} onClick=${() => switchTo(v)}>
+          <span class="vw-card-head"><b>${v.title}</b>${v.from && plainName(v.from.name) !== v.title ? html`<span class="vw-card-from">${plainName(v.from.name)}</span>` : null}</span>
+          ${Summary ? html`<span class="vw-card-body"><${Summary} /></span>` : about ? html`<span class="vw-card-about">${about}</span>` : null}
+        </button>`;
+      };
       return html`<${Page}>
-        <${Head} title="Home"><p>Your plugins' views. Each keeps one thing you work on.</p></${Head}>
+        <${Head} title="Home"><p>Your plugins' views, and where each stands. Open one to work in it.</p></${Head}>
         <${Slot} name=${FIRST_STEP} />
-        <div class="ui-actions"><${Button} primary=${!first} onClick=${() => switchTo(next)}>${next.id === lastUsed() ? `Continue in ${next.title}` : `Open ${next.title}`}</${Button}></div>
-        ${added.length > 1
-          ? html`<div class="vw-cards">${added.map(
-              (v) => html`<button class="vw-card" key=${v.id} onClick=${() => switchTo(v)}><b>${v.title}</b>${v.from && plainName(v.from.name) !== v.title ? html`<span>${plainName(v.from.name)}</span>` : null}</button>`,
-            )}</div>`
-          : null}
+        <div class="vw-cards">${added.map(card)}</div>
       </${Page}>`;
     };
 

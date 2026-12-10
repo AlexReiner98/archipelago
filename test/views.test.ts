@@ -247,11 +247,13 @@ test("search finds an added view by its plugin's name or repo", () => {
   assert.deepEqual(search(all, "field notes").map((v) => v.title), ["Field notes", "Sketches"]);
 });
 
-test("Home's main action: the plugin view used last while it is there, else the first", async () => {
-  const { nextView } = await import("../plugins/views/pick.ts");
-  const v = (id: string) => ({ id }) as unknown as Parameters<typeof nextView>[0][number];
-  assert.equal(nextView([v("a"), v("b")], "b")?.id, "b");
-  assert.equal(nextView([v("a"), v("b")], "gone")?.id, "a", "the one used last is gone: the first");
-  assert.equal(nextView([v("a")], null)?.id, "a");
-  assert.equal(nextView([], "a"), undefined, "none: Home adds a plugin");
+test("Home's cards: a view's summary is the views.card fill its own plugin made, under its center's name", async () => {
+  const { cardFor } = await import("../plugins/views/pick.ts");
+  const fills = [
+    { plugin: "books-view", name: "books" },
+    { plugin: "other", name: "business" },
+  ];
+  assert.equal(cardFor({ center: "books-view/books" }, fills), fills[0]);
+  assert.equal(cardFor({ center: "books-dashboard/business" }, fills), undefined, "another plugin can't speak for it");
+  assert.equal(cardFor({ center: "plants/plants" }, []), undefined, "none: the card shows the plugin's about");
 });
