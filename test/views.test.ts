@@ -194,16 +194,16 @@ test("sources: a folder's plugin is that folder's, a box is its plugin's with th
   assert.equal(from({ plugin: "map", name: "map" }), undefined);
   assert.equal(from({ plugin: "home", name: "home" }), undefined, "not in the tree as a folder's: built in");
   assert.deepEqual(from({ plugin: "field-notes", name: "sketches" }), { name: "field-notes" });
-  assert.deepEqual(from({ plugin: "box", name: "jobs" }), { name: "job-search", repo: "acme/job-search" });
-  assert.deepEqual(from({ plugin: "box", name: "probe" }), { name: "probe" }, "a box host with no repo");
+  assert.deepEqual(from({ plugin: "box", name: "jobs" }), { name: "job-search", box: true, repo: "acme/job-search" }, "a box: Home leaves out the frame's own about");
+  assert.deepEqual(from({ plugin: "box", name: "probe" }), { name: "probe", box: true }, "a box host with no repo");
   assert.equal(from({ plugin: "box", name: "other" }), undefined, "a box no host names");
   // A box that declares `wasm` (spec/box.md, edition 25): its view says it runs WebAssembly.
   const typst = sources([{ id: "box-typst", plugin: "plugins/box/host.ts", config: { plugin: "typst", boxes: [{ name: "doc", slot: "center", src: "box/doc.html", wasm: true }, { name: "list", slot: "center", src: "box/list.html" }] } }], [{ id: "box-typst", plugin: "box" }]);
-  assert.deepEqual(typst({ plugin: "box", name: "doc" }), { name: "typst", wasm: true });
+  assert.deepEqual(typst({ plugin: "box", name: "doc" }), { name: "typst", box: true, wasm: true });
   // One that declares `download` (edition 27): its view says it can save files.
   const pdf = sources([{ id: "box-pdf", plugin: "plugins/box/host.ts", config: { plugin: "pdf", boxes: [{ name: "doc", slot: "center", src: "box/doc.html", wasm: true, download: true }] } }], [{ id: "box-pdf", plugin: "box" }]);
-  assert.deepEqual(pdf({ plugin: "box", name: "doc" }), { name: "pdf", wasm: true, download: true });
-  assert.deepEqual(typst({ plugin: "box", name: "list" }), { name: "typst" });
+  assert.deepEqual(pdf({ plugin: "box", name: "doc" }), { name: "pdf", box: true, wasm: true, download: true });
+  assert.deepEqual(typst({ plugin: "box", name: "list" }), { name: "typst", box: true });
 });
 
 test("groups: built in first, then one group per plugin that added views, each named in words", () => {
@@ -218,7 +218,7 @@ test("groups: built in first, then one group per plugin that added views, each n
       ["Probe", undefined, ["Probe"]],
     ],
   );
-  assert.deepEqual(all.find((v) => v.id === "i_v")!.from, { name: "job-search", repo: "acme/job-search" }, "a saved view is its center fill's");
+  assert.deepEqual(all.find((v) => v.id === "i_v")!.from, { name: "job-search", box: true, repo: "acme/job-search" }, "a saved view is its center fill's");
   assert.equal(plainName("job-search"), "Job search");
   assert.equal(plainName("field_notes.v2"), "Field notes v2");
 });

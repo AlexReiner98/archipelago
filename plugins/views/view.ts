@@ -273,7 +273,8 @@ const views_: Plugin<Config> = {
         </${Page}>`;
       const card = (v: View) => {
         const Summary = cardFor(v, cards)?.view as unknown as (() => unknown) | undefined;
-        const about = Summary ? undefined : aboutOf(v.center.slice(0, v.center.indexOf("/")));
+        // A box's fill is the frame plugin's: its about is the frame's, not the box's own plugin's (10 Dec 2026, hosted).
+        const about = Summary || v.from?.box ? undefined : aboutOf(v.center.slice(0, v.center.indexOf("/")));
         return html`<button class="vw-card" key=${v.id} onClick=${() => switchTo(v)}>
           <span class="vw-card-head"><b>${v.title}</b>${v.from && plainName(v.from.name) !== v.title ? html`<span class="vw-card-from">${plainName(v.from.name)}</span>` : null}</span>
           ${Summary ? html`<span class="vw-card-body"><${Summary} /></span>` : about ? html`<span class="vw-card-about">${about}</span>` : null}
