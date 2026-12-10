@@ -163,8 +163,7 @@ The four tools stay the surface every client sees.
 
 ## Where it shows
 
-A memory call is shown in plain words wherever a run's tool calls are
-([trail](../plugins/trail/README.md)): "recalled 3 items about deploys",
+A memory call is shown in plain words wherever a run's tool calls are: "recalled 3 items about deploys",
 "remembered: Deploys go out on Tuesday", "forgot: The old port", "did
 books.approve". What `remember`, `forget` and `do` change is in Activity
 like any change set, under its reason.

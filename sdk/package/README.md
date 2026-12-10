@@ -41,9 +41,10 @@ npm test         # its tests
 action, a check and a view in a box, built from the map's own parts so it
 looks like the map. Change it into your own. It also writes `AGENTS.md`
 and `CLAUDE.md` for an AI agent working in the folder: use the map's
-parts and tokens, a short design brief, and the
-[impeccable](https://github.com/pbakaus/impeccable) skill for UI work,
-which you install yourself. `npm run check` notes a colour or a font of
+parts and tokens, and read the UI guide (`guide/ui.md` in the core,
+[online](https://github.com/AlexReiner98/archipelago/blob/main/guide/ui.md))
+before any work on the view, and the `archipelago-ui` skill for design
+work, in `.claude/skills/`. `npm run check` notes a colour or a font of
 the plugin's own.
 
 ## Your firm's map

@@ -2,7 +2,8 @@
  * The connect plugin, page side: the first moments of a new map.
  *
  * - While the map has no run, the next step: set up an AI tool. It fills
- *   Field's `field.empty` with one prompt from `connect.setup`, copied whole
+ *   Home's `views.first` and Your agents' `share-agents.empty` with one prompt
+ *   from `connect.setup`, copied whole
  *   with one button, for the person to paste into their AI tool: it
  *   connects itself to this map (the relay's line on this computer, the
  *   account link behind a host, the MCP entry by hand elsewhere), then
@@ -20,8 +21,12 @@
  *   tokens and connectors, their other maps.
  *
  * Injects *
- * Injects action.invoke, exchange.read, exchange.watch, here.set,
- * slot.fill. It writes nothing to the map.
+ * While that step shows, the page key `connect.first` is set, so Home's own
+ * button steps back and the prompt's Copy is the one main action
+ * (guide/ui.md).
+ *
+ * Injects action.invoke, exchange.read, exchange.watch, here.declare,
+ * here.set, slot.fill. It writes nothing to the map.
  */
 import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
@@ -29,7 +34,7 @@ import htm from "htm";
 import type { ActionInvoke } from "../../spec/action.ts";
 import { runName, type RunInfo } from "../../spec/agent.ts";
 import type { ExchangeRead, ExchangeWatch } from "../../spec/exchange.ts";
-import type { HereSet } from "../../spec/here.ts";
+import type { HereDeclare, HereSet } from "../../spec/here.ts";
 import { KEYS } from "../../spec/here.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
@@ -40,12 +45,14 @@ import { sends, TOKEN, withToken, type Setup } from "./setup.ts";
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
 const SETUP = "connect.setup";
+/** The page key set while the first step shows: a map with no run, and a prompt to copy. */
+export const FIRST = "connect.first";
 const MAKE_TOKEN = "connect.token";
 /** Where a run opens: the harness view. */
 const HARNESS = "harness/view";
 
 const STYLE = sheet(`
-.cn { width:min(600px, calc(100vw - 2 * var(--space-5))); display:flex; flex-direction:column; gap:var(--space-3); background:var(--panel); border:1px solid var(--line); border-radius:calc(var(--radius) + 4px); padding:var(--space-5); box-sizing:border-box; pointer-events:auto; text-align:left; }
+.cn { width:min(600px, 100%); margin:0 0 var(--space-5); display:flex; flex-direction:column; gap:var(--space-3); background:var(--panel); border:1px solid var(--line); border-radius:calc(var(--radius) + 4px); padding:var(--space-5); box-sizing:border-box; pointer-events:auto; text-align:left; }
 .cn-head { display:flex; gap:var(--space-4); align-items:baseline; white-space:nowrap; color:var(--fg); }
 .cn-head .t { font-weight:var(--bold); font-size:var(--text-l); flex:1; overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .cn-wait { display:flex; gap:var(--space-4); align-items:baseline; color:var(--dim); white-space:nowrap; padding-top:var(--space-3); }
@@ -76,7 +83,7 @@ const connectView: Plugin = {
   effects: [
     { does: "Asks the host for an access token, and shows it once.", starts: "When you press Make a token, on a map whose host makes tokens for the page.", undo: "no" },
   ],
-  inject: ["action.invoke", "exchange.read", "exchange.watch", "here.set", "slot.fill"],
+  inject: ["action.invoke", "exchange.read", "exchange.watch", "here.declare", "here.set", "slot.fill"],
   apply(ctx: Context) {
     const invoke = ctx.get<ActionInvoke>("action.invoke");
     const exchange = ctx.get<ExchangeRead>("exchange.read");
@@ -93,7 +100,11 @@ const connectView: Plugin = {
     let made: Setup | undefined;
     let failed: string | undefined;
     const subs = new Set<() => void>();
-    const tell = () => subs.forEach((f) => f());
+    ctx.get<HereDeclare>("here.declare").declare({ key: FIRST, scope: "page", doc: "Set while a map with no run shows how to connect an AI tool: the step Home leads with." });
+    const tell = () => {
+      set.set(FIRST, had === false && !!made ? true : undefined);
+      subs.forEach((f) => f());
+    };
     exchange.runs({ limit: 1 }).then(
       (p) => ((had = p.items.length > 0), tell()),
       () => ((had = false), tell()),
@@ -211,7 +222,8 @@ const connectView: Plugin = {
       return () => style.remove();
     });
     const fill = ctx.get<SlotFill>("slot.fill");
-    fill.fill({ slot: "field.empty", name: "connect", view: Connect });
+    fill.fill({ slot: "views.first", name: "connect", when: { [FIRST]: true }, view: Connect });
+    fill.fill({ slot: "share-agents.empty", name: "connect", when: { [FIRST]: true }, view: Connect });
     fill.fill({ slot: "over", name: "landed", view: Landed });
     fill.fill({ slot: "top", name: "save", view: Save });
   },

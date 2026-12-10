@@ -9,7 +9,10 @@
  *
  * Reads `share.agents`: only the person's own agents.
  *
- * Injects action.invoke, graph.watch, slot.fill.
+ * With none, it leads with `share-agents.empty`: how to connect one, filled by the
+ * connect plugin while the map has had no run.
+ *
+ * Injects action.invoke, graph.watch, slot.declare, slot.fill, slot.read.
  */
 import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
@@ -18,9 +21,9 @@ import type { ActionInvoke, Outcome } from "../../spec/action.ts";
 import type { Id, Json } from "../../spec/common.ts";
 import type { GraphWatch } from "../../spec/graph.ts";
 import type { Level } from "../../spec/share.ts";
-import type { SlotFill } from "../../spec/slot.ts";
+import type { SlotDeclare, SlotFill, SlotRead } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
-import { addUi, Button, Choice, Field, Foot, Notice, Page, Row, Status } from "../../sdk/ui.ts";
+import { addUi, Button, Choice, Field, Notice, Page, Row, Status, Toast } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
@@ -74,12 +77,14 @@ const view: Plugin = {
   id: "share-agents",
   about: "The agents that work with your rights: what each may do, narrowed or taken back.",
   category: "system",
-  inject: ["action.invoke", "graph.watch", "slot.fill"],
+  inject: ["action.invoke", "graph.watch", "slot.declare", "slot.fill", "slot.read"],
   apply(ctx: Context) {
     const invoke = ctx.get<ActionInvoke>("action.invoke");
     const watch = ctx.get<GraphWatch>("graph.watch");
     const call = (action: string, input: Json, reason: string): Promise<Outcome> =>
       invoke.invoke({ action, input, authority: { of: "human", basis: "chosen in Your agents" }, reason });
+    ctx.get<SlotDeclare>("slot.declare").declare({ name: "share-agents.empty", merge: "many", doc: "Your agents with none: how to connect one." });
+    const { Slot } = ctx.get<SlotRead>("slot.read");
 
     const View = () => {
       const [list, setList] = useState<Agents | string | undefined>();
@@ -123,7 +128,7 @@ const view: Plugin = {
       };
 
       const head = html`<h2>Your agents</h2>`;
-      const foot = said && html`<${Foot}><span class=${said.bad ? "ag-no" : ""} role="status">${said.text}</span>${said.undo ? html`<${Button} link onClick=${() => undo(said.undo!)}>Undo</${Button}>` : null}</${Foot}>`;
+      const foot = said && html`<${Toast} bad=${said.bad} onClose=${() => setSaid(undefined)}><span>${said.text}</span>${said.undo ? html`<${Button} link onClick=${() => undo(said.undo!)}>Undo</${Button}>` : null}</${Toast}>`;
       if (list === undefined) return html`<${Page}><div class="ag">${head}<p class="ag-lead">Looking…</p></div></${Page}>`;
       if (typeof list === "string") return html`<${Page}><div class="ag">${head}<${Notice} bad>${list}</${Notice}></div>${foot}</${Page}>`;
 
@@ -167,7 +172,7 @@ const view: Plugin = {
                 </div>
               </${Row}>`;
             })}</div>`
-          : html`<p class="ag-lead">No agent works for you yet. When you connect an AI client to this map, it shows here after its first call, with your rights.</p>`}
+          : html`<p class="ag-lead">No agent works for you yet. When you connect your AI to this map, it shows here after its first call, with your rights.</p><${Slot} name="share-agents.empty" />`}
       </div>${foot}</${Page}>`;
     };
 

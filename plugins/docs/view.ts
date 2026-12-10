@@ -37,7 +37,7 @@ import { KEYS } from "../../spec/here.ts";
 import type { LoaderTree } from "../../spec/loader.ts";
 import type { SlotDeclare, SlotFill, SlotRead } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
-import { addUi, Button, Filter, Page as UiPage, Row, Status } from "../../sdk/ui.ts";
+import { addUi, Button, Filter, Page as UiPage, Row, Status, useOpen as useOpenRows } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { byFolder, countsOf, listed, effectsMissing, failureOf, keptWords, LABEL, listsOf, matches, originWords, shows, stateWords, statusOf, troubled, undoTag, type Count, type Named, type Show } from "./cards.ts";
 import { sections } from "./page.ts";
@@ -62,6 +62,7 @@ const ROOT = new URL("../../", import.meta.url).href;
 const SHEET = sheet(`
 .dk > h2 { font-size:calc(var(--text-l) + 6px); letter-spacing:-0.015em; font-weight:var(--bold); margin:var(--space-3) 0 var(--space-2); }
 .dk-intro { color:var(--dim); margin:0 0 var(--space-4); max-width:65ch; line-height:var(--leading); }
+.dk-core { margin:var(--space-5) 0 var(--space-4); }
 .dk-bar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3) var(--space-4); margin:0 0 var(--space-4); }
 .dk-bar .ui-filter { margin:0; }
 .dk-bar input { font:inherit; padding:var(--space-3) var(--space-4); border:1px solid var(--control-line); border-radius:var(--radius-control); background:var(--control); color:var(--control-fg); flex:1 1 16rem; min-width:0; box-sizing:border-box; }
@@ -133,6 +134,9 @@ const view: Plugin = {
         // Nothing to show it on this page: the tab still opens.
       }
     };
+
+    /** A plugin's name in words, as a person reads it: `books-dashboard` is "Books dashboard". */
+    const named = (id: string) => id.charAt(0).toUpperCase() + id.slice(1).replace(/[-_]+/g, " ");
 
     /** A thing the view names, as a link to where it opens. */
     const Link = ({ to }: { to: Named }) => {
@@ -233,7 +237,7 @@ const view: Plugin = {
         open=${open}
         onToggle=${onToggle}
         status=${html`<${Status} tone=${st.tone}>${st.words}</${Status}>`}
-        title=${html`${plugin.id}${plugin.builtIn === false ? html`<span class="dk-tag" title="Added from outside this repository">added</span>` : null}`}
+        title=${html`<span title=${plugin.id}>${named(plugin.id)}</span>`}
         detail=${plugin.about ?? html`<span class="dk-none">It doesn't say what it is for.</span>`}
         aside=${html`<${Fills} name=${HEAD} plugin=${plugin} all=${all} />`}
       >
@@ -294,41 +298,60 @@ const view: Plugin = {
       return v;
     };
 
+    /**
+     * The Plugins view, as an app's add-ons page: what needs the person first, then the plugins added to this map,
+     * each a row with its switch. The parts Archipelago is built from are folded under one link at the foot, with
+     * their filter and search, as plumbing (guide/ui.md, "Useful first").
+     */
     const View = () => {
       const docs = usePlugins();
       const opened = useOpen();
       const [q, setQ] = useState("");
       const [show, setShow] = useState<Show>("all");
-      const [row, setRow] = useState<string | undefined>(undefined);
+      const [core, setCore] = useState(false);
+      const rows = useOpenRows();
       const mine = useMemo(() => listed(docs), [docs]);
-      const lists = useMemo(() => listsOf(mine.filter((d) => shows(d, show) && matches(d, q))), [mine, q, show]);
-      const count = (s: Show) => mine.filter((d) => shows(d, s)).length;
-      const trouble = count("trouble");
+      const trouble = mine.filter((d) => shows(d, "trouble"));
+      const added = mine.filter((d) => d.builtIn === false && !shows(d, "trouble"));
+      const builtIn = mine.filter((d) => d.builtIn !== false && !shows(d, "trouble"));
+      const lists = useMemo(() => listsOf(builtIn.filter((d) => shows(d, show) && matches(d, q))), [docs, q, show]);
+      const count = (s: Show) => builtIn.filter((d) => shows(d, s)).length;
       const filters: [Show, string, number][] = [
-        ...(trouble ? [["trouble", "Needs you", trouble] as [Show, string, number]] : []),
-        ["all", "All", mine.length],
+        ["all", "All", builtIn.length],
         ["on", "On", count("on")],
         ["off", "Off", count("off")],
       ];
+      const card = (d: PluginDoc) => html`<${Card} key=${d.id} plugin=${d} all=${docs} open=${rows.isOpen(d.id)} onToggle=${() => rows.toggle(d.id)} />`;
       const page = opened && docs.find((d) => d.id === opened);
       if (page) return html`<${UiPage}><div class="dk"><${Page} plugin=${page} all=${docs} /></div></${UiPage}>`;
       return html`<${UiPage}>
         <div class="dk">
           <h2>Plugins</h2>
-          <p class="dk-intro">${docs.length ? "Turn plugins on or off. Open one to see what it adds." : "Reading the plugins…"}</p>
+          <p class="dk-intro">${
+            !docs.length
+              ? "Reading the plugins…"
+              : added.length
+                ? "What's added to this map, each a view for one problem. To add another, ask your agent to make or add one."
+                : "Nothing is added yet. A plugin gives a problem a view of its own: your books, a shop, a project. To add one, ask your agent to make or add one for what you work on."
+          }</p>
           <${ListFills} all=${docs} slot=${TOP} />
-          ${docs.length > 0 && html`<div class="dk-bar">
-            <${Filter} label="Show" items=${filters} value=${show} onPick=${setShow} />
-            <input aria-label="Find a plugin" placeholder="Find a plugin, or what it does" value=${q} onInput=${(e: any) => setQ(e.currentTarget.value)} />
-          </div>`}
-          ${docs.length > 0 && !lists.length && html`<div class="ui-list"><p class="dk-empty">No plugin ${q ? `matches “${q}”` : "here"}${show === "all" ? "" : ` among those ${show === "trouble" ? "that need you" : show}`}. ${[q && "Clear the search", show !== "all" && "show all"].filter(Boolean).join(" or ")}.</p></div>`}
-          ${lists.map(
-            (l) => html`<section key=${l.key} class=${`dk-list ${l.key}`}>
-              <h3>${l.title}<span>${l.doc}</span></h3>
-              <div class="ui-list">${l.docs.map((d) => html`<${Card} key=${d.id} plugin=${d} all=${docs} open=${row === d.id} onToggle=${() => setRow(row === d.id ? undefined : d.id)} />`)}</div>
-            </section>`,
-          )}
-          ${docs.length > 0 && html`<${ListFills} all=${docs} />`}
+          ${trouble.length > 0 && html`<section class="dk-list trouble"><h3>Needs you</h3><div class="ui-list">${trouble.map(card)}</div></section>`}
+          ${added.length > 0 && html`<section class="dk-list added"><h3>Added</h3><div class="ui-list">${added.map(card)}</div></section>`}
+          ${builtIn.length > 0 &&
+          html`<p class="dk-core"><${Button} link onClick=${() => setCore(!core)}>${core ? "Hide" : "Show"} the ${builtIn.length} parts Archipelago is built from</${Button}></p>`}
+          ${core &&
+          html`<div class="dk-bar">
+              <${Filter} label="Show" items=${filters} value=${show} onPick=${setShow} />
+              <input aria-label="Find a part" placeholder="Find a part, or what it does" value=${q} onInput=${(e: any) => setQ(e.currentTarget.value)} />
+            </div>
+            ${!lists.length && html`<div class="ui-list"><p class="dk-empty">No part ${q ? `matches “${q}”` : "here"}. ${[q && "Clear the search", show !== "all" && "show all"].filter(Boolean).join(" or ")}.</p></div>`}
+            ${lists.map(
+              (l) => html`<section key=${l.key} class=${`dk-list ${l.key}`}>
+                <h3>${l.title}<span>${l.doc}</span></h3>
+                <div class="ui-list">${l.docs.map(card)}</div>
+              </section>`,
+            )}
+            <${ListFills} all=${docs} />`}
         </div>
       </${UiPage}>`;
     };

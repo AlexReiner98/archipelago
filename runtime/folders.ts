@@ -282,9 +282,12 @@ const boxesThat = (folders: Folder[], flag: "wasm" | "download"): Record<string,
 /**
  * The page's entries for the folders' boxes: one box host (plugins/box/host.ts)
  * for each folder that has any, its boxes acting as that folder's plugin.
- * `origin` is the box server's, ending in `/`.
+ * `origin` is the box server's, ending in `/`. A trusted folder with `page`
+ * entries shows those, as guide/shared-maps.md says, and its boxes only when
+ * the map takes plugins at a distance (`shared`): never both, so no view is
+ * listed twice.
  */
-export const boxEntries = (folders: Folder[], origin: string): Entry[] =>
+export const boxEntries = (folders: Folder[], origin: string, shared = false): Entry[] =>
   folders
-    .filter((f) => f.box?.length)
+    .filter((f) => f.box?.length && (shared || !f.page.length))
     .map((f) => ({ id: `box-${f.name}`, plugin: "plugins/box/host.ts", config: { plugin: f.name, boxes: f.box, origin } }));

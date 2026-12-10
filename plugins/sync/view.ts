@@ -122,7 +122,7 @@ const syncView: Plugin = {
                 : html`<div class="d">No conflicts.</div>`}
             </div>`;
           })}
-          <div class="hint">Each sync is in Activity, where you can undo it. To sync again, run <code>npm run map -- sync ${status.peers[0]?.name ?? "<map|url>"}</code></div>
+          <div class="hint">Each sync is in Settings, History, where you can undo it. To sync again, run <code>npm run map -- sync ${status.peers[0]?.name ?? "<map|url>"}</code></div>
         </div>
       </details>`;
     };

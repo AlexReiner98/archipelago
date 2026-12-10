@@ -90,6 +90,7 @@ import { forget, FROM_WORDS, readFolder, remember, remembered } from "../runtime
 import { checkFolder, styleNotes } from "../sdk/check.ts";
 import { firmLines, readFirm, repoOf, TOKEN_ENV } from "../sdk/firm.ts";
 import { EXTENDS, newFolder, notEmpty, testsOf, tryData, writeLocal } from "../sdk/folder.ts";
+import { SEED_NAME } from "../sdk/seed.ts";
 import { OFF, readConnections, repoOf as repoAt, routeOf, routeWords, setRepo } from "../relay/routes.ts";
 import { sessions } from "../relay/sessions.ts";
 import { CMD, forgetAccount, HOST, originOf, refreshMaps, saveAccount, startLink, waitLink } from "../relay/accounts.ts";
@@ -113,6 +114,7 @@ const { values, positionals } = parseArgs({
     empty: { type: "boolean", default: false },
     shared: { type: "boolean", default: false },
     firm: { type: "string" },
+    seed: { type: "string" },
     run: { type: "string" },
     port: { type: "string" },
     watch: { type: "boolean", default: true },
@@ -237,16 +239,20 @@ async function plugin(sub: string, dir: string): Promise<void> {
       for (const line of firmLines(values.firm, await readFirm(values.firm, token), name, repoOf(dir))) console.log(line);
       values.shared = true;
     }
-    const map = `try-${name}`;
+    const state = values.seed;
+    if (state !== undefined && !SEED_NAME.test(state)) throw new Error(`"${state}" is not a state's name (a-z, 0-9 and "-")`);
+    const map = state ? `try-${name}-${state}` : `try-${name}`;
     if (!MAP_NAME.test(map)) throw new Error(`the folder's name is too long for a map's: ${map}`);
     notServed(map);
     const data = mapDir(map, home);
-    tryData(data, dir);
+    const fresh = tryData(data, dir);
     console.log(`map ${map}: its own, not a copy of any other. Its data stays in ${data}`);
+    if (state && !fresh) console.log(`it was seeded with the ${state} state when it was made, and opens as it was left: remove ${data} to seed it afresh`);
     // Nothing set in this shell sends it elsewhere or adds to it.
     const { ARCHIPELAGO_PORT: _port, ARCHIPELAGO_PLUGINS: _plugins, ...env } = process.env;
     const port = values.port ? ["--port", values.port] : [];
-    const args = ["--disable-warning=ExperimentalWarning", join(here, "app", "server.ts"), "--map", map, "--plugins", dir, "--no-write", "--no-watch", ...port];
+    const seed = state && fresh ? ["--seed", state] : [];
+    const args = ["--disable-warning=ExperimentalWarning", join(here, "app", "server.ts"), "--map", map, "--plugins", dir, "--no-write", "--no-watch", ...port, ...seed];
     if (values.shared) atDistance([...args, "--shared"], env, dir);
     else inTerminal(args, env);
   }
@@ -608,7 +614,7 @@ On this computer only; the address carries its own key. Ctrl+C stops it.`);
         if (process.env.ARCHIPELAGO_PLUGINS) console.log(`ARCHIPELAGO_PLUGINS is set here: a start from this shell loads those instead`);
         for (const line of pluginLines(servedOf(map, home)?.plugins)) console.log(`running: ${line}`);
       } else {
-        console.log("npm run map -- plugins [ls | add <dir> | rm <dir|name>] [--map name] | plugins new|check|test|try <dir> [--shared] [--firm address]");
+        console.log("npm run map -- plugins [ls | add <dir> | rm <dir|name>] [--map name] | plugins new|check|test|try <dir> [--seed state] [--shared] [--firm address]");
         process.exitCode = 1;
       }
     } catch (e) {

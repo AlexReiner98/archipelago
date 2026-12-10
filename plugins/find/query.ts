@@ -12,8 +12,8 @@
  *   before it, and no `valid_to` or one after it. An item with no `as_of`
  *   fails the term (world time, not when the map learned it: that is
  *   history.at).
- * - `context:<title>` (once `umwelt:`): a context filter, read by the plugin that arranges the
- *   Landscape into its tree (plugins/arrange); it filters nothing here.
+ * - `context:<title>` (once `umwelt:`): a context filter, read by a plugin that arranges a view
+ *   by it; it filters nothing here.
  *
  * An empty query is `is:open`. At most `limit` items come back, and the
  * links among them. A query that finds nothing says why: the words no title

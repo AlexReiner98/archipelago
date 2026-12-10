@@ -19,9 +19,15 @@ test("a new plugin passes its own check and tests, with no packages in its folde
   const tested = await run("plugins", "test", plants);
   assert.equal(tested.code, 0, tested.out);
   assert.match(tested.out, /pass 4\b/);
-  // An agent working in it is told to use the map's parts, and how to get the impeccable skill.
+  // An agent working in it is told to use the map's parts, and to read the UI guide, which the core holds.
   assert.match(readFileSync(join(plants, "CLAUDE.md"), "utf8"), /^@AGENTS\.md$/m);
-  assert.match(readFileSync(join(plants, "AGENTS.md"), "utf8"), /sdk\/ui\.ts[\s\S]*Design brief[\s\S]*\/plugin marketplace add pbakaus\/impeccable/);
+  assert.match(readFileSync(join(plants, "AGENTS.md"), "utf8"), /sdk\/ui\.ts[\s\S]*`guide\/ui\.md`/);
+  // And it has the UI skill where Claude Code finds it, with the license and notice it is derived under.
+  const skill = join(plants, ".claude", "skills", "archipelago-ui");
+  assert.match(readFileSync(join(skill, "SKILL.md"), "utf8"), /^name: archipelago-ui$/m);
+  assert.match(readFileSync(join(skill, "LICENSE"), "utf8"), /Apache License/);
+  assert.match(readFileSync(join(skill, "NOTICE.md"), "utf8"), /Paul Bakaus/);
+  assert.ok(existsSync(join(skill, "reference", "operate.md")));
   assert.ok(!existsSync(join(plants, "node_modules")));
 });
 
@@ -39,6 +45,7 @@ test("a new shared plugin passes its own check and tests too, and is the kind a 
   const tested = await run("plugins", "test", ferns);
   assert.equal(tested.code, 0, tested.out);
   assert.match(tested.out, /pass 4\b/);
-  assert.match(readFileSync(join(ferns, "AGENTS.md"), "utf8"), /\/@box\/ui\.js[\s\S]*Design brief[\s\S]*npx impeccable install/);
+  assert.match(readFileSync(join(ferns, "AGENTS.md"), "utf8"), /\/@box\/ui\.js[\s\S]*`guide\/ui\.md`/);
   assert.ok(existsSync(join(ferns, "CLAUDE.md")));
+  assert.ok(existsSync(join(ferns, ".claude", "skills", "archipelago-ui", "SKILL.md")));
 });

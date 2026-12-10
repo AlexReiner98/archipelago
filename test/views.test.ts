@@ -21,7 +21,7 @@ import { byHash, byUrl, firstView, groups, hashStep, plainName, search, sections
 const KINDS: Kind[] = [
   { plugin: "harness", name: "view", title: "Context interface" },
   { plugin: "map", name: "map", title: "Map" },
-  { plugin: "field", name: "field", title: "Landscape" },
+  { plugin: "views", name: "home", title: "Home" },
   { plugin: "docs", name: "view", title: "Plugins" },
   { plugin: "two", name: "a", title: "A" },
   { plugin: "two", name: "b", title: "B" },
@@ -31,10 +31,10 @@ const hubs: Record<string, { id: string; title: string }> = { i_b: { id: "i_hub"
 const none = () => undefined;
 
 test("each kind of center fill is a view; a plugin with two is named plugin/name; home is the configured kind, first", () => {
-  const all = list(KINDS, [], none, { home: "map", pinned: ["field"] });
+  const all = list(KINDS, [], none, { home: "map", pinned: ["views"] });
   assert.deepEqual(
     all.map((v) => v.id),
-    ["map", "field", "two/a", "two/b", "harness", "docs"], "home, the pinned, then by title",
+    ["map", "views", "two/a", "two/b", "harness", "docs"], "home, the pinned, then by title",
   );
   assert.equal(all[0]!.home, true);
   assert.equal(all[0]!.center, "map/map");
@@ -50,7 +50,7 @@ test("a view item holds its center, settings and arrange; one whose center isn't
 });
 
 test("the newest item tagged home is home, over the kind; pinned items come next", () => {
-  const all = list(KINDS, [view("i_1", { center: "map/map", tags: "home" }), view("i_2", { center: "field/field", tags: "home pinned" }), view("i_3", { center: "map/map", tags: "pinned" })], none, { home: "map" });
+  const all = list(KINDS, [view("i_1", { center: "map/map", tags: "home" }), view("i_2", { center: "views/home", tags: "home pinned" }), view("i_3", { center: "map/map", tags: "pinned" })], none, { home: "map" });
   assert.equal(all[0]!.id, "i_2");
   assert.equal(all.filter((v) => v.home).length, 1, "one home");
   assert.deepEqual(all.slice(0, 2).map((v) => v.id), ["i_2", "i_3"]);
@@ -63,7 +63,7 @@ test("sections by part_of, search over titles and sections", () => {
   assert.ok(s[0]!.views.some((v) => v.id === "i_c"));
   assert.deepEqual(s.find((x) => x.title === "Release")!.views.map((v) => v.id), ["i_b"]);
   assert.deepEqual(search(all, "release").map((v) => v.id), ["i_b"]);
-  assert.deepEqual(search(all, "landsc").map((v) => v.id), ["field"]);
+  assert.deepEqual(search(all, "hom").map((v) => v.id), ["views"]);
 });
 
 test("a hash names a view by id, or a kind by its center fill", () => {
@@ -78,9 +78,9 @@ test("each view chosen is a history entry, so Back and Forward step through them
   assert.equal(hashStep("", "harness", true, false), "push", "a view chosen from home");
   assert.equal(hashStep("#map", "harness", true, false), "push", "from another view");
   assert.equal(hashStep("#harness", "harness", true, false), undefined, "already named: Back or Forward brought it, or a reload");
-  assert.equal(hashStep("#harness", "field", false, false), "clear", "home on its own: no entry");
-  assert.equal(hashStep("#harness", "field", false, true), undefined, "home standing in keeps the hash");
-  assert.equal(hashStep("", "field", false, false), undefined);
+  assert.equal(hashStep("#harness", "home", false, false), "clear", "home on its own: no entry");
+  assert.equal(hashStep("#harness", "home", false, true), undefined, "home standing in keeps the hash");
+  assert.equal(hashStep("", "home", false, false), undefined);
 });
 
 test("Back or Forward shows the view the hash names, and home for a bare URL", () => {
@@ -101,11 +101,11 @@ test("the page opens on the hash's view once it is there; home stands in late an
   assert.equal(firstView(without, "#harness", at), undefined);
   // Still not there after the wait: home stands in, and the hash's view is held to come back to.
   const late = firstView(without, "#harness", { ready: true, waited: true })!;
-  assert.equal(late.pick.id, "field");
+  assert.equal(late.pick.id, "views");
   assert.equal(late.chosen, false);
   assert.equal(late.held, "harness");
   // No hash: home, once home itself is there.
-  assert.equal(firstView(all.filter((v) => v.id !== "field"), "", at), undefined);
+  assert.equal(firstView(all.filter((v) => v.id !== "views"), "", at), undefined);
   assert.deepEqual(firstView(all, "", at), { pick: all.find((v) => v.home), chosen: false });
 });
 
@@ -162,19 +162,6 @@ test("the flavour view: an agent makes a view with items.create", async () => {
   assert.equal(page.items[0]!.fields.center, "map/map");
 });
 
-test("views: a picked view fades through the page's ground: cover in, the view changes and lays out, cover out; with none, or switch_ms 0, at once", async () => {
-  const { faded } = await import("../plugins/views/fade.ts");
-  const seen: string[] = [];
-  const cover = { show: (ms: number) => seen.push(`show ${ms}`), hide: (ms: number) => seen.push(`hide ${ms}`), done: () => seen.push("done") };
-  const wait = async (ms: number) => void seen.push(`wait ${ms}`);
-  assert.equal(faded(() => seen.push("now"), {}, undefined, wait), false);
-  assert.equal(faded(() => seen.push("off"), { switch_ms: 0 }, cover, wait), false);
-  assert.deepEqual(seen.splice(0), ["now", "done", "off"], "no fade: the cover goes, the view changes at once");
-  assert.equal(faded(() => seen.push("view"), { switch_ms: 400, switch_wait_ms: 120 }, cover, wait), true);
-  await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(seen, ["show 200", "wait 200", "view", "wait 120", "hide 200", "wait 200", "done"], "never the old view and the new drawn together");
-});
-
 // Where views came from: built in, or added by a plugin (a folder's page entry, or a box), and which.
 const TREE = [
   { id: "map", plugin: "plugins/map/view.ts" },
@@ -195,7 +182,7 @@ const STATUS = [
 ];
 const ADDED: Kind[] = [
   { plugin: "map", name: "map", title: "Map" },
-  { plugin: "field", name: "field", title: "Landscape" },
+  { plugin: "views", name: "home", title: "Home" },
   { plugin: "field-notes", name: "notes", title: "Field notes" },
   { plugin: "field-notes", name: "sketches", title: "Sketches" },
   { plugin: "box", name: "jobs", title: "Job search" },
@@ -205,7 +192,7 @@ const ADDED: Kind[] = [
 test("sources: a folder's plugin is that folder's, a box is its plugin's with the repo given, the rest built in", () => {
   const from = sources(TREE, STATUS);
   assert.equal(from({ plugin: "map", name: "map" }), undefined);
-  assert.equal(from({ plugin: "field", name: "field" }), undefined, "not in the tree as a folder's: built in");
+  assert.equal(from({ plugin: "home", name: "home" }), undefined, "not in the tree as a folder's: built in");
   assert.deepEqual(from({ plugin: "field-notes", name: "sketches" }), { name: "field-notes" });
   assert.deepEqual(from({ plugin: "box", name: "jobs" }), { name: "job-search", repo: "acme/job-search" });
   assert.deepEqual(from({ plugin: "box", name: "probe" }), { name: "probe" }, "a box host with no repo");
@@ -225,7 +212,7 @@ test("groups: built in first, then one group per plugin that added views, each n
   assert.deepEqual(
     g.map((x) => [x.title, x.from?.repo, x.views.map((v) => v.title)]),
     [
-      ["Built in", undefined, ["Map", "Landscape"]],
+      ["Built in", undefined, ["Map", "Home"]],
       ["Field notes", undefined, ["Field notes", "Sketches"]],
       ["Job search", "acme/job-search", ["i_v", "Job search"]],
       ["Probe", undefined, ["Probe"]],
@@ -245,4 +232,15 @@ test("search finds an added view by its plugin's name or repo", () => {
   const all = list(ADDED, [], () => undefined, { home: "map" }, sources(TREE, STATUS));
   assert.deepEqual(search(all, "acme").map((v) => v.title), ["Job search"]);
   assert.deepEqual(search(all, "field notes").map((v) => v.title), ["Field notes", "Sketches"]);
+});
+
+test("Home's cards: a view's summary is the views.card fill its own plugin made, under its center's name", async () => {
+  const { cardFor } = await import("../plugins/views/pick.ts");
+  const fills = [
+    { plugin: "books-view", name: "books" },
+    { plugin: "other", name: "business" },
+  ];
+  assert.equal(cardFor({ center: "books-view/books" }, fills), fills[0]);
+  assert.equal(cardFor({ center: "books-dashboard/business" }, fills), undefined, "another plugin can't speak for it");
+  assert.equal(cardFor({ center: "plants/plants" }, []), undefined, "none: the card shows the plugin's about");
 });

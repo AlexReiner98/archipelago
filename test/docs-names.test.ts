@@ -48,7 +48,8 @@ const SCRIPTS = new Set(["package.json", "sdk/template-shared/package.json"].fla
 const PLUGINS = new Set(FILES.filter((f) => /^plugins\/[^/]+\/README\.md$/.test(f)).map((f) => f.split("/")[1]));
 
 /** The docs read, and the spec's code files whose comments are read. */
-const DOCS = FILES.filter((f) => f.endsWith(".md"));
+// A skill's reference files (sdk/skills/*/reference) are web design guidance: they name the web's APIs and words, not the code's.
+const DOCS = FILES.filter((f) => f.endsWith(".md") && !/^sdk\/skills\/[^/]+\/reference\//.test(f));
 const SPEC_CODE = FILES.filter((f) => /^spec\/[^/]+\.ts$/.test(f));
 
 /** The code's words: every name chain, each prefix of it and each part. */

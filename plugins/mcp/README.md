@@ -41,8 +41,7 @@ as the run; the harness's own nodes (the earlier tools' descriptions and
 refusals' words) are never recalled. `remember` and `forget` write through
 the actions `mcp.remember` and `mcp.forget`, whose change sets say
 `Remembered: <title>` and `Forgot: <title>: <reason>`, so Activity shows
-them in words and the trail draws each call as a line
-([trail](../trail/README.md)). `do` writes through whichever action it is
+them in words. `do` writes through whichever action it is
 given, with the reason the agent gave (else the action's title): the
 action's guards, its schema, the types, the rules and what the agent may
 see and change all hold, as for a person's call. Tested in

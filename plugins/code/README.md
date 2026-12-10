@@ -30,7 +30,6 @@ agent ─▶ code { script } ─▶ run.call? ─▶ code.executor ─▶ a proc
 | [hosted.ts](hosted.ts) | server, hosted | `code` on a hosted map: no tool, only why. Injects `action.register` |
 | [sdk.ts](sdk.ts) | server | The tool's description, made from the other tools' schemas |
 | [log.ts](log.ts), [words.ts](words.ts) | both, page | What the page is told, and how it says it |
-| [view.ts](view.ts) | page | The view Scripts. Injects `action.invoke`, `action.list`, `exchange.watch`, `here.declare`, `here.read`, `here.set` and `slot.fill` |
 
 It needs two optional parts of `mcp.host`
 ([host.ts](../mcp/host.ts)): `tools`, and for each call, `call`. Claude
@@ -206,25 +205,6 @@ entry. Turned on, it only tells the view why the tool isn't there.
 
 This covers hosts that start from `serverTree`. A host or a plugin folder
 that adds these files itself isn't stopped.
-
-## On the page
-
-All of its entries start off. The switch on its card in Plugins turns them
-on and off together, and the card says when they are off. The view
-**Scripts** then shows:
-
-- **The tool:** on, off, not available, or not on hosted maps, and why; its
-  tools, limits and executor; how many uses were refused, and the latest
-  reason.
-- **Each script,** as it runs too: its result or error, its calls on a time
-  line (grey while one waits its turn) with their arguments, what nodes said, its source, and how much of
-  its limits it used. A link opens its run on the Landscape, drawn by
-  [trail](../trail/README.md).
-
-The state and the list are in the page key `code.scripts`, without any
-script's source, arguments or result, so a look or another view can read
-them by name. The view reads the script that is open with the action
-`code.scripts` `{ id }`.
 
 **The record is only in memory.** The exchange keeps the first 4000
 characters of each text in a call, too few for a long script or its trace.

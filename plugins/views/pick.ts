@@ -19,7 +19,7 @@ export const VIEW: FlavourDef = {
   doc: "A whole arrangement of the page: what fills center, its settings, and where every other fill goes.",
   trial: false,
   fields: {
-    center: { kind: "text", doc: "The fill shown in center, as plugin/name (map/map, field/field)." },
+    center: { kind: "text", doc: "The fill shown in center, as plugin/name (map/map, views/home)." },
     here: { kind: "json", doc: "Settings: here keys set while it shows ({ \"find.query\": \"in:i_…\" })." },
     arrange: { kind: "json", doc: "Fill (plugin/name) to a region, a slot or \"off\", laid over the page's while it shows." },
     tags: { kind: "text", doc: "Words: home (opens first, tops the list), pinned (next in the list)." },
@@ -74,10 +74,8 @@ export interface View {
   from?: From;
 }
 
-import type { Fade } from "./fade.ts";
-
-export interface Config extends Fade {
-  /** The kind that is home while no view item is tagged home. Default `field`. */
+export interface Config {
+  /** The kind that is home while no view item is tagged home. Default `views`, the plugins' views. */
   home?: string;
   /** Kinds listed next after home, in order. */
   pinned?: string[];
@@ -131,7 +129,7 @@ export function views(
   // One home: the newest item tagged home (ids grow with time), else the configured kind, else the first.
   const tagged = stored.filter((v) => v.home).sort((a, b) => (a.id < b.id ? 1 : -1));
   for (const v of stored) v.home = false;
-  const home = tagged[0] ?? seeded.find((v) => v.id === (config.home ?? "field")) ?? seeded[0] ?? stored[0];
+  const home = tagged[0] ?? seeded.find((v) => v.id === (config.home ?? "views")) ?? seeded[0] ?? stored[0];
   if (home) home.home = true;
 
   const all = [...seeded, ...stored];
@@ -172,6 +170,30 @@ export interface Group {
   title: string;
   from?: From;
   views: View[];
+}
+
+/** The center fills of the built-in views that are Help; every other built-in view but home is Settings. */
+export const HELP = ["guide/view"];
+
+/**
+ * Where a view goes in the side list: home; a view a plugin added (the
+ * product, guide/ui.md "Useful first"); Help; or Settings, the views that
+ * run the map. A view item a person or agent made counts as added.
+ */
+export function place(v: View): "home" | "added" | "help" | "settings" {
+  if (v.home) return "home";
+  if (v.from || !v.kind) return "added";
+  return HELP.includes(v.center) ? "help" : "settings";
+}
+
+/**
+ * A view's summary on its Home card: the `views.card` fill its own plugin made under the name of the view's
+ * center fill. Another plugin can't speak for a view it didn't add.
+ */
+export function cardFor<F extends { plugin: string; name: string }>(view: Pick<View, "center">, fills: readonly F[]): F | undefined {
+  const at = view.center.indexOf("/");
+  const [plugin, name] = [view.center.slice(0, at), view.center.slice(at + 1)];
+  return fills.find((f) => f.plugin === plugin && f.name === name);
 }
 
 /**
@@ -261,7 +283,7 @@ export function firstView(
   if (hashed) return { pick: hashed, chosen: true };
   const want = decodeURIComponent(hash.replace(/^#/, ""));
   if (want && !o.waited) return undefined;
-  const homeHere = all.some((v) => v.home && (!v.kind || v.id === (o.home ?? "field")));
+  const homeHere = all.some((v) => v.home && (!v.kind || v.id === (o.home ?? "views")));
   if (!homeHere && !o.waited) return undefined;
   const home = all.find((v) => v.home) ?? all[0];
   if (!home) return undefined;

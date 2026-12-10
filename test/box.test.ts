@@ -145,6 +145,8 @@ test("a folder's boxes: read, checked, a host entry each folder, and a box-only 
   assert.deepEqual(mounts([f]), {});
   const both = readFolder(folder("both", { name: "both", page: [{ id: "p", plugin: "p.ts" }], box: [{ name: "b", slot: "left", src: "b.html" }] }));
   assert.deepEqual(mounts([both]), { both: both.dir });
+  assert.deepEqual(boxEntries([both], "http://127.0.0.1:5283/"), [], "a trusted folder with page entries shows those, not its boxes too");
+  assert.deepEqual(boxEntries([both], "http://127.0.0.1:5283/", true).map((e) => e.id), ["box-both"], "at a distance, its boxes");
 
   assert.deepEqual(wasmBoxes([f, both]), {}, "no box compiles WebAssembly unless it says so");
   const typst = readFolder(folder("typst", { name: "typst", box: [{ name: "doc", slot: "center", src: "box/doc.html", wasm: true }, { name: "list", slot: "left", src: "box/list.html", wasm: false }] }));

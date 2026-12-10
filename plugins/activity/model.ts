@@ -182,3 +182,38 @@ export function openAtFirst(groups: readonly Group[], live: (g: Group) => boolea
   });
   return out;
 }
+
+/** Who made a change, as a person reads it: the map's owner is "You", a person their name, an agent "An agent" and which. */
+export function who(actor: { id: string; kind: "person" | "agent" }): string {
+  const name = actor.id.replace(/^(person|agent|human):/, "").replace(/[-_.]+/g, " ").trim();
+  if (actor.kind === "person") return name === "owner" || !name ? "You" : name.charAt(0).toUpperCase() + name.slice(1);
+  return name ? `An agent (${name})` : "An agent";
+}
+
+/** A field's name in words: `due_date` and `dueDate` are "due date". */
+export function fieldWords(f: string): string {
+  return f.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase();
+}
+
+/** The change the main action undoes: the newest that stands. */
+export function lastToUndo(changes: readonly Change[]): Change | undefined {
+  let best: Change | undefined;
+  for (const c of changes) if (standing(c).button === "undo" && (!best || c.seq > best.seq)) best = c;
+  return best;
+}
+
+/** A field's new value as a person reads it: a time as a date, a cleared field "cleared". */
+export function valueWords(v: Json, n = 40): string {
+  if (v === null) return "cleared";
+  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)) {
+    const d = new Date(v);
+    if (!Number.isNaN(d.getTime())) return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  }
+  return brief(v, n);
+}
+
+/** Fields not worth a word in History: the item's ordinary status, and what the title already says. */
+export function worthSaying(kind: Touch["kind"], f: string, v: Json): boolean {
+  if (f === "title") return kind === "set";
+  return !(f === "status" && v === "current");
+}

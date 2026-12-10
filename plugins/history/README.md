@@ -236,36 +236,5 @@ a key that is gone).
 
 Injects `graph.stage`, `graph.read`, `graph.all` (edition 12), `graph.sight` (edition 18) and `action.register`. Node only.
 
-## The Then view
-
-Page side, [view.ts](view.ts): the view "Then" asks `history.diff` from a
-point (a change set, a time, or a quick pick: an hour ago, today, a week
-ago) to now or another point, and draws each item that differs: + made,
-~ changed, − gone, each field from its value then to its value after, and
-the sets between that touched it. Its arrow shows the item whole at both points
-(`history.at`). The point it compares from is the page key `history.from`,
-so another view opens it at a change: Activity's "Changes since" on a change set
-opens it from just before that set.
-
-**By change** shows the same stretch of the log as its change sets
-(`history.since`, 100 a page), oldest first. Each has its action, reason,
-time and, where it was undone, by which set. Under it are its steps in
-order: made, set (from → to), gone, linked and unlinked, each item by its
-title. Past 20 steps, a click shows the rest. Clicking a set's id, here or
-on an item's row, shows that set alone. How the view shows is the page key
-`history.by`, `item` (the default) or `change`, so another view can open
-it either way.
-
-The steps are read from a set's facts alone (`steps` in then.ts), so every
-set reads this way: a batch ([items](../items/README.md)), one edit or an
-undo. A step ends where the facts turn to another item, or take back a
-value the step itself gave. So the steps shown can differ from a batch's
-own: two sets of different fields of one item in a row read as one, an
-item made with `part_of` reads as two (the item, then its link), and a
-step that changed nothing isn't there. Titles are what the map held at
-the later point, else what the sets say.
-
-Its words and steps are pure in [then.ts](then.ts), tested in
-`test/history.test.ts`, `test/items-batch.test.ts` and, for a journal kept in clear, `test/migrate.test.ts`. The chain, and
-sealing a journal kept in clear, are tested in `test/history-chain.test.ts`. Injects
-`slot.fill`, `here.*` and `action.invoke`; it only reads.
+The chain, and
+sealing a journal kept in clear, are tested in `test/history-chain.test.ts`.

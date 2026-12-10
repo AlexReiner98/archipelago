@@ -150,3 +150,15 @@ test("brief: one line, cut, null as ∅", () => {
   assert.equal(brief("x".repeat(70), 10), `${"x".repeat(10)}…`);
   assert.equal(brief({ k: 1 }), '{"k":1}');
 });
+
+test("History in words: who made a change, its fields, and what Undo the last change undoes", async () => {
+  const { who, fieldWords, lastToUndo } = await import("../plugins/activity/model.ts");
+  assert.equal(who({ id: "person:owner", kind: "person" }), "You");
+  assert.equal(who({ id: "person:pat", kind: "person" }), "Pat");
+  assert.equal(who({ id: "agent:claude-code", kind: "agent" }), "An agent (claude code)");
+  assert.equal(fieldWords("due_date"), "due date");
+  assert.equal(fieldWords("dueDate"), "due date");
+  const c = (seq: number, over: object = {}) => ({ id: `c${seq}`, seq, committed: "", facts: [], header: { reason: "r" }, ...over }) as any;
+  assert.equal(lastToUndo([c(1), c(3, { undoneBy: "c4" }), c(2)])?.id, "c2", "the newest that stands");
+  assert.equal(lastToUndo([c(1, { header: { reason: "r", undoes: "c0" } })]), undefined, "an undo is redone, not undone");
+});

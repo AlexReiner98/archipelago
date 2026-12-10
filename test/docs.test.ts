@@ -15,7 +15,7 @@ import docs, { KEY, type DocsRead } from "../plugins/docs/index.ts";
 import tool, { brief } from "../plugins/docs/tool.ts";
 import { ago, byFolder, countsOf, effectsMissing, failureOf, fieldsOf, CATEGORIES, foundation, keptWords, listed, listsOf, matches, originWords, stateWords, undoTag, usedBy, uses, shows, statusOf } from "../plugins/docs/cards.ts";
 import { origins } from "../plugins/docs/origin.ts";
-import { activityOf, digest, failureKey, folderOf, irreversibleActions, keyDoc, reference, Seen, shortPath, shownConfig, stackOf, type PluginDoc } from "../plugins/docs/read.ts";
+import { activityOf, digest, failureKey, folderOf, fromRoot, irreversibleActions, keyDoc, reference, Seen, shortPath, shownConfig, stackOf, type PluginDoc } from "../plugins/docs/read.ts";
 import type { ExchangeRead, ExchangeWatch } from "../spec/exchange.ts";
 import type { GraphRead, GraphWatch } from "../spec/graph.ts";
 import type { McpHost, ToolDef } from "../plugins/mcp/host.ts";
@@ -272,6 +272,10 @@ test("reading: the folder a plugin is in, and each plugin's acts in a run", () =
   assert.equal(folderOf("file:///r/plugins/docs/tool.ts"), "docs");
   assert.equal(folderOf("http://h:5480/plugins/bridge/client.ts"), "bridge");
   assert.equal(folderOf("mem:/words"), undefined);
+  assert.equal(folderOf("http://h:5480/ext/books/books/view.ts"), "books", "a plugin folder the page mounts is that folder");
+  assert.equal(folderOf("http://h:5480/ext/landscape/plugins/field/index.ts"), "landscape");
+  assert.equal(fromRoot("http://h:5480/", "http://h:5480/plugins/bridge/client.ts"), true);
+  assert.equal(fromRoot("http://h:5480/", "http://h:5480/ext/books/books/view.ts"), false, "a plugin folder is added, not built in");
   assert.deepEqual(
     [...activityOf("r", [{ kind: "say", plugin: "a" }, { kind: "act", plugin: "a" }, { kind: "miss", plugin: "b" }, { kind: "refuse", plugin: "c" }, { kind: "say" }])],
     [["a", { run: "r", said: 1, refused: 0, acted: 1 }], ["c", { run: "r", said: 0, refused: 1, acted: 0 }]],

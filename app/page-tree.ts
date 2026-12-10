@@ -20,18 +20,10 @@ export function pageTree(): Entry[] {
     { id: "style", plugin: "plugins/style/index.ts" },
     { id: "renderer", plugin: "plugins/renderer/index.ts", config: { mount: "#app" } },
     { id: "frame", plugin: "plugins/frame/index.ts", config: { folded: ["harness/run"], wait: true } },
-    { id: "views", plugin: "plugins/views/view.ts", config: { home: "field" } },
+    { id: "views", plugin: "plugins/views/view.ts", config: { home: "views" } },
     { id: "activity", plugin: "plugins/activity/index.ts" },
-    // The view Then: what changed between two points in the log, and an item as it was at each (plugins/history).
-    { id: "history", plugin: "plugins/history/view.ts" },
     { id: "find", plugin: "plugins/find/index.ts" },
-    { id: "command", plugin: "plugins/command/index.ts" },
     { id: "page", plugin: "plugins/page/view.ts" },
-    { id: "field", plugin: "plugins/field/index.ts" },
-    // The view Shared plan: each agent's intents on a time line, what each built on, and what is held now (plugins/claim).
-    { id: "claim", plugin: "plugins/claim/view.ts" },
-    // A run opened into a graph on the Landscape, from the exchange (plugins/trail).
-    { id: "trail", plugin: "plugins/trail/index.ts" },
     { id: "connect", plugin: "plugins/connect/view.ts" },
     // In the header: which map, commit and checkout this page talks to. Its `hot` is this page's reloads (app/boot.ts).
     { id: "serving", plugin: "plugins/serving/view.ts" },
@@ -40,7 +32,6 @@ export function pageTree(): Entry[] {
     { id: "sync", plugin: "plugins/sync/view.ts" },
     // In the header on a shared map: who is signed in; nobody signed in is sent to sign in (plugins/signin).
     { id: "signin", plugin: "plugins/signin/view.ts" },
-    { id: "document", plugin: "plugins/document/index.ts" },
     { id: "item", plugin: "plugins/item/index.ts" },
     // On the item page: merge it with its twin, after a confirm that says what stays and what goes (plugins/items).
     { id: "items", plugin: "plugins/items/view.ts" },
@@ -66,7 +57,5 @@ export function pageTree(): Entry[] {
     { id: "switch", plugin: "plugins/switch/view.ts" },
     // In Plugins, before the cards: give the map a plugin from a repository or a folder, when it takes any (plugins/plugins).
     { id: "plugins", plugin: "plugins/plugins/view.ts" },
-    // The view Scripts: what an agent ran with the code tool. Off with the server's half; its card's switch turns both on (plugins/code).
-    { id: "code", plugin: "plugins/code/view.ts", disabled: true },
   ];
 }

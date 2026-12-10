@@ -2523,7 +2523,6 @@
   "plugins/renderer/index.ts",
   "plugins/types/index.ts",
   "plugins/views/apply.ts",
-  "plugins/views/fade.ts",
   "plugins/views/index.ts",
   "plugins/views/pick.ts",
   "runtime/core.ts",

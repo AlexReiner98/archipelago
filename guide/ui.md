@@ -1,119 +1,119 @@
 # Views that read calmly
 
-How a view should look, and the check an agent runs before it calls a view
-done. The parts are in [sdk/ui.ts](../sdk/ui.ts); the colours, type and
-space are the style's tokens ([spec/style.md](../spec/style.md)), so a
-view follows any [theme](../plugins/style/README.md#themes), which may change its colours, rounding, depth and what is behind it.
+How a view should look, and the check before it is done. The parts are in
+[sdk/ui.ts](../sdk/ui.ts), colours, type and space the [tokens](../spec/style.md),
+so a view follows any [theme](../plugins/style/README.md#themes). The
+[`archipelago-ui` skill](../sdk/skills/archipelago-ui/SKILL.md) walks an agent through it.
+
+## Useful first
+
+A screen earns its place by answering a question the person has, or doing
+a job they came to do. If you can't say which in one sentence, it doesn't
+ship. Archipelago's one unique thing is the plugin view: each problem gets
+a screen of its own (books, a shop, a project), on a map that people and
+agents change together. So:
+
+- **A view per problem.** The screens people use daily come from plugins
+  made for their problem, never from the core. Home shows each as a card:
+  fill `views.card` with where it stands ([how](../plugins/views/README.md)).
+- **Plumbing goes in Settings** (plugins, roles, agents, history), at the
+  foot of the side list beside Help.
+- **One main action per screen**, the next thing to do, so it is plain
+  what comes next. Everything on the screen leads to it; when there is
+  nothing to do, the screen says so in its place ("Nothing needs you").
+  When the next thing is no button's (ask for overdue gear back), say it
+  in words above the list, and keep the view's usual job the primary.
+- **Don't show how it's built**: no graph, ids or action names. An agent
+  at work is one line, not a view.
+
+## Boring on purpose
+
+Everything looks like software people already use. Before building a
+view, name where people have seen it (a file list like Google Drive, Undo
+in a toast like Gmail) and do it that way: the same layout, words, icons
+and keys. A difference needs a reason a person would give, or it goes.
 
 ## The rules
 
-1. **One job per screen.** Say it in the heading and one short line under
-   it. Anything that isn't that job goes in another tab, or goes.
-2. **A list of things, one row each.** Status first, then what it is, then
-   what was chosen for it, then the figure. A row opens to show its detail
-   and its form. Only one row is open at a time.
+1. **One job per screen**, said in the heading and a line under it.
+2. **A list of things, one row each**, as a task list lays it out: what it
+   is, what was chosen, its status, the figure. A row opens in place; many
+   may be open (`useOpen`), but one holding a form opens alone.
 3. **State in words, always in view.** Every item says where it stands
-   ("Needs you", "To book", "In the books") with a `Status` tag, never by
-   colour alone. One word per state, the same in the tag, the filter and
-   the progress line. A count or a progress line says how far along the whole
-   list is.
-4. **What needs the person stands out; finished work steps back.** Only
-   unfinished items get a tinted tag. Finished ones are plain text with a
-   tick. Items that need the person are listed first. Marks are the drawn
-   ones in `sdk/ui.ts`, never characters such as ✓ or ●.
+   ("Needs you", "To book") with a `Status` tag, never by colour alone,
+   the same words in the tag, the filter and the progress line.
+4. **What needs the person stands out, listed first; finished work steps
+   back**, plain with a tick. Marks are drawn (`sdk/ui.ts`), never ✓ or ●.
 5. **Show what was chosen.** After an answer, the row says it in plain
-   words ("50% business · studio supplies"), so nobody has to open it to
-   find out. Mark what is still missing ("tax?") with `ui-missing`, the
-   look of a tag that needs the person, not of a link, so it doesn't read
-   as a fact. While an answer is being written, the row shows it.
-6. **One primary button on the screen**: the next thing to do. Everything
-   else is a plain button or a link.
-7. **Forms are labelled rows**: the question on the left, the control on
-   the right, an optional hint under it. Ask only what's needed now, and
-   hide a question until an earlier answer makes it matter. The button
-   stays off until the answer can be saved, with the reason beside it; a
-   hint says what an answer will do ("50% of $184.25 is $92.13 to the
-   loan"). An answer half written is kept when the person looks elsewhere.
-8. **Fewer lines and boxes.** A list sits in one panel, with one hairline
-   between rows, not a border around each thing. No new colours, sizes or
-   spacings: only the tokens.
-9. **Plain words, said once, for someone new.** Short sentences, one idea
-   each, in everyday words and sentence case. Say what it means for the
-   person, not how the system works. No internal terms (journal, change
-   set, fiber, slot, entry, runtime, edition, sealed, at rest, scrypt,
-   DPAPI, MCP, hooks) unless the person must act on them, and then say
-   what to do. Details go on hover or behind a click, never in the line.
-   No word the status already says. Empty, loading and error states each
-   say what to do next. `test/plain-words.test.ts` checks the terms.
-10. **After an action, say what happened, where the person is looking**:
-    in the `Foot`, with **Undo**, and move the person on: the next item
-    opens in view, with the focus in it. Anything done can also be taken
-    back later, from the item itself. An action that can be undone needs no "are you sure" step.
+   words ("50% business · studio supplies"), so nobody has to open it.
+   What is still missing shows as a dash or an "Add tax" link
+   (`ui-missing`), never as a guess.
+6. **The main action is the one primary button**; the rest are plain or links.
+7. **Forms as on the web**: the label above, a hint under it saying what
+   the answer will do. Ask only what's needed now. The button stays on;
+   clicked too soon, it says why (`Button` `why`). A half-written answer
+   is kept when the person looks elsewhere (`useDraft`).
+8. **Fewer lines and boxes**: one panel per list, a hairline between rows.
+   No new colours, sizes or spacings: only the tokens.
+9. **Plain words, said once, for someone new.** Short sentences in
+   everyday words and sentence case, saying what it means for the person.
+   No internal terms (journal, change set, slot, runtime, MCP) unless the
+   person must act on them. Details on hover. `test/plain-words.test.ts` checks.
+10. **After an action, say what happened** in a `Toast` with **Undo**, as a
+    mail app does. Anything done can be taken back, so nothing asks "are
+    you sure". In a queue of items to work through, the next opens.
+11. **Quick as people feel it**: a click shows its effect within 0.1 s
+    (draw the change, then save: `useAhead`), a view opens within 1 s, and anything
+    longer shows progress in words. Reads stay bounded; typing never
+    reads the map on each key.
 
 ## The parts
 
-Use these before writing your own. If one doesn't fit, change it in
-`sdk/ui.ts` for every view, rather than copying it into yours.
+Use these; if one doesn't fit, change it in `sdk/ui.ts` for every view.
 
 | Part | For |
 |---|---|
-| `Tabs` | The sections of a view (arrow keys move between them) |
+| `Tabs` | The sections of a view, on one line that scrolls when narrow (arrow keys move between them) |
 | `Filter` | Which items of a list to show, with counts; a choice that scopes no list (a range of months) leaves its count out |
-| `Status` | Where an item stands, a drawn mark and words: `todo`, `check`, `done`, `bad`, `off` |
-| `Row` | One item of a list, which opens; `flash` marks the one just changed; `wide` when no item has an answer |
-| `Field`, `Choice` | A labelled question (its control gets the label's id), and a few answers all in view |
-| `Button` | `primary` once per screen; `link` for Undo and the like |
-| `Notice` | A message that belongs above the list, such as a sync problem |
+| `Status` | Where an item stands, a drawn mark and words. The tone is what it asks of the person: `todo` needs them (overdue), `check` to look over, `done` settled (on the shelf), `off` with someone else (lent out), `bad` wrong |
+| `Row`, `useOpen` | One item of a list, which opens; `flash` marks the one just changed; `wide` when no item has an answer; which rows are open |
+| `Field`, `Choice`, `Form` | A question with its label above (its control gets the label's id); a few answers all in view; a form that stands on its own, not in a row |
+| `Button`, `Actions` | `primary` once per screen; `link` for Undo and the like; `why` while it can't act yet; a row of them (`top` above a list) |
+| `Notice`, `Toast` | A message that belongs above the list, such as a sync problem, with what to do about it inside (`action`); what just happened, at the bottom left, with Undo |
 | `Head`, `Page` | What the screen is for, its heading and one short line under it; the whole view: it scrolls, centres a readable column, and keeps a `Foot` flush on the bottom edge and clear of buttons. Every view starts with one |
-| `Progress`, `Gauge`, `Foot`, `TOP`, `TopItem` | How far along the list is, in two stages, as a bar or a ring; the bar that says what came of the last action and holds the button that finishes the list; where a fill of the top bar sits (start, mid, end), and a fact there: a mark and a few words, the rest on hover |
+| `Progress`, `Foot`, `TOP`, `TopItem` | How far along the list is, as a plain bar with words; the sticky bar at the foot holding the button that finishes the list; where a fill of the top bar sits (start, mid, end), and a fact there: a mark and a few words, the rest on hover |
 
-Call `addUi(ctx)` once in `apply`. A box has them as plain DOM ([`/@box/ui.js`, `/@box/ui.css`](../plugins/box/README.md)).
+Call `addUi(ctx)` once in `apply`; a [box](shared-maps.md) has them as plain DOM ([sdk/box-ui.ts](../sdk/box-ui.ts)).
 
 ## The check
 
-Run this before saying a view is done. It works on a screenshot, not on
-the code.
+Run it before saying a view is done, on a screenshot, not on the code.
 
-1. Open the view in the browser with made-up data in every state: none,
-   some done, all done. Use a map of your own (`npm run map -- serve
-   --map <name> --empty`).
-2. Take a screenshot at 1600 × 900 and 560 wide, in dark and in light.
-3. Answer each question with yes or no, and write the answers down:
+1. Open it with made-up data on a map of your own, in every state: empty,
+   loading, an error, some done, all done, and too many (500 rows).
+   `plugins try <dir> --seed <state>` fills one from the folder's `try.ts`
+   ([SDK](../sdk/README.md#made-up-data)). Loading shows with the network
+   slowed (devtools); an error with the server stopped, or a refused action.
+2. Screenshot each at 1600 × 900 and 560 wide, dark and light, in the
+   browser your agent drives (its pane, Playwright), once its words show.
+3. Answer each with yes or no, and write the answers down:
+   - Which question does it answer, or which job does it do, in one sentence?
+   - Does it look and work like the familiar product you named, with a
+     person's reason for each difference?
    - Can you tell in five seconds what this screen is for?
-   - Can you tell, without opening anything, which items need the person
-     and which are done?
+   - Without opening anything, can you tell which items need the person?
    - For each done item, can you see what was chosen?
-   - Is there exactly one primary button?
-   - Is any word, figure or status said twice?
-   - Would someone new understand every line in one read?
-   - Is there a border, box, colour or size that isn't a token, or that
-     doesn't separate two things?
-   - Do the empty state and an error say what to do next?
-   - Other scheme, wide, narrow: centred, nothing overflowing, the foot
-     flush on the bottom with nothing under it?
-4. Fix every no and take the screenshot again. Stop after three rounds,
-   and show the person the screenshot with what is still open: a model's
-   critique of its own screen gets worse after a round or two, so a
-   person's look ends it.
+   - Is there exactly one main action, a primary button, and is it what
+     a new person would do next?
+   - Would someone new understand every line in one read, each said once?
+   - Is any border, box, colour or size not a token, or separating nothing?
+   - Does every state, empty and error too, say what to do next?
+   - Does any click take longer than 0.1 s to show, or the view 1 s?
+   - Other scheme, wide, narrow: centred, nothing overflowing, foot flush?
+4. The task test: give an agent that has never seen the view one task
+   ("undo the last invoice"), with only screenshots and clicks. Write
+   down its steps. It finds the main action first try, or the view
+   changes. Before a release, five people try its main task.
+5. Fix every no and look again. After three rounds, show the person.
 
-## Where this comes from
-
-- **Status visible, unfinished items stand out**: Nielsen's first
-  heuristic, visibility of system status
-  ([NN/g](https://www.nngroup.com/articles/ten-usability-heuristics/));
-  the GOV.UK task list, where only incomplete items get a coloured tag and
-  completed ones are plain text, after research found people missed the
-  incomplete ones among many tags
-  ([GOV.UK Design System](https://design-system.service.gov.uk/components/)).
-- **Fewer borders**: Refactoring UI (Wathan and Schoger), and Anthropic's
-  frontend-design skill ("borders only when they carry information").
-- **A fixed set of parts and rules beats free critique**: DesignRepair
-  (ICSE 2025) checked AI-built pages against a design system; UICrit
-  (UIST 2024) improved model critique with concrete examples.
-- **Plain words**: the GOV.UK style guide (short sentences, common words).
-- **Check the rendered screen, and cap the rounds**: Anthropic's Claude
-  Code best practices; Duan et al. (CHI 2024), where a model's feedback on
-  its own screen gets less accurate over rounds.
-- **Make the rule hard to skip**: Vercel's "Teaching agents product design"
-  (2026), where agents left an available skill unused 56% of the time, so
-  what can be checked by a test is.
+From: [Nielsen](https://www.nngroup.com/articles/ten-usability-heuristics/); [GOV.UK](https://design-system.service.gov.uk/components/); Refactoring UI; DesignRepair; UICrit; Duan et al. (CHI 2024); Vercel (2026).

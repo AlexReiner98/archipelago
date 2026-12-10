@@ -13,6 +13,7 @@ the files you change and nothing to install:
 ```
 npm run map -- plugins new ../plants      # an action, a view and a test
 npm run map -- plugins try ../plants      # on an empty map of its own
+npm run map -- plugins try ../plants --seed some   # with made-up data (try.ts)
 npm run map -- plugins check ../plants    # its imports and its types
 npm run map -- plugins test ../plants     # its tests
 ```
@@ -47,6 +48,11 @@ lists it: `views`, `kinds`, `agents`, `data`, `apps`, `look` or `system`
 
 ## Load it
 
+In a folder of your own, `archipelago.json` says what loads: its `server`
+and `page` entries, each a module of the folder (`plugins new` writes one;
+[SDK](../sdk/README.md)). The rest of this section is for a plugin in this
+repository.
+
 Add an entry to the config tree: `pageTree()` in
 [app/page-tree.ts](../app/page-tree.ts) for the page (the server serves it
 to the page), `serverTree()` in [app/tree.ts](../app/tree.ts) for the
@@ -69,13 +75,17 @@ distance ([Plugins for a shared map](shared-maps.md)).
   provides keeps it inactive, never broken.
 - Change the map only through an action it registers
   ([action](../spec/action.md)), so every change is recorded and can be
-  undone. A UI never writes directly.
+  undone. A UI never writes directly. Its action makes the change with the
+  items plugin's own (`items.create`, `items.set`, where `null` clears a
+  field, `items.link`: [items](../plugins/items/README.md)).
 - If it does something outside the map (writes a file, starts a process or
   sends anything to another service), it lists that in `effects`, with
   whether undo takes it back ([effect](../spec/effect.md), proposed edition
   13). The Plugins view shows the list even while the plugin is off.
 - Read the graph or the exchange in bounded pages: ids given, or a limit
-  and a cursor.
+  and a cursor. There is no count: to count past a page (how many are
+  overdue), read page by page up to a cap you choose and say "2,000 or
+  more" past it, or keep the count on an item the plugin's actions update.
 - If it needs only a few types, it can read with `graph.scoped` (proposed
   edition 13, so it can still change) instead of `graph.read`. Each read is
   recorded, and refused unless its type is granted to the plugin, as none

@@ -20,64 +20,24 @@ read its `sdk/box-ui.ts` and `sdk/ui.ts` for the parts.
 
 The view lives in [box/](box/plants.html), in a sandboxed frame. It looks
 like the rest of the map only through what the map serves it:
+`/@box/ui.css` (the parts' sheet, the typeface and the colours as CSS
+variables) and the parts in `/@box/ui.js`. Write no CSS file, `style`
+attribute, colour, font, size or spacing of your own: only the tokens.
+`npm run check` notes anything else.
 
-- `<link rel="stylesheet" href="/@box/ui.css">`: the parts' sheet, the
-  map's typeface, and the page's colours as CSS variables.
-- `import { page, head, field, button, status, list, row, notice, progress, foot } from "/@box/ui.js"`:
-  the parts, the same markup as the map's own views.
+Before any work on the view, read the UI guide: be boring on purpose (do
+it the way people already know), its rules, the parts, the check to run on
+a screenshot before a view is done. It is
+the core's `guide/ui.md` (the core is at `npx archipelago-sdk where`), and
+online at
+https://github.com/AlexReiner98/archipelago/blob/main/guide/ui.md. Where
+anything here or in a skill differs, the guide wins.
 
-Rules:
-
-- Build every screen from those parts. Don't write a CSS file, a `style`
-  attribute or a colour, font, size or spacing of your own. If something
-  must be styled, use only the tokens: `var(--fg)`, `var(--dim)`,
-  `var(--pick)`, `var(--line)`, `var(--space-4)`, `var(--text-m)`,
-  `var(--font)` and the like. `npm run check` notes anything else.
-- Follow the map's rules for a view, in short: one job per screen, said in
-  the `head` and one line under it; a list is one `row` each, status
-  first; state in words with a `status` (`todo` needs the person, `done`
-  steps back), never by colour alone; one `primary` button on the screen;
-  after an action, say what happened in the `foot`, with Undo; empty,
-  loading and error states each say what to do next. The whole guide, with
-  the check to run on a screenshot:
-  https://github.com/AlexReiner98/archipelago/blob/main/guide/ui.md
-
-## Design brief
-
-Stark and calm. The view is a tool someone opens to do one thing, then
-leaves.
-
-- **Quiet by default.** Dim text and hairlines carry the structure; the
-  accent colour is spent only on what needs the person now and on the one
-  primary button.
-- **Words over decoration.** Plain, short sentences in sentence case. No
-  icons that aren't the parts' marks, no illustrations, no emoji.
-- **Nothing moves unless it means something.** No animation for its own
-  sake.
-- **Fewer boxes.** One panel for a list, one hairline between rows. No
-  cards, shadows or borders of your own.
-- **The map's look, whatever the theme.** It must read in light and dark,
-  wide and narrow, because the page's tokens change under it.
-
-## UI work with the impeccable skill
-
-For design work on the view (a new screen, a redesign, a critique, a
-polish pass), use the **impeccable** skill, by Paul Bakaus (Apache 2.0,
-https://github.com/pbakaus/impeccable). It isn't part of this folder:
-install it yourself, as its README says.
-
-- In Claude Code: `/plugin marketplace add pbakaus/impeccable`, then open
-  `/plugin` and install Impeccable.
-- For any coding tool, from this folder: `npx impeccable install` (it asks
-  for which tools, and whether for this project or for all; it also asks
-  about telemetry).
-
-Then run `/impeccable init` (`$impeccable init` on Codex) and give it the
-design brief above as the product's context. Its commands, such as
-`/impeccable critique`, `/impeccable audit` and `/impeccable polish`,
-work within the rules here: the parts and tokens win over anything it
-suggests, and the brief over its defaults. Don't copy impeccable's files
-into this folder.
+For design work on the view (a new screen, a review, a polish pass), use
+the `archipelago-ui` skill in [.claude/skills](.claude/skills/archipelago-ui/SKILL.md):
+Claude Code finds it there, and any other tool can read it. It is derived
+from impeccable by Paul Bakaus, under Apache 2.0 (its NOTICE.md says
+what changed).
 
 ## The rest
 

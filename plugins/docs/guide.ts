@@ -2,8 +2,8 @@
  * The Guide, page side: the docs a new person reads, drawn from the
  * repository's own Markdown as the running server holds it
  * (`docs.read.guide()` and `docs.read.chapter(path)`, files.ts). Never
- * typed apart from the files. It is a document: drawn by the document
- * plugin's reader (plugins/document/reader.ts), as the Document view is.
+ * typed apart from the files. It is a document, drawn by the reader
+ * (reader.ts).
  *
  * - **Contents** on the left, one line each: the path in its order (from
  *   `guide/README.md`), the spec's contracts, then every plugin's README.
@@ -24,7 +24,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import htm from "htm";
 import type { HereDeclare, HereRead, HereSet } from "../../spec/here.ts";
 import type { SlotFill } from "../../spec/slot.ts";
-import { Chapter as Page, Fold, READER, Reader, type Part } from "../document/reader.ts";
+import { Chapter as Page, Fold, READER, Reader, type Part } from "./reader.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { chapter, external, plain, resolve, type Section } from "./markdown.ts";
 import { Blocks, Text, type LinkView } from "./prose.ts";

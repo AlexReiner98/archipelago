@@ -1,44 +1,25 @@
 /**
- * The find plugin, page side: the map as the page holds it, the query, and
- * the line that sets it.
+ * The find plugin, page side: the map as the page holds it, and the
+ * queries run over it.
  *
  * - Provides `find.index`: every item and link of a type defined now, read
  *   in bounded pages through graph.read and kept live by graph.watch; the
- *   types from types.read; and `run(query)` (query.ts). The canvas and the
- *   item page read the map through it.
- * - Declares `find.query` (page scope): the query the canvas draws. The
- *   line it puts in `top` sets it; so can anything else, an agent
- *   included. As you type, the line suggests terms and items (suggest.ts).
- * - Provides `find.line`: the line, for the command line to draw, and
- *   `jump(id)`: looks at an item and shows it in the view.
- * - Provides `find.offer`: another plugin puts rows in the command line (the
- *   views plugin offers its views), each gone when that plugin is.
+ *   types from types.read; and `run(query)` (query.ts). The item page and
+ *   any view read the map through it.
  *
  * It never writes: changes go through actions.
  */
 import type { Committed } from "../../spec/changeset.ts";
 import type { Dispose, Id, Json } from "../../spec/common.ts";
 import type { GraphRead, GraphWatch, Item } from "../../spec/graph.ts";
-import type { HereDeclare, HereRead, HereSet } from "../../spec/here.ts";
-import type { SlotFill } from "../../spec/slot.ts";
 import type { LinkInfo, TypeInfo, TypesMark, TypesRead } from "../../spec/types.ts";
 import type { MarkShape } from "../../spec/style.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
-import { KEYS } from "../../spec/here.ts";
 import { LINKS } from "../../spec/share.ts";
 import { closed, run, type Index, type Result, type Row, type Wire } from "./query.ts";
-import { jumpQuery, type Offer } from "./suggest.ts";
-import { makeLine, STYLE, type LineProps } from "./line.ts";
 
 export { parse, run, closed } from "./query.ts";
 export type { Result, Row, Wire } from "./query.ts";
-export { suggest, jumpQuery, complete, offered, type Suggestion, type Offer, type OfferRow } from "./suggest.ts";
-export type { LineProps } from "./line.ts";
-
-export const QUERY = "find.query";
-/** The views that draw the query, as `here.view` names them: a jump from elsewhere opens the first (Landscape, home). Map is kept, off by default. */
-export const DRAWS = ["field/field", "map/map"];
-
 /** `find.index`: the map as this page holds it. */
 export interface FindIndex {
   /** Whether the first read is done. */
@@ -58,32 +39,16 @@ export interface FindIndex {
   watch(on: () => void): Dispose;
 }
 
-/** `find.line`: the line, to draw anywhere, and the jump it makes. */
-export interface FindLine {
-  /** The find line; `command` is the Ctrl+K form (see line.ts). */
-  Line: (props: LineProps) => unknown;
-  /** Looks at an item (`here.item`) and shows it in the view: the query becomes `near:<id>` unless it draws it already. */
-  jump(id: Id): void;
-}
-
-/** `find.offer`: rows a plugin puts in the command line, such as the views to open. */
-export interface FindOffer {
-  offer(o: Offer): Dispose;
-}
-
 const find: Plugin = {
   id: "find",
-  about: "The search line: finds items by words, kind, status and links.",
+  about: "The map as the page holds it, for views to read and query.",
   category: "views",
-  inject: ["graph.read", "graph.watch", "types.read", "types.mark", "here.declare", "here.read", "here.set", "slot.fill"],
+  inject: ["graph.read", "graph.watch", "types.read", "types.mark"],
   async apply(ctx: Context) {
     const graph = ctx.get<GraphRead>("graph.read");
     const live = ctx.get<GraphWatch>("graph.watch");
     const typesRead = ctx.get<TypesRead>("types.read");
     const typesMark = ctx.get<TypesMark>("types.mark");
-    const here = ctx.get<HereRead>("here.read");
-    const set = ctx.get<HereSet>("here.set");
-    ctx.get<HereDeclare>("here.declare").declare({ key: QUERY, scope: "page", doc: "The query the map draws." });
 
     const items = new Map<Id, Row>();
     const links = new Map<Id, Wire>();
@@ -265,36 +230,6 @@ const find: Plugin = {
         }),
     }));
 
-    /** Looks at an item, and shows it in the view: the query stays if it draws the item, else it becomes near:<id>. */
-    const jump = (id: Id) => {
-      const q = here.get<string>(QUERY) ?? "";
-      const next = jumpQuery(index, q, id);
-      if (next !== q) set.set(QUERY, next);
-      set.set(KEYS.item, id);
-      if (!DRAWS.includes(here.get<string>(KEYS.view) ?? "")) set.set(KEYS.view, DRAWS[0]);
-    };
-    const offers = new Set<Offer>();
-    const Line = makeLine({ index, types: () => [...byType.values()], marks: () => typesMark.marks(), watchers, here, set, query: QUERY, jump, offers });
-    ctx.provide<FindLine>("find.line", () => ({ Line, jump }));
-    // Rows another plugin offers the command line; each is gone when its plugin is.
-    ctx.provide<FindOffer>("find.offer", (_caller, from) => ({
-      offer: (o) =>
-        from.effect(() => {
-          offers.add(o);
-          return () => offers.delete(o);
-        }),
-    }));
-
-    ctx.effect(() => {
-      const style = document.createElement("style");
-      style.textContent = STYLE;
-      document.head.append(style);
-      return () => style.remove();
-    });
-    // Wherever the query is drawn: Map, and Landscape (which lights what it finds).
-    const fill = ctx.get<SlotFill>("slot.fill");
-    fill.fill({ slot: "top", name: "find", title: "Find", when: { "here.view": "map/map" }, view: Line });
-    fill.fill({ slot: "top", name: "find-field", title: "Find", when: { "here.view": "field/field" }, view: Line });
   },
 };
 

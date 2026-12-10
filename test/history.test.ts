@@ -14,7 +14,6 @@ import action from "../plugins/action/index.ts";
 import graph from "../plugins/graph/index.ts";
 import history, { difference, netFacts } from "../plugins/history/index.ts";
 import { Journal, type Entry, type Snapshot } from "../plugins/history/journal.ts";
-import { counts, pickAt, shown } from "../plugins/history/then.ts";
 
 const BASE = "mem:/plugins/";
 
@@ -434,19 +433,6 @@ test("difference: fields compared at two points; made, gone, changed; none when 
   assert.deepEqual(difference("x", undefined, { type: "t", title: "X" }), { id: "x", change: "made", type: "t", title: "X", fields: [{ field: "type", after: "t" }, { field: "title", after: "X" }] });
   assert.deepEqual(difference("x", { type: "t" }, undefined)?.change, "gone");
   assert.deepEqual(difference("x", { type: "t", a: [1] }, { type: "t", a: [2] })?.fields, [{ field: "a", before: [1], after: [2] }]);
-});
-
-test("the Then view's words: quick picks, a value in a few words, counts by kind", () => {
-  const now = Date.parse("2026-11-27T15:30:00Z");
-  assert.equal(pickAt("hour", now), "2026-11-27T14:30:00.000Z");
-  assert.equal(pickAt("week", now), "2026-11-20T15:30:00.000Z");
-  const today = new Date(pickAt("today", now));
-  assert.deepEqual([today.getHours(), today.getMinutes(), today.getDate() === new Date(now).getDate()], [0, 0, true]);
-  assert.equal(shown(undefined), "∅");
-  assert.equal(shown("current"), "current");
-  assert.equal(shown({ a: 1 }), '{"a":1}');
-  assert.equal(shown("x".repeat(80), 10), `${"x".repeat(9)}…`);
-  assert.deepEqual(counts([{ change: "made" }, { change: "gone" }, { change: "made" }]), { made: 2, changed: 0, gone: 1 });
 });
 
 test("a checkpoint is written a page at a time: a map of 1,200 items, read in three pages, is whole", async () => {

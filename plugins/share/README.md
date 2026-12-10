@@ -11,7 +11,7 @@ every person, agent and plugin.** It also enforces what roles grant
 | [index.ts](index.ts) | server | Three kinds of link, the flavour `group`, the database's functions and policy (roles' grants and their conditions included), a check on every change set, nine actions, `share.can`. `share.condition`, a guard on every call. Injects `graph.db`, `graph.stage`, `graph.read`, `action.register`, `action.guard`, `types.define` |
 | [when.ts](when.ts) | both | Conditions on fields: checked, tested and said in words, the same on the server and the page |
 | [view.ts](view.ts) | page | **Share…** on the item page: who can see it and why (directly, or through what it is part of). Injects `here.read`, `slot.fill`, `action.invoke` |
-| [agents-view.ts](agents-view.ts) | page | **Your agents** (center): the AI clients and agents that work with your rights, each one's state (Working, Ended, Stopped) and what it may do, in words; opened, change what it may do and until when, or take it back. Injects `action.invoke`, `graph.watch`, `slot.fill` |
+| [agents-view.ts](agents-view.ts) | page | **Your agents** (center): the AI clients and agents that work with your rights, each one's state (Working, Ended, Stopped) and what it may do, in words; opened, change what it may do and until when, or take it back. With none, `share-agents.empty`: how to connect one (the connect plugin's). Injects `action.invoke`, `graph.watch`, `slot.declare`, `slot.fill`, `slot.read` |
 | [sight-view.ts](sight-view.ts) | page | On each plugin's page in Plugins, **Whose items it sees**: on the server, what the person asking sees, and every item when it works on its own; in the page, what you see; a box, what is shared with its agent `box:<folder>`. Injects `slot.fill` |
 
 ## On the map

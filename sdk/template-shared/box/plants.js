@@ -8,7 +8,7 @@
 // theme, with no styles of its own. If a part doesn't fit, read the map's
 // rules for a view in AGENTS.md before writing CSS: only the style's tokens.
 import { call, invoke } from "/@box/frame.js";
-import { button, el, field, foot, head, list, notice, page, row, status } from "/@box/ui.js";
+import { button, el, field, head, list, notice, page, row, status, toast } from "/@box/ui.js";
 
 const PLANT = "my-plugin.plant";
 /** The most plants shown. */
@@ -24,7 +24,7 @@ function ago(p) {
 }
 
 /** What the view shows: kept here, drawn again whole by `draw`. */
-const state = { plants: undefined, more: false, open: undefined, name: "", last: undefined, problem: "" };
+const state = { plants: undefined, more: false, open: new Set(), name: "", last: undefined, problem: "" };
 
 async function read() {
   try {
@@ -49,7 +49,8 @@ async function run(action, input, reason, said) {
 async function water(p, dry) {
   if (await run("my-plugin.water", { plant: p.id }, "Watered a plant", `Watered ${p.fields.title}.`)) {
     // Move on: the next plant that needs water opens.
-    state.open = dry.find((d) => d.id !== p.id)?.id;
+    const next = dry.find((d) => d.id !== p.id)?.id;
+    state.open = new Set(next ? [next] : []);
     draw();
   }
 }
@@ -77,14 +78,14 @@ function draw() {
     status: thirsty(p) ? status("todo", "Needs water") : status("done", "Watered"),
     title: String(p.fields.title),
     aside: ago(p),
-    open: state.open === p.id,
+    open: state.open.has(p.id),
     onToggle: () => {
-      state.open = state.open === p.id ? undefined : p.id;
+      if (!state.open.delete(p.id)) state.open.add(p.id);
       draw();
     },
     body: el("div", {},
       el("p", { class: "ui-why" }, `Last watered ${new Date(String(p.fields.watered_at)).toLocaleString()}.`),
-      el("div", { class: "ui-actions" }, button(`Water ${p.fields.title}`, () => water(p, dry), { primary: true }))),
+      el("div", { class: "ui-actions" }, button(`Water ${p.fields.title}`, () => water(p, dry)))),
   }));
 
   const undo = () => run("history.undo", { change: state.last.change }, "Took back the last change");
@@ -94,7 +95,7 @@ function draw() {
     form,
     rows.length ? list(...rows) : null,
     state.more ? el("p", { class: "ui-why" }, `Only the first ${SHOWN} are shown.`) : null,
-    state.last ? foot(state.last.said, true, button("Undo", undo, { link: true })) : null,
+    state.last ? toast(state.last.said, { onClose: () => ((state.last = undefined), draw()) }, button("Undo", undo, { link: true })) : null,
   ));
   // Typing in the name keeps its place when the view is drawn again.
   const input = document.querySelector(".ui-field input");

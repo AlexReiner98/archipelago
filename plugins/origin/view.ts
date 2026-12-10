@@ -2,8 +2,8 @@
  * The origin plugin, page side: "Origin" on the item page, in its slot
  * `item.more`, folded until opened and read only then (`origin.of`). It says
  * who made the item, when and how, and what is known of the run and the call
- * it was told in. "Show the run" sets the run in focus (`here.run`) and opens the
- * Landscape, where the trail plugin draws it. It shows no prompt, reply or
+ * it was told in. "Show the run" sets the run in focus (`here.run`) and opens
+ * History, which lists its changes. It shows no prompt, reply or
  * call, and writes nothing.
  *
  * Injects find.index, here.read, here.set, slot.fill and action.invoke.
@@ -25,7 +25,7 @@ import { limit, words } from "./words.ts";
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
 /** Where the trail of the run in focus is drawn. */
-const LANDSCAPE = "field/field";
+const ACTIVITY = "activity/view";
 
 /** What this reads of `find.index` (the find plugin's own key). */
 interface FindIndex {
@@ -73,7 +73,7 @@ const view: Plugin = {
       const { made, run, call } = said;
       const show = () => {
         set.set(KEYS.run, run);
-        set.set(KEYS.view, LANDSCAPE);
+        set.set(KEYS.view, ACTIVITY);
       };
       return html`
         <div class="or">

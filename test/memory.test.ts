@@ -36,7 +36,6 @@ import record from "../plugins/record/index.ts";
 import schema from "../plugins/schema/index.ts";
 import types from "../plugins/types/index.ts";
 import work from "../plugins/work/index.ts";
-import { memoryTitle, toolTitle } from "../plugins/trail/index.ts";
 
 const BASE = "mem:/plugins/";
 const RUN = "run-1";
@@ -458,24 +457,6 @@ test("do runs a declared action as the session's agent, through action.invoke: o
   } finally {
     await s.close();
   }
-});
-
-test("a memory call reads in plain words in a run's trail", () => {
-  const recall = toolTitle("tool:mcp__archipelago__recall", { find: "deploys type:record" }, '{"count":3,"items":[]}');
-  assert.equal(recall, "recalled 3 items about deploys");
-  assert.equal(memoryTitle("recall", { find: "deploy" }, '{"count":1,"items":[{"id":"i_a'), "recalled 1 item about deploy", "a cut output still counts");
-  assert.equal(memoryTitle("recall", { ids: ["i_x"] }, { count: 2 }), "recalled 2 items by id");
-  assert.equal(memoryTitle("recall", {}, '{"count":0,"items":[]}'), "recalled 0 items, the newest");
-  assert.equal(memoryTitle("recall", { find: "deploy" }, "bad", false), "couldn't recall deploy");
-  assert.equal(toolTitle("tool:mcp__archipelago__remember", { title: "Deploys go out on Tuesday", text: "..." }, '{"id":"i_a"}'), "remembered: Deploys go out on Tuesday");
-  assert.equal(memoryTitle("remember", { title: "Port is 8443", replaces: "i_a" }, "{}"), "corrected: Port is 8443");
-  assert.equal(memoryTitle("remember", { title: "x" }, "Not remembered", false), "didn't remember: x");
-  assert.equal(memoryTitle("forget", { id: "i_a" }, '{"id":"i_a","title":"The old port","status":"superseded"}'), "forgot: The old port");
-  assert.equal(toolTitle("tool:mcp__archipelago__act", { action: "items.set" }), "act items.set", "other tools as before");
-  assert.equal(memoryTitle("remember", { title: "a".repeat(100) }, "{}")!.length, "remembered: ".length + 60);
-  assert.equal(toolTitle("tool:mcp__archipelago__do", { action: "shop.pay", input: { id: "w_a" } }, "{}"), "did shop.pay");
-  assert.equal(memoryTitle("do", { action: "shop.approve" }, "Not done", false), "couldn't do shop.approve");
-  assert.equal(memoryTitle("recall", { find: "type:action invoice" }, '{"count":2,"items":[]}'), "recalled 2 actions about invoice");
 });
 
 test("over MCP with hooks: false, Claude Code gets a session and the note, remembers and recalls, and a script does both in bulk", async () => {

@@ -205,8 +205,8 @@ outer call ─▶ run.call("recall", args)
 A client's permission rules see only the outer call, so allowing it allows
 the calls it makes. Only the map's nodes check each one.
 
-Each inner call is an act of its own, so it shows in the run and its
-[trail](../trail/README.md), before the outer call's act. **Nothing on the
+Each inner call is an act of its own, so it shows in the run before the
+outer call's act. **Nothing on the
 record ties the two:** an act (spec/agent.ts) has no id and no field for the
 call it was made in, and order can't stand in for one, since the agent's
 other calls can land in between. Putting it in `input` or `output` would

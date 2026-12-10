@@ -17,14 +17,14 @@
 import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import htm from "htm";
-import type { ActionInvoke, Outcome } from "../../spec/action.ts";
+import type { ActionInfo, ActionInvoke, ActionList, Outcome } from "../../spec/action.ts";
 import type { Id, Json } from "../../spec/common.ts";
 import type { GraphWatch } from "../../spec/graph.ts";
 import { LEVELS, OPS, type Grant, type Level, type Op, type When } from "../../spec/share.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
 import type { TypesRead } from "../../spec/types.ts";
-import { addUi, Button, Choice, Field, Foot, Notice, Page, Row, Status, Tabs } from "../../sdk/ui.ts";
+import { addUi, Button, Choice, Field, Notice, Page, Row, Status, Tabs, Toast } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
@@ -83,7 +83,7 @@ const view: Plugin = {
   id: "role",
   about: "Make roles and rules, and see who is in each.",
   category: "system",
-  inject: ["action.invoke", "graph.watch", "types.read", "slot.fill"],
+  inject: ["action.invoke", "action.list", "graph.watch", "types.read", "slot.fill"],
   apply(ctx: Context) {
     const invoke = ctx.get<ActionInvoke>("action.invoke");
     const watch = ctx.get<GraphWatch>("graph.watch");
@@ -91,12 +91,37 @@ const view: Plugin = {
     const call = (action: string, input: Json, reason: string): Promise<Outcome> =>
       invoke.invoke({ action, input, authority: { of: "human", basis: "chosen in Roles and rules" }, reason });
 
+    const actions = ctx.get<ActionList>("action.list");
+
+    /**
+     * An action as a choice in words, grouped by the plugin that declared it: each plugin's "Anything in …" first
+     * (`plugin.*`), then its actions by title. The name stays the value, never the words shown (guide/ui.md).
+     */
+    const ActionPick = ({ id, value, none, set }: { id: string; value: string; none: string; set: (v: string) => void }) => {
+      const [, tick] = useState(0);
+      useEffect(() => actions.watch(() => tick((x) => x + 1)) as () => void, []);
+      const by = new Map<string, ActionInfo[]>();
+      for (const a of actions.list()) by.set(a.plugin, [...(by.get(a.plugin) ?? []), a]);
+      const named = (p: string) => p.charAt(0).toUpperCase() + p.slice(1).replace(/[-_]+/g, " ");
+      return html`<select id=${id} value=${value} onChange=${(e: Event) => set((e.target as HTMLSelectElement).value)}>
+        <option value="">${none}</option>
+        ${[...by]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(
+            ([p, list]) => html`<optgroup key=${p} label=${named(p)}>
+              <option value=${`${p}.*`}>Anything in ${named(p)}</option>
+              ${list.sort((a, b) => a.title.localeCompare(b.title)).map((a) => html`<option key=${a.name} value=${a.name}>${a.title}</option>`)}
+            </optgroup>`,
+          )}
+      </select>`;
+    };
+
     /** The kinds of item a grant or a rule may be on. */
     const kinds = () => types.all().types.map((t) => t.name).sort();
 
     /** The when of a form: a field, a test, a value. */
     const WhenField = ({ field, op, value, set }: { field: string; op: Op; value: string; set: (f: string, o: Op, v: string) => void }) =>
-      html`<${Field} label="When" hint="Leave the field empty for always. A value may be $me (the person) or $my.<field> (their own field).">${(id: string) => html`<div class="rr-when">
+      html`<${Field} label="When" hint="Leave the field empty for always.">${(id: string) => html`<div class="rr-when">
         <input id=${id} type="text" placeholder="amount" value=${field} onInput=${(e: Event) => set((e.target as HTMLInputElement).value, op, value)} />
         <select value=${op} onChange=${(e: Event) => set(field, (e.target as HTMLSelectElement).value as Op, value)}>${OPS.map((o) => html`<option value=${o}>${OP_WORDS[o]}</option>`)}</select>
         <input type="text" placeholder="10000" value=${value} onInput=${(e: Event) => set(field, op, (e.target as HTMLInputElement).value)} />
@@ -153,7 +178,7 @@ const view: Plugin = {
       };
 
       const head = html`<h2>Roles and rules</h2>`;
-      const foot = said && html`<${Foot}><span class=${said.bad ? "rr-no" : ""} role="status">${said.text}</span>${said.undo ? html`<${Button} link onClick=${() => undo(said.undo!)}>Undo</${Button}>` : null}</${Foot}>`;
+      const foot = said && html`<${Toast} bad=${said.bad} onClose=${() => setSaid(undefined)}><span>${said.text}</span>${said.undo ? html`<${Button} link onClick=${() => undo(said.undo!)}>Undo</${Button}>` : null}</${Toast}>`;
       if (roles === undefined) return html`<${Page}><div class="rr">${head}<p class="rr-lead">Looking…</p></div></${Page}>`;
       if (typeof roles === "string") return html`<${Page}><div class="rr">${head}<${Notice} bad>${roles}</${Notice}></div></${Page}>`;
       const may = roles.may;
@@ -192,13 +217,13 @@ const view: Plugin = {
           ${r.admin && html`<div class="rr-dim">The admin role's grants stay as they are. To give admins more, make another role and add them to it.</div>`}
           ${may &&
           html`<${Field} label="They">${(id: string) => html`<${Choice} id=${id} options=${LEVEL_CHOICES} value=${can} onPick=${setCan} />`}</${Field}>
-            ${can === "action" && html`<${Field} label="Action" hint="Its name, such as books.approve, or every action of a plugin, such as books.*">${(id: string) => html`<input id=${id} type="text" value=${action} placeholder="books.approve" onInput=${(e: Event) => setAction((e.target as HTMLInputElement).value)} />`}</${Field}>`}
+            ${can === "action" && html`<${Field} label="Action">${(id: string) => html`<${ActionPick} id=${id} value=${action} none="Choose an action" set=${setAction} />`}</${Field}>`}
             <${Field} label="On" hint=${can === "action" ? "Leave it on any item to let them run it anywhere." : "Which kind of item."}>${(id: string) => html`<select id=${id} value=${kind} onChange=${(e: Event) => setKind((e.target as HTMLSelectElement).value)}>
               <option value="">${can === "action" ? "Any item" : "Choose a kind"}</option>
               ${kinds().map((k) => html`<option value=${k}>${k}</option>`)}
             </select>`}</${Field}>
             <${WhenField} ...${w} set=${(field: string, op: Op, value: string) => setW({ field, op, value })} />
-            <div class="ui-actions"><${Button} disabled=${!grantReady} onClick=${() => grant(r)}>Add the grant</${Button}>${!grantReady && html`<span class="rr-dim">${can === "action" ? "Name the action first." : "Choose a kind first."}</span>`}</div>`}
+            <div class="ui-actions"><${Button} why=${grantReady ? undefined : can === "action" ? "Choose the action first." : "Choose a kind first."} onClick=${() => grant(r)}>Add the grant</${Button}></div>`}
           <div class="rr-part">Who is in it</div>
           ${r.members.length ? r.members.map((m) => html`<div class="rr-line"><span title=${m.id}>${m.you ? "You" : m.name}</span>${may ? html`<${Button} link onClick=${() => leave(r, m)}>Remove</${Button}>` : null}</div>`) : html`<div class="rr-dim">No one yet.</div>`}
           ${may &&
@@ -207,7 +232,7 @@ const view: Plugin = {
                   <option value="">Choose a person, agent, group or role</option>
                   ${joinable.map((p) => html`<option value=${p.id}>${p.name}${p.kind === "person" ? "" : ` (${p.kind})`}</option>`)}
                 </select>`}</${Field}>
-                <div class="ui-actions"><${Button} disabled=${!who} onClick=${() => join(r)}>Add to the role</${Button}>${!who && html`<span class="rr-dim">Choose who first.</span>`}</div>`
+                <div class="ui-actions"><${Button} why=${who ? undefined : "Choose who first."} onClick=${() => join(r)}>Add to the role</${Button}></div>`
             : html`<div class="rr-dim">${r.members.length ? "Everyone you can see is in it." : "No one else is on the map yet: a person is, once something is shared with them or they sign in."}</div>`)}
         </div>`;
       };
@@ -229,7 +254,7 @@ const view: Plugin = {
           : html`<p class="rr-lead">${may ? "No roles yet. Make one below: say what it grants, then add people to it." : "You are in no role."}</p>`}
         ${may &&
         html`<div class="rr-new"><${Field} label="A new role" hint="A name for what its people do: Approvers, Advisors.">${(id: string) => html`<input id=${id} type="text" value=${name} placeholder="Approvers" onInput=${(e: Event) => setName((e.target as HTMLInputElement).value)} />`}</${Field}>
-          <div class="ui-actions"><${Button} primary disabled=${!name.trim()} onClick=${makeRole}>Make the role</${Button}>${!name.trim() && html`<span class="rr-dim">Name it first.</span>`}</div></div>`}`;
+          <div class="ui-actions"><${Button} primary why=${name.trim() ? undefined : "Name it first."} onClick=${makeRole}>Make the role</${Button}></div></div>`}`;
 
       const ruleList = typeof rules === "object" ? rules.rules : [];
       const makeRule = async () => {
@@ -269,13 +294,13 @@ const view: Plugin = {
         ${typeof rules === "object" &&
         html`<div class="rr-new">
           <${Field} label="It says" hint="What a person is told when it stops them.">${(id: string) => html`<input id=${id} type="text" value=${says} placeholder="An invoice over 10,000 needs two approvals." onInput=${(e: Event) => setSays((e.target as HTMLInputElement).value)} />`}</${Field}>
-          <${Field} label="It stops" hint="An action, such as books.pay, or every action of a plugin, such as books.*. Empty: any change.">${(id: string) => html`<input id=${id} type="text" value=${applies} placeholder="books.pay" onInput=${(e: Event) => setApplies((e.target as HTMLInputElement).value)} />`}</${Field}>
+          <${Field} label="It stops">${(id: string) => html`<${ActionPick} id=${id} value=${applies} none="Any change" set=${setApplies} />`}</${Field}>
           <${Field} label="On">${(id: string) => html`<select id=${id} value=${ruleKind} onChange=${(e: Event) => setRuleKind((e.target as HTMLSelectElement).value)}>
             <option value="">Any item</option>
             ${kinds().map((k) => html`<option value=${k}>${k}</option>`)}
           </select>`}</${Field}>
           <${WhenField} ...${rw} set=${(field: string, op: Op, value: string) => setRw({ field, op, value })} />
-          <div class="ui-actions"><${Button} primary disabled=${!ruleReady} onClick=${makeRule}>Make the rule</${Button}>${!ruleReady && html`<span class="rr-dim">${says.trim() ? "It stops an action's name, such as books.pay." : "Say what it tells people first."}</span>`}</div>
+          <div class="ui-actions"><${Button} primary why=${ruleReady ? undefined : "Say what it tells people first."} onClick=${makeRule}>Make the rule</${Button}></div>
         </div>`}`;
 
       return html`<${Page}><div class="rr">

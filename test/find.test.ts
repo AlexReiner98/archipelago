@@ -8,9 +8,7 @@ import { COMMON } from "../spec/types.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader } from "../runtime/loader.ts";
 import here from "../plugins/here/index.ts";
-import find, { DRAWS, QUERY, type FindLine } from "../plugins/find/index.ts";
-import { complete, jumpQuery, offered, suggest, type Offer, type Suggestion } from "../plugins/find/suggest.ts";
-import { commandList, headAt } from "../plugins/find/line.ts";
+import find from "../plugins/find/index.ts";
 import { parse, run, type Row, type Wire } from "../plugins/find/query.ts";
 
 const base = (name: string, open: string[], closed: string[]): TypeInfo => ({ name, base: name, statuses: { open, closed }, fields: COMMON, trial: false, plugin: name });
@@ -36,46 +34,6 @@ const IX = {
   links: new Map<string, Wire>(LINKS.map(([type, from, to], i) => [`l${i}`, { id: `l${i}`, type, from, to, fields: {} }])),
   type: (n: string) => TYPES.get(n),
 };
-const terms = (line: string) => suggest(IX, line).filter((s) => s.kind === "term").map((s) => (s as { term: string }).term);
-const items = (line: string) => suggest(IX, line).filter((s) => s.kind === "item").map((s) => (s as { id: Id }).id);
-
-test("find suggests terms by kind for the word being typed", () => {
-  assert.deepEqual(terms("ty"), ["type:"], "a key");
-  assert.deepEqual(terms("is:open d"), ["status:decided", "status:doing", "status:done", "status:dropped"], "a status");
-  assert.deepEqual(terms("is:c"), ["is:closed"], "a side");
-  assert.deepEqual(terms("type:"), ["type:bug", "type:question", "type:work"], "a type, flavours and bases");
-  assert.deepEqual(terms("status:do"), ["status:doing", "status:done"]);
-  assert.deepEqual(terms("in:track"), ["in:hub"], "an item by its title, as in:");
-  const s = suggest(IX, "near:map").find((x) => x.kind === "term") as Extract<Suggestion, { kind: "term" }>;
-  assert.equal(s.of, "item");
-  assert.equal(s.hint, "Map UI", "shown by its title");
-  assert.deepEqual(terms("q"), ["type:question"]);
-  assert.deepEqual(terms("open "), [], "nothing for a finished word");
-});
-
-test("find suggests items whose titles hold every word, a title that starts with it first, open before closed", () => {
-  assert.deepEqual(items("map"), ["b", "q"]);
-  assert.deepEqual(items("map edge"), ["q"]);
-  assert.deepEqual(items("is:open"), [], "terms alone suggest no item");
-  assert.deepEqual(items("zzz"), []);
-  const limited = suggest(IX, "a", 2).filter((s) => s.kind === "item");
-  assert.equal(limited.length, 2);
-});
-
-test("find completes the word being typed, and a key waits for its value", () => {
-  assert.equal(complete("is:open ty", "type:"), "is:open type:");
-  assert.equal(complete("is:open type:w", "type:work"), "is:open type:work ");
-  assert.equal(complete("map ", "is:open"), "map is:open ");
-  const t = suggest(IX, "is:c")[0] as Extract<Suggestion, { kind: "term" }>;
-  assert.equal(t.line, "is:closed ");
-});
-
-test("a jump keeps the query when it draws the item, else shows the item among its neighbours", () => {
-  assert.equal(jumpQuery(IX, "", "b"), "", "open items are drawn by the empty query");
-  assert.equal(jumpQuery(IX, "", "a"), "near:a", "a closed item is not");
-  assert.equal(jumpQuery(IX, "in:hub", "a"), "in:hub");
-  assert.equal(jumpQuery(IX, "canvas", "q"), "near:q");
-});
 
 /** The find plugin in a runtime, with the graph and slots as stubs. */
 /** What the stub graph holds beyond ITEMS (read by get), and the watcher find set, to hand it a change. */
@@ -138,67 +96,9 @@ async function boot() {
   const modules: Record<string, Plugin> = { host, here, find };
   const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5)]! }) });
   await loader.apply(["host", "here", "find"].map((id) => ({ id, plugin: id })));
-  for (let i = 0; i < 20 && !rt.root.get<FindLine | undefined>("find.line"); i++) await new Promise((r) => setTimeout(r, 5));
-  return { fiber: loader.fiber("find")!, all, watching, typesOn, wait, index: rt.root.get<{ item(id: string): { fields: Record<string, unknown> } | undefined }>("find.index"), line: rt.root.get<FindLine>("find.line"), read: rt.root.get<HereRead>("here.read"), set: rt.root.get<HereSet>("here.set"), fills };
+  for (let i = 0; i < 20 && !rt.root.get<unknown>("find.index"); i++) await new Promise((r) => setTimeout(r, 5));
+  return { fiber: loader.fiber("find")!, all, watching, typesOn, wait, index: rt.root.get<{ item(id: string): { fields: Record<string, unknown> } | undefined }>("find.index"), read: rt.root.get<HereRead>("here.read"), set: rt.root.get<HereSet>("here.set"), fills };
 }
-
-test("find.line jumps: the item is looked at, shown in the view, and the line sits in top where the query is drawn", async () => {
-  const { line, read, set, fills } = await boot();
-  assert.deepEqual(
-    fills.map((f) => [f.slot, f.name, (f.when as Record<string, unknown>)["here.view"]]),
-    [
-      ["top", "find", "map/map"],
-      ["top", "find-field", "field/field"],
-    ],
-  );
-  assert.equal(DRAWS[0], "field/field", "a jump opens Field, home");
-  set.set("here.view", "harness/run");
-  line.jump("b");
-  assert.equal(read.get("here.item"), "b");
-  assert.equal(read.get(QUERY), undefined, "the empty query draws it: kept");
-  assert.equal(read.get("here.view"), "field/field", "from a view that does not draw the query, to Field");
-
-  set.set("here.view", "map/map");
-  line.jump("a");
-  assert.equal(read.get("here.item"), "a");
-  assert.equal(read.get(QUERY), "near:a", "a closed item, among its neighbours");
-  assert.equal(read.get("here.view"), "map/map", "Map, where it's on, draws the query too: it stays");
-});
-
-test("the command line puts what plugins offer (views) between the terms and the items, filtered by the words", () => {
-  const ran: string[] = [];
-  const views: Offer = {
-    of: "view",
-    list: (words, limit) =>
-      ["Map", "Field", "Roadmap"]
-        .filter((t) => words.every((w) => t.toLowerCase().includes(w)))
-        .slice(0, limit)
-        .map((t) => ({ key: `view:${t}`, title: t, run: () => ran.push(t) })),
-  };
-  const rows = offered([views], "map");
-  assert.deepEqual(rows.map((r) => (r.kind === "offer" ? r.title : "")), ["Map", "Roadmap"]);
-  const term: Suggestion = { kind: "term", of: "key", term: "type:", line: "type:" };
-  const item: Suggestion = { kind: "item", id: "i1", title: "Map the map", type: "work", status: "todo" };
-  assert.deepEqual(commandList([term, item], rows).map((s) => s.kind), ["term", "offer", "offer", "item"]);
-  assert.deepEqual(commandList([term], rows).map((s) => s.kind), ["term", "offer", "offer"]);
-  const first = rows[0]!;
-  if (first.kind === "offer") first.run();
-  assert.deepEqual(ran, ["Map"]);
-});
-
-test("offered rows in groups get one heading where the group changes, and none when there is one group", () => {
-  const row = (title: string, group?: string): Suggestion => ({ kind: "offer", of: "view", key: title, title, run() {}, ...(group ? { group: { title: group, ...(group === "Built in" ? {} : { note: "Added" }) } } : {}) });
-  const list = [row("Map", "Built in"), row("Landscape", "Built in"), row("Job search", "Job search"), row("Notes", "Field notes")];
-  assert.deepEqual(
-    list.map((_, i) => headAt(list, i)?.title),
-    ["Built in", undefined, "Job search", "Field notes"],
-  );
-  assert.equal(headAt(list, 2)?.note, "Added");
-  const one = [row("Map", "Built in"), row("Landscape", "Built in")];
-  assert.deepEqual(one.map((_, i) => headAt(one, i)), [undefined, undefined], "only built-in views: no heading");
-  const plain = [row("Map"), row("Field")];
-  assert.deepEqual(plain.map((_, i) => headAt(plain, i)), [undefined, undefined]);
-});
 
 test("an item find didn't hold, given a type it shows, is read whole: a moved node keeps its title", async () => {
   const { index } = await boot();
@@ -323,32 +223,6 @@ test("as_of:<date> keeps records true in the world then: as_of on or before it, 
   assert.ok(!ids("as_of:2030-01-01").includes("none"), "no as_of fails the term");
   assert.deepEqual(run(index, "as_of:2010-01-01").empty_by, "as_of:2010-01-01", "the term that left nothing is named");
   assert.deepEqual(ids("as_of:someday"), [], "not a date: nothing");
-});
-
-test("a query that finds nothing says why: the words no title holds, or the term that left nothing", async () => {
-  const { why } = await import("../plugins/find/line.ts");
-  const missing = run(QIX, "map zebra quagga");
-  assert.deepEqual(missing.items, []);
-  assert.deepEqual(missing.missing, ["zebra", "quagga"], "map is in a title, so only the others are named");
-  assert.equal(why(missing), "no title holds “zebra”, “quagga”");
-  const both = run(QIX, "map canvas");
-  assert.deepEqual(both.items, [], "each word is in some title, but no title holds both");
-  assert.equal(both.missing, undefined);
-  assert.equal(both.empty_by, undefined);
-  assert.equal(why(both), undefined);
-  assert.equal(run(QIX, "map type:question").empty_by, undefined, "type:question holds items, so no one term left nothing");
-  assert.equal(run(QIX, "status:blocked").empty_by, "status:blocked");
-  assert.equal(run(QIX, "id:nope map").empty_by, "id:nope", "a pool term naming nothing comes first");
-  assert.deepEqual(run(QIX, "in:hub else").missing, ["else"], "missing is over the pool: Something else is outside hub");
-  const found = run(QIX, "map");
-  assert.equal(found.missing, undefined);
-  assert.equal(why(found), undefined);
-});
-
-test("the line offers as_of: with today's date to edit", () => {
-  const terms = suggest(QIX, "as_of:").filter((s) => s.kind === "term").map((s) => (s.kind === "term" ? s.term : ""));
-  assert.deepEqual(terms, [`as_of:${new Date().toISOString().slice(0, 10)}`]);
-  assert.ok(suggest(QIX, "as").some((s) => s.kind === "term" && s.term === "as_of:"));
 });
 
 for (const read of ["now", "of"] as const) {

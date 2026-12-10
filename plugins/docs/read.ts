@@ -198,7 +198,12 @@ export function activityOf(run: string, events: { kind: string; plugin?: string 
 
 /** The folder a plugin's module is in: `plugins/<folder>/…`. */
 export function folderOf(source: string | undefined): string | undefined {
-  return source?.match(/\/plugins\/([^/]+)\/[^/]+$/)?.[1];
+  return source?.match(/\/ext\/([^/]+)\//)?.[1] ?? source?.match(/\/plugins\/([^/]+)\/[^/]+$/)?.[1];
+}
+
+/** Whether a module comes with this repository: under its root, and not a plugin folder the page mounts at `/ext/<name>/` (runtime/folders.ts `mountOf`). */
+export function fromRoot(root: string | undefined, source: string | undefined): boolean | undefined {
+  return root && source ? source.startsWith(root) && !/\/ext\/[^/]+\//.test(source) : undefined;
 }
 
 export interface Sources {
@@ -403,7 +408,7 @@ export function reference(runtime: Runtime, src: Sources): PluginDoc[] {
     const effects = [...declared.values()].flat();
     // Only its own plugin's effects mark an action: none marks another's.
     const marked = (a: ActionInfo) => [...declared].some(([p, own]) => p.id === a.plugin && irreversible(own, a.name));
-    const builtIn = src.root && f.source ? f.source.startsWith(src.root) : undefined;
+    const builtIn = fromRoot(src.root, f.source);
     const folder = folderOf(f.source);
     const doc: PluginDoc = {
       id: f.plugin.id,

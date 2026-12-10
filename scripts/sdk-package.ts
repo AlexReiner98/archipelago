@@ -7,7 +7,8 @@
  * `<out>` must be new or empty. It gets `package.json`, `README.md`,
  * `LICENSE`, the bin (`bin/archipelago-sdk.mjs`, `bin/core.mjs`) and the
  * core in `core/`: the files Git tracks in `CORE`, nothing else, so no
- * test, guide, map data or anything ignored goes in. Files npm leaves out
+ * test, guide (but the UI guide, which a plugin folder points its agent
+ * to), map data or anything ignored goes in. Files npm leaves out
  * of a package are kept under other names (sdk/package/core.mjs
  * `RENAMED`), listed in `core/renamed.json`. `--pack` then runs `npm pack`
  * there. Publishing is a separate step, and the owner's.
@@ -23,7 +24,7 @@ import { RENAMED } from "../sdk/package/core.mjs";
 export const PACKAGE_NAME = "archipelago-sdk";
 
 /** What the core needs to run `plugins new|try|check|test`: these folders and files, as Git tracks them. */
-export const CORE = ["app", "bin", "plugins", "relay", "runtime", "scripts", "sdk", "spec", ".npmrc", "LICENSE", "package.json", "package-lock.json", "tsconfig.json"];
+export const CORE = ["app", "bin", "guide/ui.md", "plugins", "relay", "runtime", "scripts", "sdk", "spec", ".npmrc", "LICENSE", "package.json", "package-lock.json", "tsconfig.json"];
 
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");

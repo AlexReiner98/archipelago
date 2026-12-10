@@ -59,6 +59,9 @@ export function writeLocal(dir: string, core: string): void {
   writeFileSync(file, `${JSON.stringify(local, null, 2)}\n`);
 }
 
+/** Where a new plugin folder keeps the core's skills (sdk/skills): Claude Code's project skills. */
+export const SKILLS = join(".claude", "skills");
+
 /** The command the template's package.json scripts run (`npm run try`), from a clone with `npm link`. */
 export const RUN = "archipelago plugins";
 
@@ -89,8 +92,16 @@ export function newFolder(dir: string, core: string, { shared = false, run }: { 
     if (run && file === "package.json") text = text.replaceAll(RUN, run);
     writeFileSync(to, text, { flag: "wx" });
   }
+  // The UI skill (sdk/skills), where Claude Code finds a project's skills: a copy, as the template is.
+  const skills = join(core, "sdk", "skills");
+  const skillFiles = (readdirSync(skills, { recursive: true }) as string[]).filter((f) => lstatSync(join(skills, f)).isFile()).sort();
+  for (const file of skillFiles) {
+    const to = join(at, SKILLS, file);
+    mkdirSync(dirname(to), { recursive: true });
+    writeFileSync(to, readFileSync(join(skills, file)), { flag: "wx" });
+  }
   writeLocal(at, core);
-  return { name, dir: at, files: files.map((f) => f.replaceAll("\\", "/")) };
+  return { name, dir: at, files: [...files, ...skillFiles.map((f) => join(SKILLS, f))].map((f) => f.replaceAll("\\", "/")) };
 }
 
 /** A folder's test files: `*.test.ts` in `test/` or `tests/`. */
@@ -115,14 +126,15 @@ export function notEmpty(map: string, data: string, from?: string): string | und
  * map that was copied, or is kept, is never taken for one. Refused (throws)
  * otherwise.
  */
-export function tryData(data: string, dir: string): void {
+/** Makes a try map's data folder, or checks one is this folder's: true when it was just made. */
+export function tryData(data: string, dir: string): boolean {
   const mark = join(data, TRIED);
   mkdirSync(dirname(data), { recursive: true });
   if (isLink(data)) throw new Error(`${data} is a link: plugins try only opens maps it made`);
   try {
     mkdirSync(data);
     writeFileSync(mark, `${JSON.stringify({ folder: resolve(dir) })}\n`, { flag: "wx" });
-    return;
+    return true;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
   }
@@ -132,4 +144,5 @@ export function tryData(data: string, dir: string): void {
   } catch {}
   if (typeof made !== "string") throw new Error(`there is a map in ${data} that plugins try didn't make, so it isn't opened`);
   if (!same(made, dir)) throw new Error(`the map in ${data} was made to try ${made}: remove that map first, or rename this plugin folder ("name" in archipelago.json)`);
+  return false;
 }

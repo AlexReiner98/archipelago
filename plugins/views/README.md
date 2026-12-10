@@ -12,7 +12,7 @@ view item ─▶ center (here.view) + settings (here keys) + arrange (slot.arran
 | [pick.ts](pick.ts) | both | The flavour `view`, and the list: home, tabs, sections, search |
 | [apply.ts](apply.ts) | page | Shows a view, taking the last one back |
 | [index.ts](index.ts) | server | Defines the flavour. Injects `types.define` |
-| [view.ts](view.ts) | page | The picker, and the views in the command line. Injects `slot.fill`, `slot.read`, `slot.arrange`, `here.*`, `find.index`, `find.offer`, `loader.tree` (read only, for where each view came from) |
+| [view.ts](view.ts) | page | The side list, Home and the page's name; declares `views.first` and `views.card`. Injects `slot.declare`, `slot.fill`, `slot.read`, `slot.arrange`, `here.*`, `find.index`, `loader.tree` (read only, for where each view came from) |
 
 ## A view item
 
@@ -21,7 +21,7 @@ and takes it back with `history.undo`.
 
 | Field | Holds |
 |---|---|
-| `center` | The fill in center, `plugin/name` (`map/map`, `field/field`) |
+| `center` | The fill in center, `plugin/name` (`map/map`, `home/view`) |
 | `here` | Settings: `here` keys set while it shows (`{ "find.query": "in:i_…" }`) |
 | `arrange` | Fill to a region, a slot or `"off"`, laid over the page's while it shows |
 | `tags` | Words: `home`, `pinned` |
@@ -38,30 +38,34 @@ home kind (`home`, default `field`) and the kinds listed next (`pinned`).
 ## Home
 
 The one view tagged `home` opens first and tops the list: the newest view
-item tagged `home`, else the home kind. The page has no home page of its
-own.
+item tagged `home`, else the home kind: `views`, the plugins' views.
 
-## The picker
+## The side list and Home
 
-- **One picker** at the start of `top`, after the name and a rule, and no
-  tabs: the title of the view shown, with its fold mark, drawn as a menu
-  button. The bar stays the same however many views there are (21 Nov
-  2026).
-- **The picker and Ctrl+K are one list**, the command line's (the command
-  plugin): the picker sets `command.open`, as the key does (5 Dec 2026).
-  The views are offered there through find's `find.offer`: with nothing
-  typed, every view in order (home, then views tagged `pinned`, then the
-  kinds, then a section for each item views are `part_of`), the one shown
-  marked `shown`; typed words find views by title and section, beside the
-  items. The picker needs the command plugin, which the page loads.
-- **Where each view came from** (8 Dec 2026). With nothing typed, the list
-  is in groups under quiet headings: **Built in** (the views that come with
-  Archipelago), then one group for each plugin that added views, named in
-  words (`job-search` is "Job search"), its heading saying "Added", or
-  "Added from acme/job-search" when the host gives the repository. The
-  tooltip says it in full. Home's group leads. With words typed, an added
-  view names its plugin at the right, and its plugin's name and repository
-  find it. Only one group (nothing added): no headings.
+- **The side list** (10 Dec 2026, guide/ui.md "Useful first"), as most
+  apps lay theirs out: **Home** first, then the views plugins added,
+  grouped by plugin (headings only when two or more plugins added views),
+  the one shown marked; at the foot **Settings** and **Help**. Settings
+  opens the first built-in view that runs the map (Plugins, Roles and
+  rules, Your agents, History); while one shows, the list is those, with
+  **Back** above them, as a settings screen does. Help is the Guide
+  (pick.ts `place`, `HELP`). It folds away like any side.
+- **Home** (`views/home`, the kind `views`): the plugins' views, one card
+  each, as a phone's home screen. A card is worth more than the side
+  list's line: it shows where the view stands, from the slot `views.card`
+  (a fill named as the view's center fill, by the same plugin, pick.ts
+  `cardFor`: what needs you, a figure or two, no buttons), else what its
+  plugin is for (its `about`). The whole card opens the view. Home has no
+  main button of its own (10 Dec 2026: "Continue in" the view used last
+  named one view and read as singling it out). A new map's first step
+  leads above the cards, in the slot `views.first` (the connect plugin's
+  prompt). With no views, it says what a plugin is and how to get one.
+  The top bar holds the page's name, and no picker or search: the side
+  list is the way between views.
+- **Where each view came from** (8 Dec 2026). A plugin's group is named
+  in words (`job-search` is "Job search"); the tooltip says "Added by the
+  plugin job-search, from acme/job-search" when the host gives the
+  repository.
   Where a view came from is read from the page's config tree
   (`loader.tree`, read only; pick.ts `sources`): a fill whose plugin was
   loaded from a plugin folder (`/ext/<name>/`, an app on a hosted map, a
@@ -88,10 +92,7 @@ own.
 - **`here.view`** set by something else (an agent, a panel) shows the
   view of that kind; not while the shown view's own fill is gone, when the
   frame is only standing another fill in for it. `views.view` (page) says which view shows.
-- **A picked view fades in** ([fade.ts](fade.ts)) through the page's own
-  ground: a cover of the background colour fades in over half of
-  `switch_ms` (450), the view changes under it and lays itself out for
-  `switch_wait_ms` (100), and the cover fades away over the other half. The
-  old view and the new are never drawn over each other, and the new one's
-  first unsettled frames are never seen. Both are the plugin's config;
-  `switch_ms: 0` or reduced motion changes it at once.
+- **A picked view shows at once**, as the apps people know switch: the
+  side list and the top bar stay still, and a view that is still reading
+  says so itself (10 Dec 2026: a fade of the whole page, half a second
+  long, read as a reload; guide/ui.md, rule 11).
