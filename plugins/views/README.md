@@ -55,7 +55,8 @@ item tagged `home`, else the home kind: `views`, the plugins' views.
   list's line: it shows where the view stands, from the slot `views.card`
   (a fill named as the view's center fill, by the same plugin, pick.ts
   `cardFor`: what needs you, a figure or two, no buttons), else what its
-  plugin is for (its `about`). The whole card opens the view. Home has no
+  plugin is for (its `about`); a box's card has none, since its fill is
+  the frame plugin's. The whole card opens the view. Home has no
   main button of its own (10 Dec 2026: "Continue in" the view used last
   named one view and read as singling it out). A new map's first step
   leads above the cards, in the slot `views.first` (the connect plugin's

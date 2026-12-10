@@ -40,6 +40,8 @@ export interface From {
   wasm?: true;
   /** The view is a box that gives the person files (spec/box.md, edition 27): the menu says so. */
   download?: true;
+  /** The view is a box: the frame plugin draws it, so what that plugin is for says nothing of this one. */
+  box?: true;
 }
 
 /** A fill in center, as the slot broker gives it. */
@@ -247,7 +249,7 @@ export function sources(tree: TreeEntry[], status: { id: string; plugin?: string
       if (BOX_HOST.test(e.plugin) && typeof c.plugin === "string" && Array.isArray(c.boxes)) {
         const box = c.boxes.find((b) => (b as { name?: unknown })?.name === fill.name) as { wasm?: unknown; download?: unknown } | undefined;
         if (!box) continue;
-        return { name: c.plugin, ...(typeof c.repo === "string" && c.repo ? { repo: c.repo } : {}), ...(box.wasm === true ? { wasm: true as const } : {}), ...(box.download === true ? { download: true as const } : {}) };
+        return { name: c.plugin, box: true as const, ...(typeof c.repo === "string" && c.repo ? { repo: c.repo } : {}), ...(box.wasm === true ? { wasm: true as const } : {}), ...(box.download === true ? { download: true as const } : {}) };
       }
       const at = FOLDER_URL.exec(e.plugin);
       return at ? { name: decodeURIComponent(at[1]!) } : undefined;
