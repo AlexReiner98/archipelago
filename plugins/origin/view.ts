@@ -3,7 +3,7 @@
  * `item.more`, folded until opened and read only then (`origin.of`). It says
  * who made the item, when and how, and what is known of the run and the call
  * it was told in. "Show the run" sets the run in focus (`here.run`) and opens
- * Activity, which lists its changes. It shows no prompt, reply or
+ * History, which lists its changes. It shows no prompt, reply or
  * call, and writes nothing.
  *
  * Injects find.index, here.read, here.set, slot.fill and action.invoke.

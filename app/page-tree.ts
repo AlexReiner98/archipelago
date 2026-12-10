@@ -20,13 +20,10 @@ export function pageTree(): Entry[] {
     { id: "style", plugin: "plugins/style/index.ts" },
     { id: "renderer", plugin: "plugins/renderer/index.ts", config: { mount: "#app" } },
     { id: "frame", plugin: "plugins/frame/index.ts", config: { folded: ["harness/run"], wait: true } },
-    { id: "views", plugin: "plugins/views/view.ts", config: { home: "home" } },
+    { id: "views", plugin: "plugins/views/view.ts", config: { home: "views" } },
     { id: "activity", plugin: "plugins/activity/index.ts" },
     { id: "find", plugin: "plugins/find/index.ts" },
-    { id: "command", plugin: "plugins/command/index.ts" },
     { id: "page", plugin: "plugins/page/view.ts" },
-    // The view Home: everything on the map in one list, the find line narrowing it (plugins/home).
-    { id: "home", plugin: "plugins/home/view.ts" },
     { id: "connect", plugin: "plugins/connect/view.ts" },
     // In the header: which map, commit and checkout this page talks to. Its `hot` is this page's reloads (app/boot.ts).
     { id: "serving", plugin: "plugins/serving/view.ts" },
@@ -35,7 +32,6 @@ export function pageTree(): Entry[] {
     { id: "sync", plugin: "plugins/sync/view.ts" },
     // In the header on a shared map: who is signed in; nobody signed in is sent to sign in (plugins/signin).
     { id: "signin", plugin: "plugins/signin/view.ts" },
-    { id: "document", plugin: "plugins/document/index.ts" },
     { id: "item", plugin: "plugins/item/index.ts" },
     // On the item page: merge it with its twin, after a confirm that says what stays and what goes (plugins/items).
     { id: "items", plugin: "plugins/items/view.ts" },

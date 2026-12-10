@@ -12,7 +12,7 @@ view item ─▶ center (here.view) + settings (here keys) + arrange (slot.arran
 | [pick.ts](pick.ts) | both | The flavour `view`, and the list: home, tabs, sections, search |
 | [apply.ts](apply.ts) | page | Shows a view, taking the last one back |
 | [index.ts](index.ts) | server | Defines the flavour. Injects `types.define` |
-| [view.ts](view.ts) | page | The picker, the list of views at the side, and the views in the command line. Injects `slot.fill`, `slot.read`, `slot.arrange`, `here.*`, `find.index`, `find.offer`, `loader.tree` (read only, for where each view came from) |
+| [view.ts](view.ts) | page | The side list, Home and the page's name. Injects `slot.fill`, `slot.read`, `slot.arrange`, `here.*`, `find.index`, `loader.tree` (read only, for where each view came from) |
 
 ## A view item
 
@@ -38,35 +38,26 @@ home kind (`home`, default `field`) and the kinds listed next (`pinned`).
 ## Home
 
 The one view tagged `home` opens first and tops the list: the newest view
-item tagged `home`, else the home kind. The page has no home page of its
-own.
+item tagged `home`, else the home kind: `views`, the plugins' views.
 
-## The picker
+## The side list and Home
 
-- **One picker** at the start of `top`, after the name and a rule, and no
-  tabs: the title of the view shown, with its fold mark, drawn as a menu
-  button. The bar stays the same however many views there are (21 Nov
-  2026).
-- **A list of the views down the left side** (9 Dec 2026), as most apps
-  list their sections: every view, grouped as the command line groups them
-  (headings only when a plugin added views), the one shown marked. It
-  folds away like any side (the frame's fold). The picker stays, for
-  Ctrl+K and search.
-- **The picker and Ctrl+K are one list**, the command line's (the command
-  plugin): the picker sets `command.open`, as the key does (5 Dec 2026).
-  The views are offered there through find's `find.offer`: with nothing
-  typed, every view in order (home, then views tagged `pinned`, then the
-  kinds, then a section for each item views are `part_of`), the one shown
-  marked `shown`; typed words find views by title and section, beside the
-  items. The picker needs the command plugin, which the page loads.
-- **Where each view came from** (8 Dec 2026). With nothing typed, the list
-  is in groups under quiet headings: **Built in** (the views that come with
-  Archipelago), then one group for each plugin that added views, named in
-  words (`job-search` is "Job search"), its heading saying "Added", or
-  "Added from acme/job-search" when the host gives the repository. The
-  tooltip says it in full. Home's group leads. With words typed, an added
-  view names its plugin at the right, and its plugin's name and repository
-  find it. Only one group (nothing added): no headings.
+- **The side list** (10 Dec 2026, guide/ui.md "Useful first"), as most
+  apps lay theirs out: **Home** first, then the views plugins added,
+  grouped by plugin (headings only when two or more plugins added views),
+  the one shown marked; at the foot **Settings** and **Help**. Settings
+  opens the first built-in view that runs the map (Plugins, Roles and
+  rules, Your agents, History); while one shows, the list is those, with
+  **Back** above them, as a settings screen does. Help is the Guide
+  (pick.ts `place`, `HELP`). It folds away like any side.
+- **Home** (`views/home`, the kind `views`): the plugins' views, one card
+  each, as a phone's home screen. With none, it says what a plugin is and
+  how to get one. The top bar holds the page's name, and no picker or
+  search: the side list is the way between views.
+- **Where each view came from** (8 Dec 2026). A plugin's group is named
+  in words (`job-search` is "Job search"); the tooltip says "Added by the
+  plugin job-search, from acme/job-search" when the host gives the
+  repository.
   Where a view came from is read from the page's config tree
   (`loader.tree`, read only; pick.ts `sources`): a fill whose plugin was
   loaded from a plugin folder (`/ext/<name>/`, an app on a hosted map, a

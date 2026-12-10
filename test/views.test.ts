@@ -21,7 +21,7 @@ import { byHash, byUrl, firstView, groups, hashStep, plainName, search, sections
 const KINDS: Kind[] = [
   { plugin: "harness", name: "view", title: "Context interface" },
   { plugin: "map", name: "map", title: "Map" },
-  { plugin: "home", name: "view", title: "Home" },
+  { plugin: "views", name: "home", title: "Home" },
   { plugin: "docs", name: "view", title: "Plugins" },
   { plugin: "two", name: "a", title: "A" },
   { plugin: "two", name: "b", title: "B" },
@@ -31,10 +31,10 @@ const hubs: Record<string, { id: string; title: string }> = { i_b: { id: "i_hub"
 const none = () => undefined;
 
 test("each kind of center fill is a view; a plugin with two is named plugin/name; home is the configured kind, first", () => {
-  const all = list(KINDS, [], none, { home: "map", pinned: ["home"] });
+  const all = list(KINDS, [], none, { home: "map", pinned: ["views"] });
   assert.deepEqual(
     all.map((v) => v.id),
-    ["map", "home", "two/a", "two/b", "harness", "docs"], "home, the pinned, then by title",
+    ["map", "views", "two/a", "two/b", "harness", "docs"], "home, the pinned, then by title",
   );
   assert.equal(all[0]!.home, true);
   assert.equal(all[0]!.center, "map/map");
@@ -50,7 +50,7 @@ test("a view item holds its center, settings and arrange; one whose center isn't
 });
 
 test("the newest item tagged home is home, over the kind; pinned items come next", () => {
-  const all = list(KINDS, [view("i_1", { center: "map/map", tags: "home" }), view("i_2", { center: "home/view", tags: "home pinned" }), view("i_3", { center: "map/map", tags: "pinned" })], none, { home: "map" });
+  const all = list(KINDS, [view("i_1", { center: "map/map", tags: "home" }), view("i_2", { center: "views/home", tags: "home pinned" }), view("i_3", { center: "map/map", tags: "pinned" })], none, { home: "map" });
   assert.equal(all[0]!.id, "i_2");
   assert.equal(all.filter((v) => v.home).length, 1, "one home");
   assert.deepEqual(all.slice(0, 2).map((v) => v.id), ["i_2", "i_3"]);
@@ -63,7 +63,7 @@ test("sections by part_of, search over titles and sections", () => {
   assert.ok(s[0]!.views.some((v) => v.id === "i_c"));
   assert.deepEqual(s.find((x) => x.title === "Release")!.views.map((v) => v.id), ["i_b"]);
   assert.deepEqual(search(all, "release").map((v) => v.id), ["i_b"]);
-  assert.deepEqual(search(all, "hom").map((v) => v.id), ["home"]);
+  assert.deepEqual(search(all, "hom").map((v) => v.id), ["views"]);
 });
 
 test("a hash names a view by id, or a kind by its center fill", () => {
@@ -101,11 +101,11 @@ test("the page opens on the hash's view once it is there; home stands in late an
   assert.equal(firstView(without, "#harness", at), undefined);
   // Still not there after the wait: home stands in, and the hash's view is held to come back to.
   const late = firstView(without, "#harness", { ready: true, waited: true })!;
-  assert.equal(late.pick.id, "home");
+  assert.equal(late.pick.id, "views");
   assert.equal(late.chosen, false);
   assert.equal(late.held, "harness");
   // No hash: home, once home itself is there.
-  assert.equal(firstView(all.filter((v) => v.id !== "home"), "", at), undefined);
+  assert.equal(firstView(all.filter((v) => v.id !== "views"), "", at), undefined);
   assert.deepEqual(firstView(all, "", at), { pick: all.find((v) => v.home), chosen: false });
 });
 
@@ -195,7 +195,7 @@ const STATUS = [
 ];
 const ADDED: Kind[] = [
   { plugin: "map", name: "map", title: "Map" },
-  { plugin: "home", name: "view", title: "Home" },
+  { plugin: "views", name: "home", title: "Home" },
   { plugin: "field-notes", name: "notes", title: "Field notes" },
   { plugin: "field-notes", name: "sketches", title: "Sketches" },
   { plugin: "box", name: "jobs", title: "Job search" },

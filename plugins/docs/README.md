@@ -135,9 +135,8 @@ a link to its page; one row is open at a time.
 
 What a new person reads, from the files as the running server holds them,
 so it can't drift from them (`docs.read.guide()`, `docs.read.chapter(path)`).
-The Guide is a document: it is drawn by the document plugin's reader
-([plugins/document/reader.ts](../document/reader.ts)), the same page the
-Document view reads the map with (5 Dec 2026).
+The Guide is a document, drawn by [reader.ts](reader.ts): chapters down
+the side, the way on at the foot.
 
 - **In order:** the path that [guide/README.md](../../guide/README.md)
   lists (what Archipelago is, first run, concepts, writing a plugin,

@@ -2,7 +2,7 @@
  * The activity plugin, page side: what agents are doing and what changed,
  * newest first, with an undo on each change set. Two fills over one store:
  *
- * - `center`, the view "Activity": each run (from `exchange.read`) with the
+ * - `center`, the view "History", under Settings: each run (from `exchange.read`) with the
  *   change sets it made (from the journal, `history.list`), and the changes
  *   made outside a run, grouped by who made them. A change set shows its
  *   action, reason and the items it touched; undo runs `history.undo`.
@@ -10,7 +10,7 @@
  *   working (live runs: begun or heard from in the last 15 minutes; a run not
  *   ended but quiet longer is only open) while there are any, that the page
  *   lost the server (`bridge.link`) while it has, and the newest change, which
- *   opens Activity. It has no undo: a change is undone in Activity, where it
+ *   opens History. It has no undo: a change is undone in History, where it
  *   shows what it touched.
  *
  * It meets the harness through `here.run`: a run picked here is the run the
@@ -44,8 +44,8 @@ const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown 
 
 export const VIEW = "activity/view";
 const HARNESS = "harness/view";
-/** The view an item opens in from Activity: Home, beside its list. */
-const OPENS_IN = "home/view";
+/** An item opened from History shows beside it, on the item page. */
+const OPENS_IN = VIEW;
 /** Change sets read per page, and runs. */
 const CHANGES = 100;
 const RUNS = 50;
@@ -340,7 +340,7 @@ const activity: Plugin = {
       };
       const live = st.live.length;
       return html`<${UiPage}><div class="av">
-        <h2>Activity</h2>
+        <h2>History</h2>
         <p class="av-lead">What agents and people changed on the map, newest first. Each change can be undone. ${live ? html`<b>${plural(live, "run")} live now.</b>` : "No run is live now."}</p>
         <${Filter} label="Show" value=${show} onPick=${setShow} items=${[
           ["changed", "Changed the map", changed.length],
@@ -371,17 +371,17 @@ const activity: Plugin = {
       const newest = live[0];
       const t = last && touches(last.facts);
       // Only what is so and matters: agents at work while there are any, the server only when the page lost it,
-      // and the newest change, which opens Activity, where each change is undone.
+      // and the newest change, which opens History, where each change is undone.
       return html`
         <div class="as">
           ${newest &&
-          html`<span class="go" onClick=${() => set.set(KEYS.view, VIEW)} title=${`${plural(live.length, "agent")} working now${open.length ? `, ${open.length} open but quiet` : ""}. Open Activity`}>
+          html`<span class="go" onClick=${() => set.set(KEYS.view, VIEW)} title=${`${plural(live.length, "agent")} working now${open.length ? `, ${open.length} open but quiet` : ""}. Open History`}>
             <span class="av-open">●</span> ${plural(live.length, "agent")} working · ${runName(newest)}
           </span>`}
           ${up !== "open" && html`<span class="down" title="The page lost the server. It keeps trying, and catches up when it is back.">✕ Not connected: trying again</span>`}
           <span class="sp"></span>
           ${last &&
-          html`<span class="go" onClick=${() => set.set(KEYS.view, VIEW)} title=${`The newest change, by ${last.header.action}. Open Activity to see or undo it`}>
+          html`<span class="go" onClick=${() => set.set(KEYS.view, VIEW)} title=${`The newest change, by ${last.header.action}. Open History to see or undo it`}>
               ${standing(last).mark} ${last.header.reason} · ${t && t.length === 1 ? (t[0]!.title ?? (titles.get(t[0]!.id) || t[0]!.id)) : plural(t?.length ?? 0, "item")} · ${clock(last.committed)}
             </span>`}
         </div>
@@ -396,7 +396,7 @@ const activity: Plugin = {
     });
     addUi(ctx);
     const fill = ctx.get<SlotFill>("slot.fill");
-    fill.fill({ slot: "center", name: "view", title: "Activity", view: View });
+    fill.fill({ slot: "center", name: "view", title: "History", view: View });
     fill.fill({ slot: "bottom", name: "status", view: Status });
   },
 };

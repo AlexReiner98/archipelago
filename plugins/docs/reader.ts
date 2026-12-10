@@ -1,7 +1,6 @@
 /**
- * The reader: how a document is read, the Guide's way. Shared by the
- * Document view (a part of the map) and the Guide (the repository's own
- * Markdown), so one is read like the other.
+ * The reader: how the Guide (the repository's own Markdown) is read, as
+ * a help centre is.
  *
  * - **Contents** on the left, one line each, in named parts; narrow, it is
  *   one picker.

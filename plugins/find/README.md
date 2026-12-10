@@ -1,7 +1,6 @@
 # find
 
-Page side. The map as the page holds it, the query, and the line that sets
-it.
+Page side. The map as the page holds it, and the queries run over it.
 
 - Provides `find.index`: every item and link of a type defined now
   (`types.read`), read in bounded pages through `graph.read` and kept live
@@ -16,35 +15,12 @@ it.
   the plugin is unloading nothing more is read: a read already under way stops
   there and watches nothing. `run(query)` answers a query over it
   (query.ts).
-- Declares `find.query` (page): the query the canvas draws. Its line, in
-  the middle of the top bar while Map or Home shows ("Find on the map",
-  its terms in its tooltip, the count as "26 items"), sets it; anything else may too.
-- Provides `find.line`: the line, to draw anywhere (the
-  [command line](../command/README.md) draws it on Ctrl+K), and `jump(id)`.
-- Provides `find.offer`: another plugin puts rows in the command line, between
-  the terms and the items, each run when picked and gone with its plugin. The
-  views plugin offers its views there. A row may name a `group`: the line
-  draws its title as a quiet heading where the group changes (with a muted
-  `note` at the right, and `detail` as the tooltip), and no heading when
-  every row is in one group. Headings aren't rows: the arrows pass them.
 
-## Suggestions
+The search line, its suggestions and the command line were taken out on
+10 Dec 2026: a person finds what they need in a plugin's view, not by
+searching the map (guide/ui.md, "Useful first").
 
-As you type, the line offers what fits the word being typed
-(suggest.ts), terms first and then items:
-
-- a key (`ty` → `type:`), a side, a type, a status; after a key, its
-  values; after `in:` `near:` `id:`, items by title; after `as_of:`, today's date to edit.
-- items whose titles hold every word. Picking one jumps to it.
-
-↑↓ move, Enter picks, Escape closes. A term goes into the line.
-
-## A jump
-
-`jump(id)` sets `here.item`, so the item page opens in its slot. The
-query stays if it draws the item, else it becomes `near:<id>`, so every
-view shows the item among its neighbours. From a view that does not draw
-the query, it opens Map.
+## Queries
 
 | Term | Matches |
 |---|---|
@@ -56,7 +32,7 @@ the query, it opens Map.
 | `id:<id>` | the item |
 | `as_of:<date>` | records true in the world then: `as_of` on or before it, and no `valid_to` or one after it; an item with no `as_of` fails it ([record](../record/README.md)) |
 
-An empty line is `is:open`. At most 150 items come back, and the links
+An empty query is `is:open`. At most 150 items come back, and the links
 among them. Writes nothing.
 
 ## Why nothing
@@ -67,7 +43,4 @@ give); or else `empty_by`, the term that left nothing (`id:nope`,
 `status:blocked`, `as_of:2010-01-01`). When every word is in some title but
 no one title holds them all, it names neither. There are no synonyms:
 matching stays strict, so "nothing" is an honest "not on the map under that
-word", and the reader picks another word. The line shows it beside its count
-(`no title holds “zebra”`).
-
-The suggestions list and the count follow the query once it holds still for `LIST_WAIT_MS` (220), so typing does not flicker them; the list fades in over 140 ms as it opens and out over `LIST_OUT_MS` (140) as it closes.
+word", and the reader picks another word.

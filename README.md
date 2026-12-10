@@ -9,7 +9,7 @@ https://github.com/user-attachments/assets/33d78d55-55c4-43cb-be13-d03aef9581a8
 ## What it is
 
 - **The map**: one typed graph of items and links, the same for a person and
-  an agent, listed on **Home**. Plugins declare the kinds of item and
+  an agent, and shown in the views plugins add for each problem. Plugins declare the kinds of item and
   link ([types](spec/types.md)).
 - **One way to change it**: every change, whoever makes it, goes through a
   declared action. History keeps each change set whole, and any change to
@@ -181,7 +181,7 @@ keep:
 > Plan the next release of this project, and remember each step on the
 > map, linked in the order they depend on each other.
 
-The steps appear on **Home** as the agent remembers them.
+The steps appear in **Settings**, **History** as the agent remembers them.
 [First run](guide/first-run.md) has more.
 
 ## Your data

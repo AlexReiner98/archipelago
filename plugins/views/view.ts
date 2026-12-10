@@ -1,17 +1,15 @@
 /**
- * The views plugin, page side: the view picker, in place of tabs. It lists
- * the views (pick.ts) from the fills in center and the `view` items in the
- * page's copy of the map, shows one (apply.ts), and draws:
+ * The views plugin, page side: which view shows. It lists the views
+ * (pick.ts) from the fills in center and the `view` items in the page's
+ * copy of the map, shows one (apply.ts), and draws, as most apps do:
  *
- * - in `top`: the page's name and one picker, the view shown. No tabs: the
- *   bar stays the same however many views there are.
- * - in `left`: every view in a list down the side, the one shown marked, as
- *   most apps list their sections. It folds away like any side.
- *
- * The picker and Ctrl+K open one list: the command line's (the command
- * plugin, `command.open`). The views are offered there through `find.offer`:
- * every view while nothing is typed, the one shown marked, and with words,
- * the views and items that hold them. The picker needs the command plugin.
+ * - in `top`: the page's name.
+ * - in `left`: Home, then the views plugins added, grouped by plugin, and
+ *   at the foot Settings and Help. Settings holds the views that run the
+ *   map (plugins, roles, agents, history): opened, the list shows those
+ *   with Back above them, as a settings screen does.
+ * - in `center`, as Home: the plugins' views, one card each, and what to
+ *   do when there are none (guide/ui.md, "Useful first").
  *
  * The URL's hash names the view shown, so a link opens it. Home opens when
  * the hash names none. Each view picked is a history entry of its own, so the
@@ -28,14 +26,11 @@ import type { LoaderTree } from "../../spec/loader.ts";
 import type { SlotArrange, SlotFill, SlotRead } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { sheet } from "../../spec/style.ts";
-import { MARKS, TOP } from "../../sdk/ui.ts";
-import type { FindIndex, FindOffer } from "../find/index.ts";
+import { addUi, Head, MARKS, Page, TOP } from "../../sdk/ui.ts";
+import type { FindIndex } from "../find/index.ts";
 import { SHOWN, shower } from "./apply.ts";
 import { faded, FADE_STYLE } from "./fade.ts";
-import { byHash, byUrl, firstView, groups, hashStep, plainName, search, sections, sources, TYPE, views, type Config, type From, type View } from "./pick.ts";
-
-/** The command line's open state (the command plugin's `command.open`), read by name: a key, not an import. */
-const COMMAND_OPEN = "command.open";
+import { byHash, byUrl, firstView, groups, hashStep, place, plainName, sections, sources, TYPE, views, type Config, type From, type View } from "./pick.ts";
 
 // htm ships CommonJS types; in the page its module export is the function itself.
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
@@ -43,14 +38,6 @@ const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown 
 const STYLE = sheet(`
 .vw-name { display:flex; align-items:center; gap:var(--space-4); color:var(--fg); }
 .vw-name b { font-weight:var(--bold); letter-spacing:-0.01em; }
-.vw-name::after { content:""; width:1px; height:18px; background:var(--line); }
-.vw-pick { display:flex; align-items:center; gap:var(--space-2); padding:var(--space-2) var(--space-3); margin-left:calc(var(--space-1) * -1); background:none; border:1px solid transparent; border-radius:var(--radius-control); font:inherit; color:var(--fg); cursor:pointer; }
-.vw-pick:hover, .vw-pick[aria-expanded="true"] { background:color-mix(in srgb, var(--line) 45%, transparent); }
-.vw-pick:focus-visible { outline:2px solid var(--pick); outline-offset:2px; }
-.vw-pick .c { color:var(--dim); display:flex; align-self:center; }
-.vw-pick .c svg { width:12px; height:12px; transform:rotate(90deg); transition:transform .15s ease-out; }
-.vw-pick[aria-expanded="true"] .c svg { transform:rotate(-90deg); }
-.vw-pick:hover .c { color:var(--fg); }
 .vw-nav { display:flex; flex-direction:column; gap:var(--space-4); padding:var(--space-3) var(--space-2); overflow:auto; }
 .vw-group { display:flex; flex-direction:column; gap:1px; }
 .vw-group-title { padding:var(--space-2) var(--space-3) var(--space-1); color:var(--dim); font-size:var(--text-s); }
@@ -58,14 +45,23 @@ const STYLE = sheet(`
 .vw-item:hover { background:color-mix(in srgb, var(--line) 45%, transparent); }
 .vw-item[aria-current="page"] { background:color-mix(in srgb, var(--pick) 14%, transparent); font-weight:var(--bold); }
 .vw-item:focus-visible { outline:2px solid var(--pick); outline-offset:-2px; }
-.vw-pick kbd { font:var(--text-xs)/1 var(--mono); color:var(--dim); border:1px solid var(--line); border-radius:var(--radius); padding:1px 3px; margin-left:var(--space-2); }
+.vw-nav { height:100%; box-sizing:border-box; }
+.vw-foot { margin-top:auto; display:flex; flex-direction:column; gap:1px; border-top:1px solid var(--line); padding-top:var(--space-3); }
+.vw-back { display:flex; align-items:center; gap:var(--space-2); color:var(--dim); }
+.vw-back svg { width:12px; height:12px; transform:rotate(180deg); }
+.vw-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(14rem, 1fr)); gap:var(--space-4); }
+.vw-card { text-align:left; background:none; border:1px solid var(--line); border-radius:var(--radius); padding:var(--space-4); font:inherit; color:var(--fg); cursor:pointer; display:flex; flex-direction:column; gap:var(--space-1); }
+.vw-card:hover { background:color-mix(in srgb, var(--line) 45%, transparent); }
+.vw-card:focus-visible { outline:2px solid var(--pick); outline-offset:2px; }
+.vw-card b { font-weight:var(--bold); }
+.vw-card span { color:var(--dim); font-size:var(--text-s); }
 `);
 
 const views_: Plugin<Config> = {
   id: "views",
   about: "Pick a view, and the whole page changes to it.",
   category: "views",
-  inject: ["slot.fill", "slot.read", "slot.arrange", "here.declare", "here.read", "here.set", "find.index", "find.offer", "loader.tree"],
+  inject: ["slot.fill", "slot.read", "slot.arrange", "here.declare", "here.read", "here.set", "find.index", "loader.tree"],
   apply(ctx: Context, config: Config = {}) {
     const read = ctx.get<SlotRead>("slot.read");
     const here = ctx.get<HereRead>("here.read");
@@ -195,73 +191,59 @@ const views_: Plugin<Config> = {
 
     const Name = () => html`<span class=${`${TOP.start} vw-name`}><b>Archipelago</b></span>`;
 
-    /** The one control in the bar: the view shown, opening the command line on every view. */
-    const Picker = () => {
-      useList();
-      const [open, setOpen] = useState(!!here.get(COMMAND_OPEN));
-      useEffect(() => here.watch(COMMAND_OPEN, (c) => setOpen(!!c.value)) as () => void, []);
-      const now = show.shown();
-      return html`<button class=${`${TOP.start} vw-pick`} aria-expanded=${open} onClick=${() => set.set(COMMAND_OPEN, open ? undefined : true)}
-        title="Go to a view or an item (Ctrl+K)">
-        <span>${now?.title ?? "Views"}</span><span class="c">${MARKS.fold()}</span>
-      </button>`;
-    };
-
-    /** Every view down the left side, grouped by where it came from as in the command line, the one shown marked. */
+    /**
+     * Down the left side: Home and the plugins' views, grouped by plugin; at the foot, Settings and Help. While a
+     * settings view shows, the list is the settings views, with Back to Home above them.
+     */
     const Nav = () => {
       const all = useList();
       const now = show.shown();
-      const gs = groups(all);
+      const item = (v: View, title = v.title) =>
+        html`<button class="vw-item" key=${v.id} aria-current=${v.id === now?.id ? "page" : undefined} title=${v.from ? said(v.from) : undefined} onClick=${() => switchTo(v)}>${title}</button>`;
+      const settings = all.filter((v) => place(v) === "settings");
+      const help = all.find((v) => place(v) === "help");
+      const home = all.find((v) => v.home);
+      if (now && place(now) === "settings")
+        return html`<nav class="vw-nav" aria-label="Settings">
+          ${home && html`<button class="vw-item vw-back" onClick=${() => switchTo(home)}>${MARKS.fold()} Back</button>`}
+          <div class="vw-group"><div class="vw-group-title">Settings</div>${settings.map((v) => item(v))}</div>
+        </nav>`;
+      const added = groups(all.filter((v) => place(v) === "added"));
       return html`<nav class="vw-nav" aria-label="Views">
-        ${gs.map(
+        <div class="vw-group">${home && item(home)}</div>
+        ${added.map(
           (g) => html`<div class="vw-group" key=${g.title}>
-            ${gs.length > 1 && html`<div class="vw-group-title" title=${g.from ? said(g.from) : "Built in: these come with Archipelago"}>${g.title}</div>`}
+            ${added.length > 1 && html`<div class="vw-group-title" title=${g.from ? said(g.from) : undefined}>${g.title}</div>`}
             ${sections(g.views)
               .flatMap((s) => s.views)
-              .map((v) => html`<button class="vw-item" key=${v.id} aria-current=${v.id === now?.id ? "page" : undefined} title=${v.from ? said(v.from) : undefined} onClick=${() => switchTo(v)}>${v.title}</button>`)}
+              .map((v) => item(v))}
           </div>`,
         )}
+        <div class="vw-foot">
+          ${settings[0] && html`<button class="vw-item" onClick=${() => switchTo(settings[0]!)}>Settings</button>`}
+          ${help && item(help, "Help")}
+        </div>
       </nav>`;
     };
 
-    /**
-     * What a view's source says in a tooltip, and what more its box may do: run WebAssembly (spec/box.md, edition 25),
-     * save files to the person's computer (edition 27).
-     */
+    /** Home: the plugins' views, one card each, as a phone's home screen; with none, how to get one. */
+    const Home = () => {
+      const all = useList();
+      const added = all.filter((v) => place(v) === "added");
+      const plugins = all.find((v) => v.center === "docs/view");
+      return html`<${Page}>
+        <${Head} title="Home"><p>${added.length ? "Your plugins' views. Open one to see and change what it keeps." : "Nothing here yet. A plugin gives a problem a view of its own: your books, a shop, a project."}</p></${Head}>
+        ${added.length
+          ? html`<div class="vw-cards">${added.map(
+              (v) => html`<button class="vw-card" key=${v.id} onClick=${() => switchTo(v)}><b>${v.title}</b>${v.from && plainName(v.from.name) !== v.title ? html`<span>${plainName(v.from.name)}</span>` : null}</button>`,
+            )}</div>`
+          : html`<p>Ask your agent to make one for what you work on, or add one under ${plugins ? html`<a href=${`#${plugins.id}`}>Settings, Plugins</a>` : "Settings, Plugins"}.</p>`}
+      </${Page}>`;
+    };
+
+    /** What a view's source says in a tooltip, and what more its box may do: run WebAssembly (spec/box.md, edition 25), save files to the person's computer (edition 27). */
     const said = (from: From, wasm = !!from.wasm, download = !!from.download) =>
       `Added by the plugin ${from.name}${from.repo ? `, from ${from.repo}` : ""}${wasm ? ". It runs WebAssembly" : ""}${download ? ". It can save files to your computer" : ""}`;
-    // The views in the command line: every one, grouped by where it came from and by section, while nothing
-    // is typed (built in, then a group for each plugin that added views); else those the words find, each
-    // added one naming its plugin.
-    ctx.get<FindOffer>("find.offer").offer({
-      of: "view",
-      list: (words, limit) => {
-        const now = show.shown();
-        const state = (v: View) => (v.id === now?.id ? "shown" : v.home ? "home" : v.pinned ? "pinned" : undefined);
-        if (words.length)
-          return search(list(), words.join(" "))
-            .slice(0, limit)
-            .map((v) => ({
-              key: `view:${v.id}`,
-              title: v.title,
-              hint: state(v) ?? (v.from ? plainName(v.from.name) : v.section?.title),
-              ...(v.from ? { detail: said(v.from) } : {}),
-              run: () => switchTo(v),
-            }));
-        return groups(list()).flatMap((g) =>
-          sections(g.views)
-            .flatMap((s) => s.views)
-            .map((v) => ({
-              key: `view:${v.id}`,
-              title: v.title,
-              hint: state(v) ?? v.section?.title,
-              ...(v.from ? { detail: said(v.from) } : {}),
-              group: g.from ? { title: g.title, note: g.from.repo ? `Added from ${g.from.repo}` : "Added", detail: said(g.from, g.views.some((x) => x.from?.wasm), g.views.some((x) => x.from?.download)) } : { title: g.title, detail: "Built in: these come with Archipelago" },
-              run: () => switchTo(v),
-            })),
-        );
-      },
-    });
     ctx.effect(() => {
       const style = document.createElement("style");
       style.textContent = STYLE + FADE_STYLE;
@@ -274,8 +256,9 @@ const views_: Plugin<Config> = {
     });
     const fill = ctx.get<SlotFill>("slot.fill");
     fill.fill({ slot: "top", name: "name", view: Name });
-    fill.fill({ slot: "top", name: "picker", view: Picker });
     fill.fill({ slot: "left", name: "list", title: "Views", view: Nav });
+    fill.fill({ slot: "center", name: "home", title: "Home", view: Home });
+    addUi(ctx);
     follow();
   },
 };

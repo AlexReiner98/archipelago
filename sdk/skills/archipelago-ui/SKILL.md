@@ -1,6 +1,6 @@
 ---
 name: archipelago-ui
-description: Use for any work on an Archipelago view (a plugin's page or box): building a screen, reviewing one, or a polish, layout, copy, simplification or hardening pass. It keeps a view boring on purpose, looking and working like software people already know, built only from the map's parts and tokens.
+description: Use for any work on an Archipelago view (a plugin's page or box): building a screen, reviewing one, or a polish, layout, copy, simplification or hardening pass. It keeps a view useful first and boring on purpose, looking and working like software people already know, built only from the map's parts and tokens.
 license: Apache-2.0 (see LICENSE and NOTICE.md)
 ---
 
@@ -8,9 +8,14 @@ license: Apache-2.0 (see LICENSE and NOTICE.md)
 
 # Archipelago views
 
-An Archipelago view should surprise no one. If a feature has been done
-before, it looks and works the way it has been done before. Plain and
-familiar beats clever and distinct, every time.
+An Archipelago view is useful first: it answers a question the person
+has, or does a job they came to do, and you can say which in one sentence.
+If you can't, the screen doesn't ship. The plugin view, a screen made for
+one problem, is the product; the rest stays small and out of the way.
+
+And it surprises no one. If a feature has been done before, it looks and
+works the way it has been done before. Plain and familiar beats clever and
+distinct, every time.
 
 ## First, read the guide
 

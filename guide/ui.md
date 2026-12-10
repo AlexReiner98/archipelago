@@ -5,19 +5,32 @@ done: the one place for it. A plugin folder made with `plugins new` points
 its agent here, and the core it runs on holds this file. The parts are in
 [sdk/ui.ts](../sdk/ui.ts); colours, type and space are the style's tokens
 ([spec/style.md](../spec/style.md)), so a view follows any
-[theme](../plugins/style/README.md#themes).
+[theme](../plugins/style/README.md#themes). The `archipelago-ui` skill
+([sdk/skills](../sdk/skills/archipelago-ui/SKILL.md)) walks an agent through it.
+
+## Useful first
+
+A screen earns its place by answering a question the person has, or doing
+a job they came to do. If you can't say which in one sentence, it doesn't
+ship. Archipelago's one unique thing is the plugin view: each problem gets
+a screen of its own (books, a shop, a project), on a map that people and
+agents change together. So:
+
+- **A view per problem.** The screens people use daily come from plugins
+  made for their problem, never from the core.
+- **Plumbing goes in Settings.** What runs the map (plugins, roles,
+  agents, history) is behind Settings at the foot of the side list, as in
+  any app. Help is beside it.
+- **Don't show how it's built**: no graph, ids or action names. That an
+  agent is connected and working is one line, not a view.
 
 ## Boring on purpose
 
-Archipelago should look like software people already use, so nothing in it
-surprises them. Before building a view, name where people have seen it
-(a file list like Google Drive, settings like the system's, a table like a
-spreadsheet, Undo in a toast like Gmail) and do it that way: the same
-layout, words, icons and keys. A difference needs a reason a person would
-give, or it goes. The rules below hold within that.
-
-The `archipelago-ui` skill ([sdk/skills](../sdk/skills/archipelago-ui/SKILL.md))
-walks an agent through this guide; a new plugin folder has it.
+Everything around the plugin views looks like software people already
+use. Before building a view, name where people have seen it (a file list
+like Google Drive, settings like the system's, Undo in a toast like Gmail)
+and do it that way: the same layout, words, icons and keys. A difference
+needs a reason a person would give, or it goes.
 
 ## The rules
 
@@ -28,37 +41,31 @@ walks an agent through this guide; a new plugin folder has it.
    form opens alone, as an edit panel does.
 3. **State in words, always in view.** Every item says where it stands
    ("Needs you", "To book") with a `Status` tag, never by colour alone,
-   in one word per state: the same in the tag, the filter and the
-   progress line, which says how far along the whole list is.
-4. **What needs the person stands out; finished work steps back.** Only
-   unfinished items get a tinted tag. Finished ones are plain text with a
-   tick. Items that need the person are listed first. Marks are the drawn
-   ones in `sdk/ui.ts`, never characters such as ✓ or ●.
+   the same words in the tag, the filter and the progress line.
+4. **What needs the person stands out, listed first; finished work steps
+   back**, plain with a tick. Marks are the drawn ones in `sdk/ui.ts`,
+   never characters such as ✓ or ●.
 5. **Show what was chosen.** After an answer, the row says it in plain
    words ("50% business · studio supplies"), so nobody has to open it.
    What is still missing shows as a dash or an "Add tax" link
-   (`ui-missing`), never as a guess. A half-written answer shows.
+   (`ui-missing`), never as a guess.
 6. **One primary button**: the next thing to do. The rest are plain or links.
-7. **Forms as on the web**: the label above its control, a hint under it.
-   Ask only what's needed now, and hide a question until an earlier answer
-   makes it matter. The button stays on; clicked too soon, it says why
-   beside it (`Button` `why`). A hint says what an answer will do ("50% of $184.25 is $92.13 to the
-   loan"). An answer half written is kept when the person looks elsewhere.
-8. **Fewer lines and boxes.** A list sits in one panel, with one hairline
-   between rows, not a border around each thing. No new colours, sizes or
-   spacings: only the tokens.
+7. **Forms as on the web**: the label above, a hint under it saying what
+   the answer will do. Ask only what's needed now. The button stays on;
+   clicked too soon, it says why (`Button` `why`). A half-written answer
+   is kept when the person looks elsewhere.
+8. **Fewer lines and boxes**: one panel per list, a hairline between rows.
+   No new colours, sizes or spacings: only the tokens.
 9. **Plain words, said once, for someone new.** Short sentences, one idea
    each, in everyday words and sentence case. Say what it means for the
    person, not how the system works. No internal terms (journal, change
-   set, fiber, slot, entry, runtime, edition, sealed, at rest, scrypt,
-   DPAPI, MCP, hooks) unless the person must act on them, and then say
-   what to do. Details go on hover or behind a click; no word the status
-   already says. Empty, loading and error states say what to do next.
+   set, slot, runtime, edition, sealed, MCP, hooks) unless the person must
+   act on them. Details go on hover; no word the status already says.
+   Empty, loading and error states say what to do next.
    `test/plain-words.test.ts` checks the terms.
 10. **After an action, say what happened** in a `Toast` with **Undo**, as a
-    mail app does. In a queue of items to work through, the next opens.
-    Anything done can be taken back later, from the item itself, so no
-    action asks "are you sure".
+    mail app does. Anything done can be taken back, so nothing asks "are
+    you sure". In a queue of items to work through, the next opens.
 
 ## The parts
 
@@ -77,19 +84,19 @@ Use these; if one doesn't fit, change it in `sdk/ui.ts` for every view.
 | `Progress`, `Foot`, `TOP`, `TopItem` | How far along the list is, as a plain bar with words; the sticky bar at the foot holding the button that finishes the list; where a fill of the top bar sits (start, mid, end), and a fact there: a mark and a few words, the rest on hover |
 
 Call `addUi(ctx)` once in `apply`. A box ([shared maps](shared-maps.md))
-has the same parts as plain DOM: `/@box/ui.css` and `page`, `head`, `row`
-and the rest from `/@box/ui.js` ([sdk/box-ui.ts](../sdk/box-ui.ts)).
-`plugins check` notes a colour or font of a plugin's own (rule 8).
+has the same parts as plain DOM, from `/@box/ui.js` and `/@box/ui.css`
+([sdk/box-ui.ts](../sdk/box-ui.ts)). `plugins check` notes a colour or font
+of a plugin's own.
 
 ## The check
 
 Run it before saying a view is done, on a screenshot, not on the code.
 
-1. Open the view in the browser with made-up data in every state: none,
-   some done, all done. Use a map of your own (`npm run map -- serve
-   --map <name> --empty` in a clone; `plugins try` in a plugin folder).
+1. Open the view with made-up data in every state (none, some done, all
+   done) on a map of your own (`plugins try`, or `npm run map -- serve`).
 2. Take a screenshot at 1600 × 900 and 560 wide, in dark and in light.
 3. Answer each with yes or no, and write the answers down:
+   - Which question does it answer, or which job does it do, in one sentence?
    - Does it look and work like the familiar product you named, with a
      person's reason for each difference?
    - Can you tell in five seconds what this screen is for?
@@ -103,17 +110,10 @@ Run it before saying a view is done, on a screenshot, not on the code.
    - Other scheme, wide, narrow: centred, nothing overflowing, the foot
      flush on the bottom with nothing under it?
 4. Fix every no and look again. After three rounds, show the person the
-   screenshot and what is still open: a person's look ends it.
+   screenshot and what is still open.
 
 ## Where this comes from
 
-- **Familiar first, status in words**: Nielsen's fourth and first
-  heuristics ([NN/g](https://www.nngroup.com/articles/ten-usability-heuristics/));
-  the GOV.UK task list, where only incomplete items get a coloured tag
-  ([GOV.UK Design System](https://design-system.service.gov.uk/components/)).
-- **Fewer borders, plain words, fixed parts**: Refactoring UI; the GOV.UK
-  style guide; DesignRepair (ICSE 2025); UICrit (UIST 2024).
-- **Check the rendered screen, cap the rounds**: Claude Code best
-  practices; Duan et al. (CHI 2024), where a model's feedback on its own
-  screen gets worse over rounds.
-- **Hard to skip**: Vercel, "Teaching agents product design" (2026).
+[Nielsen's heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/); the [GOV.UK task list](https://design-system.service.gov.uk/components/);
+Refactoring UI; DesignRepair (ICSE 2025); UICrit (UIST 2024); Duan et al.
+(CHI 2024); Vercel, "Teaching agents product design" (2026).
