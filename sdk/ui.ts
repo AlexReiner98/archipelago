@@ -12,7 +12,7 @@
  * with `ui-`.
  */
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { html } from "./page.ts";
 import { sheet } from "../spec/style.ts";
 import { MARK_PATHS } from "./box-ui.ts";
@@ -35,13 +35,13 @@ export const UI_CSS = `
 .ui-head h2 { font-size:calc(var(--text-l) + 6px); letter-spacing:-0.015em; font-weight:var(--bold); margin:var(--space-3) 0 var(--space-2); }
 .ui-lead { color:var(--dim); margin:0 0 var(--space-5); max-width:65ch; line-height:var(--leading); }
 .ui-lead b { color:var(--fg); font-weight:var(--bold); }
-.ui-tabs { display:flex; gap:var(--space-5); border-bottom:1px solid var(--line); margin:0 0 var(--space-5); }
-.ui-tab { background:none; border:0; border-bottom:2px solid transparent; margin-bottom:-1px; padding:var(--space-3) 0; color:var(--dim); font:inherit; cursor:pointer; }
+.ui-tabs { display:flex; gap:var(--space-5); box-shadow:inset 0 -1px var(--line); margin:0 0 var(--space-5); overflow-x:auto; scrollbar-width:none; }
+.ui-tab { flex:none; white-space:nowrap; background:none; border:0; border-bottom:2px solid transparent; padding:var(--space-3) 0; color:var(--dim); font:inherit; cursor:pointer; }
 .ui-tab:hover { color:var(--fg); }
 .ui-tab[aria-selected="true"] { color:var(--fg); border-bottom-color:var(--pick); }
 
-.ui-filter { display:inline-flex; gap:var(--space-1); padding:var(--space-1); border-radius:calc(var(--radius-control) + 2px); background:color-mix(in srgb, var(--line) 45%, transparent); margin:0 0 var(--space-4); }
-.ui-filter button { font:inherit; font-size:var(--text-m); background:none; border:0; border-radius:calc(var(--radius-control) - 1px); color:var(--dim); padding:var(--space-2) var(--space-4); cursor:pointer; }
+.ui-filter { display:inline-flex; max-width:100%; overflow-x:auto; scrollbar-width:none; gap:var(--space-1); padding:var(--space-1); border-radius:calc(var(--radius-control) + 2px); background:color-mix(in srgb, var(--line) 45%, transparent); margin:0 0 var(--space-4); }
+.ui-filter button { flex:none; white-space:nowrap; font:inherit; font-size:var(--text-m); background:none; border:0; border-radius:calc(var(--radius-control) - 1px); color:var(--dim); padding:var(--space-2) var(--space-4); cursor:pointer; }
 .ui-filter button:hover { color:var(--fg); }
 .ui-filter button[aria-checked="true"] { background:var(--chosen); color:var(--chosen-fg); box-shadow:0 1px 2px color-mix(in srgb, var(--fg) 18%, transparent), var(--shadow); }
 .ui-count { margin-left:var(--space-2); color:var(--dim); font-variant-numeric:tabular-nums; }
@@ -205,7 +205,13 @@ export function Page({ children }: { children: ComponentChildren }) {
 
 /** The sections of a view: `[key, label]`. Arrow keys move between them. */
 export function Tabs<K extends string>({ items, value, onPick }: { items: readonly (readonly [K, string])[]; value: K; onPick: (k: K) => void }) {
-  return html`<div class="ui-tabs" role="tablist" onKeyDown=${arrows}>
+  // On one line, scrolling sideways when narrow: the chosen tab is kept in view.
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const on = bar.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    on?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [value]);
+  return html`<div class="ui-tabs" role="tablist" ref=${bar} onKeyDown=${arrows}>
     ${items.map(([k, label]) => html`<button class="ui-tab" role="tab" aria-selected=${value === k} tabindex=${value === k ? 0 : -1} onClick=${() => onPick(k)}>${label}</button>`)}
   </div>`;
 }

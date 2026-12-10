@@ -74,7 +74,7 @@ Use these; if one doesn't fit, change it in `sdk/ui.ts` for every view.
 
 | Part | For |
 |---|---|
-| `Tabs` | The sections of a view (arrow keys move between them) |
+| `Tabs` | The sections of a view, on one line that scrolls when narrow (arrow keys move between them) |
 | `Filter` | Which items of a list to show, with counts; a choice that scopes no list (a range of months) leaves its count out |
 | `Status` | Where an item stands, a drawn mark and words: `todo`, `check`, `done`, `bad`, `off` |
 | `Row`, `useOpen` | One item of a list, which opens; `flash` marks the one just changed; `wide` when no item has an answer; which rows are open |
