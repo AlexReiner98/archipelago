@@ -37,7 +37,6 @@ export const FIRST_STEP = "views.first";
 export const CARD = "views.card";
 import type { FindIndex } from "../find/index.ts";
 import { SHOWN, shower } from "./apply.ts";
-import { faded, FADE_STYLE } from "./fade.ts";
 import { byHash, byUrl, cardFor, firstView, groups, hashStep, place, plainName, sections, sources, TYPE, views, type Config, type From, type View } from "./pick.ts";
 
 // htm ships CommonJS types; in the page its module export is the function itself.
@@ -123,8 +122,12 @@ const views_: Plugin<Config> = {
       else if (step === "clear") history.replaceState(null, "", location.pathname + location.search);
       tell();
     };
-    /** A view a person (or an agent through the URL) picks: faded into from the one shown (fade.ts). */
-    const switchTo = (v: View) => faded(() => pick(v), config);
+    /**
+     * A view a person (or an agent through the URL) picks: shown at once, as the apps people know switch
+     * (10 Dec 2026: a fade of the whole page read as a reload and took half a second). The side list and
+     * the top bar stay still; a view that is still reading says so itself.
+     */
+    const switchTo = (v: View) => pick(v);
     /** How long the first view waits for home's own plugin before taking what there is. */
     const WAIT = 3000;
     let waited = false;
@@ -175,7 +178,7 @@ const views_: Plugin<Config> = {
       const v = byUrl(list(), location.hash);
       if (!v || v.id === show.shown()?.id) return;
       const named = !!location.hash.slice(1);
-      faded(() => pick(v, named), config);
+      pick(v, named);
     };
     ctx.effect(() => read.watch("center", follow) as () => void);
     ctx.effect(() => index.watch(follow) as () => void);
@@ -288,7 +291,7 @@ const views_: Plugin<Config> = {
       `Added by the plugin ${from.name}${from.repo ? `, from ${from.repo}` : ""}${wasm ? ". It runs WebAssembly" : ""}${download ? ". It can save files to your computer" : ""}`;
     ctx.effect(() => {
       const style = document.createElement("style");
-      style.textContent = STYLE + FADE_STYLE;
+      style.textContent = STYLE;
       document.head.append(style);
       addEventListener("hashchange", fromHash);
       return () => {

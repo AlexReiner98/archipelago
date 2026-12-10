@@ -74,9 +74,7 @@ export interface View {
   from?: From;
 }
 
-import type { Fade } from "./fade.ts";
-
-export interface Config extends Fade {
+export interface Config {
   /** The kind that is home while no view item is tagged home. Default `views`, the plugins' views. */
   home?: string;
   /** Kinds listed next after home, in order. */
