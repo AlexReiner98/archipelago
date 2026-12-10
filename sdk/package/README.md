@@ -43,7 +43,8 @@ looks like the map. Change it into your own. It also writes `AGENTS.md`
 and `CLAUDE.md` for an AI agent working in the folder: use the map's
 parts and tokens, and read the UI guide (`guide/ui.md` in the core,
 [online](https://github.com/AlexReiner98/archipelago/blob/main/guide/ui.md))
-before any work on the view. `npm run check` notes a colour or a font of
+before any work on the view, and the `archipelago-ui` skill for design
+work, in `.claude/skills/`. `npm run check` notes a colour or a font of
 the plugin's own.
 
 ## Your firm's map

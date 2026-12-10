@@ -63,10 +63,14 @@ the same parts as plain DOM, `/@box/ui.js` and `/@box/ui.css`
 - how to check a change: `check`, `test`, and a look in `try`;
 - build from the map's parts and tokens, never ad hoc styles;
 - before any work on the view, read [guide/ui.md](../guide/ui.md), which
-  ships with the core: the design brief, the rules, the parts, the check
-  on a screenshot, and the optional
-  [impeccable](https://github.com/pbakaus/impeccable) skill. The guide is
-  the one place for all of it: the template repeats none of it.
+  ships with the core: boring on purpose (familiar first), the rules, the
+  parts, the check on a screenshot. The guide is the one place for all of
+  it: the template repeats none of it;
+- for design work, the `archipelago-ui` skill, which `new` copies from
+  [skills/](skills/archipelago-ui/SKILL.md) into the folder's
+  `.claude/skills/`. It walks an agent through the guide, and is derived
+  from [impeccable](https://github.com/pbakaus/impeccable) by Paul Bakaus
+  (Apache 2.0; its NOTICE.md says what changed).
 
 `new` makes the trusted kind. A plugin meant for a map shared by a team
 runs at a distance there, with `box` views and a short list of keys: make

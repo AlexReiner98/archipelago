@@ -25,12 +25,19 @@ the map's parts, `archipelago/sdk/ui.ts`: call `addUi(ctx)` once in
 `Foot`. Write no colour, font, size or spacing of your own: only the
 tokens. `plugins check` notes anything else.
 
-Before any work on the view, read the UI guide: its design brief, its
-rules, the parts, the check to run on a screenshot before a view is done,
-and an optional design skill. It is the core's `guide/ui.md` (the core's path
-is in `.archipelago/tsconfig.json`), and online at
+Before any work on the view, read the UI guide: be boring on purpose (do
+it the way people already know), its rules, the parts, the check to run on
+a screenshot before a view is done. It is
+the core's `guide/ui.md` (the core's path is in
+`.archipelago/tsconfig.json`), and online at
 https://github.com/AlexReiner98/archipelago/blob/main/guide/ui.md. Where
 anything here or in a skill differs, the guide wins.
+
+For design work on the view (a new screen, a review, a polish pass), use
+the `archipelago-ui` skill in [.claude/skills](.claude/skills/archipelago-ui/SKILL.md):
+Claude Code finds it there, and any other tool can read it. It is derived
+from impeccable by Paul Bakaus, under Apache 2.0 (its NOTICE.md says
+what changed).
 
 ## The rest
 
