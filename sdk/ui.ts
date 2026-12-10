@@ -81,12 +81,15 @@ export const UI_CSS = `
 .ui-row-fold svg { width:12px; height:12px; transform:rotate(90deg); transition:transform .15s ease-out; }
 .ui-row.open .ui-row-fold svg { transform:rotate(-90deg); }
 .ui-row-body { padding:0 var(--space-5) var(--space-5); }
-.ui-row.wide > .ui-row-head { grid-template-columns:minmax(0, 1fr) 9rem auto 1rem; }
-.ui-row.wide .ui-row-answer { display:none; }
+.ui-row.wide > .ui-row-head { grid-template-columns:minmax(0, 1fr) 9rem 10rem 1rem; }
+.ui-row.wide > .ui-row-head > .ui-row-answer { display:none; }
+.ui-row-said { display:none; margin-top:var(--space-1); overflow-wrap:anywhere; }
+.ui-row.wide .ui-row-said { display:block; }
 .ui-row.wide .ui-row-detail { white-space:normal; }
 @container (max-width: 44rem) {
   .ui-row-head, .ui-row.wide > .ui-row-head { grid-template-columns:minmax(0, 1fr) auto auto 1rem; gap:var(--space-4); }
-  .ui-row-answer { display:none; }
+  .ui-row-head > .ui-row-answer { display:none; }
+  .ui-row-said { display:block; }
 }
 
 .ui-field { display:grid; grid-template-columns:minmax(0, 28rem); gap:var(--space-2); margin:var(--space-4) 0 var(--space-5); }
@@ -110,6 +113,9 @@ export const UI_CSS = `
 .ui-btn:disabled { opacity:.45; cursor:default; }
 .ui-btn-why { display:contents; }
 .ui-actions { display:flex; gap:var(--space-4); align-items:center; flex-wrap:wrap; margin-top:var(--space-5); }
+.ui-actions.top { margin:0 0 var(--space-5); }
+.ui-form { border:1px solid var(--line); border-radius:var(--radius); background:var(--panel); padding:var(--space-4) var(--space-5) var(--space-5); margin:0 0 var(--space-5); }
+.ui-form > h3 { font-size:var(--text-l); font-weight:var(--bold); margin:0 0 var(--space-2); }
 .ui-why { color:var(--dim); }
 .ui-why.bad { color:var(--failed); }
 .ui-tab:focus-visible, .ui-filter button:focus-visible, .ui-row-head:focus-visible, .ui-btn:focus-visible, .ui-choice button:focus-visible, .ui-toast button:focus-visible, .ui-notice > button:focus-visible { outline:2px solid var(--pick); outline-offset:2px; }
@@ -243,15 +249,18 @@ export function Status({ tone, children }: { tone: Tone; children: ComponentChil
  * whole row opens it, with a downward arrow, and any number may be open at
  * once (`useOpen`); what it holds shows inside its frame while open. With no answer the column is left
  * empty: the status already says so. In a list whose items have no answer,
- * `wide` gives its column to the title, and the detail wraps. `flash` marks
+ * `wide` gives its column to the title, and the detail wraps; the answer
+ * then shows under the title, as it does in a narrow column, so what was
+ * chosen is never hidden. A title in words also names the row for a screen reader.
+ * Statuses and asides keep fixed columns, so they line up from row to row. `flash` marks
  * a row that just changed; `onKeyDown` hears keys anywhere in the row while
  * it is open. A click in `aside` (a switch) doesn't open the row.
  */
 export function Row({ status, title, detail, answer, aside, wide, open, flash, onToggle, onKeyDown, children }: { status: ComponentChildren; title: ComponentChildren; detail?: ComponentChildren; answer?: ComponentChildren; aside?: ComponentChildren; wide?: boolean; open?: boolean; flash?: boolean; onToggle?: () => void; onKeyDown?: (e: KeyboardEvent) => void; children?: ComponentChildren }) {
   const key = (e: KeyboardEvent) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onToggle?.());
   return html`<div class=${`ui-row${wide ? " wide" : ""}${open ? " open" : ""}${flash ? " flash" : ""}`} onKeyDown=${open ? onKeyDown : undefined}>
-    <div class="ui-row-head" role="button" tabindex="0" aria-expanded=${!!open} onClick=${onToggle} onKeyDown=${key}>
-      <span><div class="ui-row-title">${title}</div>${detail ? html`<div class="ui-row-detail">${detail}</div>` : null}</span>
+    <div class="ui-row-head" role="button" tabindex="0" aria-expanded=${!!open} aria-label=${typeof title === "string" ? title : undefined} onClick=${onToggle} onKeyDown=${key}>
+      <span><div class="ui-row-title">${title}</div>${detail ? html`<div class="ui-row-detail">${detail}</div>` : null}${answer ? html`<div class="ui-row-said">${answer}</div>` : null}</span>
       <span class="ui-row-answer">${answer}</span>
       <span>${status}</span>
       <span class="ui-row-aside" onClick=${(e: Event) => e.target !== e.currentTarget && e.stopPropagation()}>${aside}</span>
@@ -359,6 +368,58 @@ export function Toast({ bad, onClose, children }: { bad?: boolean; onClose?: () 
     return () => clearTimeout(timer);
   }, [children]);
   return html`<div class=${`ui-toast${bad ? " bad" : ""}`} role="status" aria-live="polite">${bad ? html`<span class="ui-toast-mark">${MARKS.bad()}</span>` : null}${children}${onClose ? html`<button class="ui-toast-close" aria-label="Close" title="Close" onClick=${onClose}>×</button>` : null}</div>`;
+}
+
+/**
+ * A row of buttons: the screen's main action and what goes beside it.
+ * `top` puts it above a list, spaced from what follows rather than from
+ * what comes before.
+ */
+export function Actions({ top, children }: { top?: boolean; children: ComponentChildren }) {
+  return html`<div class=${`ui-actions${top ? " top" : ""}`}>${children}</div>`;
+}
+
+/**
+ * A form that stands on its own, not inside a row: adding an item, lending
+ * one. Fields inside, then its `Actions`; Enter in a field submits it, as
+ * on the web. `title` says what it does.
+ */
+export function Form({ title, onSubmit, children }: { title?: ComponentChildren; onSubmit: () => unknown; children: ComponentChildren }) {
+  return html`<form class="ui-form" onSubmit=${(e: Event) => (e.preventDefault(), onSubmit())}>${title ? html`<h3>${title}</h3>` : null}${children}</form>`;
+}
+
+/** Half-written answers, by key: kept in the page while it is open, never on the map. */
+const DRAFTS = new Map<string, unknown>();
+
+/**
+ * A half-written answer that is kept when the person looks elsewhere
+ * (guide/ui.md, rule 7): another tab, another view, and back. `key` names
+ * it, such as `loans/lend` or `books/vendor/ACME`. `clear` once it is saved.
+ * Only this page keeps it: a reload starts afresh.
+ */
+export function useDraft<T>(key: string, first: T): [T, (v: T) => void, () => void] {
+  const [value, setValue] = useState<T>(() => (DRAFTS.has(key) ? (DRAFTS.get(key) as T) : first));
+  return [
+    value,
+    (v) => (DRAFTS.set(key, v), setValue(v)),
+    () => (DRAFTS.delete(key), setValue(first)),
+  ];
+}
+
+/** What to draw: the change expected while the map has not caught up, else what the map says. */
+export function ahead<T>(real: T, expected: { from: T; value: T } | undefined): T {
+  return expected && Object.is(expected.from, real) ? expected.value : real;
+}
+
+/**
+ * Draws a change before it is saved (guide/ui.md, rule 11: a click shows
+ * its effect within 0.1 s). `expect(v)` shows `v` at once; once the map's
+ * own value changes, that is drawn instead, and if the action was refused,
+ * `expect(undefined)` takes the guess back.
+ */
+export function useAhead<T>(real: T): [T, (v: T | undefined) => void] {
+  const [expected, setExpected] = useState<{ from: T; value: T }>();
+  return [ahead(real, expected), (v) => setExpected(v === undefined ? undefined : { from: real, value: v })];
 }
 
 /** The open rows with one more opened, or that one closed: the others stay as they are. */

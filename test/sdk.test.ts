@@ -282,13 +282,32 @@ test("an empty map is refused for live, with --from, and where there is any data
 test("the map a plugin is tried on is opened again only for the same folder, and never when something else made it", () => {
   const at = (name: string) => join(tmp, "home", "maps", name);
   const dir = join(tmp, "plants");
-  tryData(at("try-plants"), dir);
+  assert.equal(tryData(at("try-plants"), dir), true, "just made: a seed runs");
   writeFileSync(join(at("try-plants"), "graph.sqlite"), "");
-  tryData(at("try-plants"), dir);
+  assert.equal(tryData(at("try-plants"), dir), false, "made before: opened as it was left");
   assert.throws(() => tryData(at("try-plants"), join(tmp, "other")), /was made to try/);
 
   mkdirSync(at("try-kept"));
   assert.throws(() => tryData(at("try-kept"), dir), /didn't make/);
   link(at("try-plants"), at("try-linked"));
   assert.throws(() => tryData(at("try-linked"), dir), /is a link/);
+});
+
+test("a try map's made-up data goes in through the map's actions, as the person, and says what refused it", async () => {
+  const { actor, seedOf } = await import("../sdk/seed.ts");
+  const calls: { action: string; authority: unknown }[] = [];
+  const invoke = {
+    invoke: async (c: { action: string; input: unknown; authority: unknown; reason: string }) => {
+      calls.push({ action: c.action, authority: c.authority });
+      return c.action === "plants.water" ? { ok: true as const, output: { id: "i_1" } } : { ok: false as const, refused: { code: "x", message: "There is no such action.", by: { plugin: "action" } } };
+    },
+  };
+  const run = actor(invoke as never, "some");
+  assert.deepEqual(await run.act("plants.water", { name: "Fern" }), { id: "i_1" });
+  await assert.rejects(run.act("plants.prune", {}), /plants\.prune refused: There is no such action\./);
+  assert.equal(run.ran(), 1);
+  assert.deepEqual(calls[0]!.authority, { of: "human", basis: "plugins try" });
+  const mod = { some: async () => {}, NAMES: [] };
+  assert.equal(seedOf(mod, "some"), mod.some);
+  assert.throws(() => seedOf(mod, "many"), /no seed named many: it has some/);
 });

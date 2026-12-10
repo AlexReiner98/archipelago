@@ -23,7 +23,7 @@ import { coreEntries } from "./folder.ts";
 /** The packages the page has (app/index.html). */
 export const PAGE_PACKAGES = ["preact", "preact/hooks", "htm"];
 /** What of this repository a plugin may import, from its root. */
-const CORE = /^\/(spec\/[a-z]+\.ts|sdk\/(plugin|page|ui|testing|remote)\.ts)$/;
+const CORE = /^\/(spec\/[a-z]+\.ts|sdk\/(plugin|page|ui|testing|remote|seed)\.ts)$/;
 /** What a box view's script imports from its own server (spec/box.md). */
 export const BOX_FRAME = "/@box/frame.js";
 /** The map's parts for a box (sdk/box-ui.ts), served by its server too. */
@@ -132,7 +132,7 @@ export async function checkFolder(dir: string, core: string): Promise<string[]> 
         if (!own(file, spec)) bad(`${spec} is outside this folder's own code`);
       } else if (spec.startsWith("archipelago/")) {
         const at = new URL(spec.slice("archipelago/".length), "file:///").pathname;
-        if (!CORE.test(at)) bad(`${spec}: of the core, a plugin imports archipelago/spec/… and archipelago/sdk/plugin.ts, page.ts, ui.ts, testing.ts or remote.ts`);
+        if (!CORE.test(at)) bad(`${spec}: of the core, a plugin imports archipelago/spec/… and archipelago/sdk/plugin.ts, page.ts, ui.ts, testing.ts, seed.ts or remote.ts`);
         else if (!type && at === "/sdk/remote.ts") bad(`${spec} is the bridge's client, which runs the plugin: import its types only (import type)`);
         else if (!existsSync(join(core, at))) bad(`${spec} isn't there`);
         else if (!type && at === "/sdk/testing.ts" && (!test || runs.server.has(file) || runs.page.has(file))) bad(`${spec} is for tests`);

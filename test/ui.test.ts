@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { TOKENS } from "../spec/style.ts";
-import { Row, Status, toggled, UI_CSS, type Tone } from "../sdk/ui.ts";
+import { ahead, Row, Status, toggled, UI_CSS, type Tone } from "../sdk/ui.ts";
 
 /** Every string in a vnode tree, in order. */
 function text(node: unknown): string {
@@ -76,4 +76,18 @@ test("ui: a view built from the parts keeps no colours of its own", () => {
     if (!src.includes("sdk/ui.ts")) continue;
     assert.doesNotMatch(src, /#[0-9a-f]{3,8}\b(?![-\w])|rgba?\(/i, `${file} has a colour of its own`);
   }
+});
+
+test("ui: what was chosen still shows under the title in a wide row or a narrow column", () => {
+  const row = Row({ status: "Out", title: "Tripod 1", answer: "With Pat Lee", aside: "Dec 17", wide: true });
+  assert.match(text(row), /Tripod 1With Pat Lee/);
+  assert.match(UI_CSS, /\.ui-row\.wide \.ui-row-said \{ display:block;/);
+  assert.match(UI_CSS, /\.ui-row\.wide > \.ui-row-head \{ grid-template-columns:minmax\(0, 1fr\) 9rem 10rem 1rem; \}/, "statuses line up from row to row");
+});
+
+test("ui: a change is drawn before it is saved, until the map catches up or it is taken back", () => {
+  assert.equal(ahead("out", { from: "out", value: "returned" }), "returned", "drawn at once");
+  assert.equal(ahead("returned", { from: "out", value: "returned" }), "returned", "the map caught up");
+  assert.equal(ahead("lost", { from: "out", value: "returned" }), "lost", "the map says otherwise: it wins");
+  assert.equal(ahead("out", undefined), "out");
 });

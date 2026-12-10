@@ -16,6 +16,7 @@ In this folder, with the core's `archipelago` command:
 
 ```
 archipelago plugins try .      # on an empty map of its own; Ctrl+C stops it
+archipelago plugins try . --seed some # with made-up data from try.ts (some, many)
 archipelago plugins check .    # its imports and its types
 archipelago plugins test .     # its tests
 ```

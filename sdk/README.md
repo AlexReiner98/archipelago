@@ -22,6 +22,7 @@ been run here. Paths are from the folder you run it in.
 |---|---|
 | `plugins new <dir>` | Makes a small working plugin, named after its folder: one action, one view built from the map's parts, a test, a README, and an `AGENTS.md` and `CLAUDE.md` for an AI agent working in it ([below](#what-new-tells-an-agent)). The sample says when each plant was last watered: change it into your own |
 | `plugins try <dir>` | Opens it on a map of its own, `try-<name>`, until Ctrl+C |
+| `plugins try <dir> --seed <state>` | Opens it on a map of that state's own, `try-<name>-<state>`, filled once with made-up data by the folder's `try.ts` ([below](#made-up-data)) |
 | `plugins check <dir>` | Checks what it imports, then its types, and notes (without failing) a colour or a typeface of its own instead of the style's tokens |
 | `plugins test <dir>` | Runs its tests: each `*.test.ts` in `test/` or `tests/` |
 | `plugins new <dir> --shared` | The same sample, written for a map a team shares: a server side that runs at a distance and a `box` view ([below](#for-a-shared-map)) |
@@ -43,6 +44,25 @@ been run here. Paths are from the folder you run it in.
   says where the core is on this computer. Git ignores it, and the folder's
   own tsconfig.json extends it. A folder whose tsconfig.json doesn't is left
   as it was, and its types aren't checked.
+
+- **Its name** is `"name"` in `archipelago.json`, which `new` takes from
+  the folder's name. Rename it there and in the plugin's `id` as you like
+  before the map keeps data of it: its try map is named after it, so a new
+  name starts a new one.
+- **A new map's key**: each map is encrypted, and its key is kept under
+  your sign-in, in `~/.archipelago/keys`. A try map's key stays there
+  after the map is removed; it unlocks nothing else.
+
+### Made-up data
+
+A view is checked in every state it has (guide/ui.md, "The check"):
+empty, some done, all done, too many. `try.ts` in the folder exports one
+function per state, each putting made-up data on the map through the
+plugin's own actions ([sdk/seed.ts](seed.ts)); `new` writes one with
+`some` and `many` (500 rows). `plugins try <dir> --seed many` opens
+`try-<name>-many`, seeded once when it is made: try it again and it opens
+as it was left; remove it (`npm run map -- ls` says where) to seed afresh.
+With no `--seed`, the map starts empty: the empty state.
 
 To keep a plugin on a map, add its folder:
 `npm run map -- plugins add <dir> --map <name>`
@@ -187,6 +207,7 @@ one that way here.
 | `archipelago/sdk/page.ts` ([page.ts](page.ts)) | The page side only |
 | `archipelago/sdk/ui.ts` ([ui.ts](ui.ts)) | The page side: the parts a view is built from ([guide](../guide/ui.md)) |
 | `archipelago/sdk/testing.ts` ([testing.ts](testing.ts)) | Tests only |
+| `archipelago/sdk/seed.ts` ([seed.ts](seed.ts)) | `try.ts` only: the types of its made-up data (`Seed`) |
 | `archipelago/sdk/remote.ts` ([remote.ts](remote.ts)) | Its types only (`BoxCheck`): a plugin for a shared map |
 | `archipelago/spec/…` | The contracts |
 | `preact`, `preact/hooks`, `htm` | The page side and tests: the page's one copy |

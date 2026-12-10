@@ -62,7 +62,7 @@ Load the one the task needs from `reference/`:
 | [adapt](reference/adapt.md) | Narrow and wide screens, touch |
 | [polish](reference/polish.md) | The last pass before calling a view done |
 
-A critique is the guide's check: screenshots in every state, wide and
+A critique is the guide's check (each state's data from `plugins try <dir> --seed <state>`): screenshots in every state, wide and
 narrow, dark and light, and its questions answered in writing.
 
 ## Done means

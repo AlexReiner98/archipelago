@@ -61,7 +61,7 @@
  * Point Claude Code at the adapter (plugins/claude-code/README.md) and open
  * http://127.0.0.1:5180/app/.
  *
- *   node app/server.ts [--map name [--from map|dir]] [--data dir] [--port 5180] [--no-watch] [--no-write] [--checkout dir] [--plugins dir]… [--shared]
+ *   node app/server.ts [--map name [--from map|dir]] [--data dir] [--port 5180] [--no-watch] [--no-write] [--checkout dir] [--plugins dir]… [--shared] [--seed state]
  *
  * --shared loads the plugin folders as a team's map takes a member's: their
  * `box` views only, and the bridge open to plugins at a distance, so their
@@ -69,6 +69,7 @@
  */
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { NodeHost } from "../runtime/node.ts";
 import { serve, type DevServer } from "../runtime/serve.ts";
@@ -76,6 +77,8 @@ import type { Hot } from "../plugins/serving/index.ts";
 import { boxEntries, boxFolders, chooseFolders, downloadBoxes, wasmBoxes, FROM_WORDS, holds, loadFolders, missingLine, mounts, pageEntries, serverEntries, type Folder } from "../runtime/folders.ts";
 import { pageAccess, pageTree, serverTree } from "./tree.ts";
 import { temporaryPlace } from "../scripts/place.ts";
+import { actor, seedOf, SEED_NAME } from "../sdk/seed.ts";
+import type { ActionInvoke } from "../spec/action.ts";
 import { claim, commitOf, freePort, hasMap, homeOf, letPortGo, MAP_NAME, mapDir, release, snapshot, sourceOf, takenLine, takenOf, update } from "../scripts/maps.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -91,6 +94,7 @@ const { values } = parseArgs({
     checkout: { type: "string", default: process.env.ARCHIPELAGO_CHECKOUT || undefined },
     plugins: { type: "string", multiple: true },
     shared: { type: "boolean", default: false },
+    seed: { type: "string" },
   },
 });
 const map = values.map;
@@ -203,6 +207,20 @@ await host.start();
 await host.runtime.settle();
 for (const s of host.loader.status()) {
   if (s.state !== "active") console.log(`${s.id}: ${s.state}${s.missing ? ` (waiting for ${s.missing.join(", ")})` : ""}${s.error ? ` ${s.error}` : ""}`);
+}
+// --seed <state>: a try map just made gets the plugin folder's made-up data for that state (sdk/seed.ts), through its actions.
+if (values.seed) {
+  const folder = folders.find((f) => existsSync(join(f.dir, "try.ts")));
+  try {
+    if (!SEED_NAME.test(values.seed)) throw new Error(`"${values.seed}" is not a state's name (a-z, 0-9 and "-")`);
+    if (!folder) throw new Error("no plugin folder has a try.ts");
+    const seed = seedOf((await import(pathToFileURL(join(folder.dir, "try.ts")).href)) as Record<string, unknown>, values.seed);
+    const run = actor(host.runtime.root.get<ActionInvoke>("action.invoke"), values.seed);
+    await seed(run.act);
+    console.log(`seeded the ${values.seed} state: ${run.ran()} action${run.ran() === 1 ? "" : "s"} run`);
+  } catch (e) {
+    console.error(`seed ${values.seed}: ${(e as Error).message}`);
+  }
 }
 // A note's pictures: <data>/files, at /files/ on the page's own origin.
 // The page's own entries at /app/tree.json (app/tree.ts `pageTree`).

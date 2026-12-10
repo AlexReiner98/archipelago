@@ -10,6 +10,7 @@ is.
 archipelago plugins check .   # its imports and its types; it also notes any colour or font of its own
 archipelago plugins test .    # its tests, on a map in memory
 archipelago plugins try .     # on an empty map of its own; Ctrl+C stops it
+archipelago plugins try . --seed some # with made-up data from try.ts (some, many)
 ```
 
 A change is done when `check` and `test` pass and you have looked at the

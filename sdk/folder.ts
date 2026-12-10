@@ -126,14 +126,15 @@ export function notEmpty(map: string, data: string, from?: string): string | und
  * map that was copied, or is kept, is never taken for one. Refused (throws)
  * otherwise.
  */
-export function tryData(data: string, dir: string): void {
+/** Makes a try map's data folder, or checks one is this folder's: true when it was just made. */
+export function tryData(data: string, dir: string): boolean {
   const mark = join(data, TRIED);
   mkdirSync(dirname(data), { recursive: true });
   if (isLink(data)) throw new Error(`${data} is a link: plugins try only opens maps it made`);
   try {
     mkdirSync(data);
     writeFileSync(mark, `${JSON.stringify({ folder: resolve(dir) })}\n`, { flag: "wx" });
-    return;
+    return true;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
   }
@@ -143,4 +144,5 @@ export function tryData(data: string, dir: string): void {
   } catch {}
   if (typeof made !== "string") throw new Error(`there is a map in ${data} that plugins try didn't make, so it isn't opened`);
   if (!same(made, dir)) throw new Error(`the map in ${data} was made to try ${made}: remove that map first, or rename this plugin folder ("name" in archipelago.json)`);
+  return false;
 }
