@@ -12,6 +12,8 @@ An Archipelago view is useful first: it answers a question the person
 has, or does a job they came to do, and you can say which in one sentence.
 If you can't, the screen doesn't ship. The plugin view, a screen made for
 one problem, is the product; the rest stays small and out of the way.
+Each screen has one main action, the next thing to do, as its one
+primary button, so a person never wonders what comes next.
 
 And it surprises no one. If a feature has been done before, it looks and
 works the way it has been done before. Plain and familiar beats clever and

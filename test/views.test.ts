@@ -246,3 +246,12 @@ test("search finds an added view by its plugin's name or repo", () => {
   assert.deepEqual(search(all, "acme").map((v) => v.title), ["Job search"]);
   assert.deepEqual(search(all, "field notes").map((v) => v.title), ["Field notes", "Sketches"]);
 });
+
+test("Home's main action: the plugin view used last while it is there, else the first", async () => {
+  const { nextView } = await import("../plugins/views/pick.ts");
+  const v = (id: string) => ({ id }) as unknown as Parameters<typeof nextView>[0][number];
+  assert.equal(nextView([v("a"), v("b")], "b")?.id, "b");
+  assert.equal(nextView([v("a"), v("b")], "gone")?.id, "a", "the one used last is gone: the first");
+  assert.equal(nextView([v("a")], null)?.id, "a");
+  assert.equal(nextView([], "a"), undefined, "none: Home adds a plugin");
+});

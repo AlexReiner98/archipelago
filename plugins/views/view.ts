@@ -26,11 +26,21 @@ import type { LoaderTree } from "../../spec/loader.ts";
 import type { SlotArrange, SlotFill, SlotRead } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { sheet } from "../../spec/style.ts";
-import { addUi, Head, MARKS, Page, TOP } from "../../sdk/ui.ts";
+import { addUi, Button, Head, MARKS, Page, TOP } from "../../sdk/ui.ts";
+
+/** Where the page keeps the plugin view used last, for Home's main action: this browser's, not the map's. */
+const LAST = "archipelago.views.last";
+const lastUsed = (): string | null => {
+  try {
+    return localStorage.getItem(LAST);
+  } catch {
+    return null;
+  }
+};
 import type { FindIndex } from "../find/index.ts";
 import { SHOWN, shower } from "./apply.ts";
 import { faded, FADE_STYLE } from "./fade.ts";
-import { byHash, byUrl, firstView, groups, hashStep, place, plainName, sections, sources, TYPE, views, type Config, type From, type View } from "./pick.ts";
+import { byHash, byUrl, firstView, groups, hashStep, nextView, place, plainName, sections, sources, TYPE, views, type Config, type From, type View } from "./pick.ts";
 
 // htm ships CommonJS types; in the page its module export is the function itself.
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
@@ -49,7 +59,7 @@ const STYLE = sheet(`
 .vw-foot { margin-top:auto; display:flex; flex-direction:column; gap:1px; border-top:1px solid var(--line); padding-top:var(--space-3); }
 .vw-back { display:flex; align-items:center; gap:var(--space-2); color:var(--dim); }
 .vw-back svg { width:12px; height:12px; transform:rotate(180deg); }
-.vw-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(14rem, 1fr)); gap:var(--space-4); }
+.vw-cards { margin-top:var(--space-5); display:grid; grid-template-columns:repeat(auto-fill, minmax(14rem, 1fr)); gap:var(--space-4); }
 .vw-card { text-align:left; background:none; border:1px solid var(--line); border-radius:var(--radius); padding:var(--space-4); font:inherit; color:var(--fg); cursor:pointer; display:flex; flex-direction:column; gap:var(--space-1); }
 .vw-card:hover { background:color-mix(in srgb, var(--line) 45%, transparent); }
 .vw-card:focus-visible { outline:2px solid var(--pick); outline-offset:2px; }
@@ -101,6 +111,12 @@ const views_: Plugin<Config> = {
     const pick = (v: View, chosen = true, keepHash = false) => {
       auto = !chosen;
       if (!keepHash) (away = undefined), clearTimeout(awayTimer);
+      if (chosen && place(v) === "added")
+        try {
+          localStorage.setItem(LAST, v.id);
+        } catch {
+          /* a browser that keeps nothing: Home offers the first view */
+        }
       show.show(v);
       // Only a choice goes in the URL, as an entry of its own, so the browser's Back and Forward step through
       // the views picked. Home shown on its own leaves it bare, so a reload opens home again.
@@ -226,18 +242,28 @@ const views_: Plugin<Config> = {
       </nav>`;
     };
 
-    /** Home: the plugins' views, one card each, as a phone's home screen; with none, how to get one. */
+    /**
+     * Home: the plugins' views, one card each, as a phone's home screen. Its main action (guide/ui.md) goes back to
+     * the view used last, else the first; with none, it adds a plugin.
+     */
     const Home = () => {
       const all = useList();
       const added = all.filter((v) => place(v) === "added");
       const plugins = all.find((v) => v.center === "docs/view");
+      const next = nextView(added, lastUsed());
+      if (!next)
+        return html`<${Page}>
+          <${Head} title="Home"><p>Nothing here yet. A plugin gives a problem a view of its own: your books, a shop, a project. Add one, or ask your agent to make one for what you work on.</p></${Head}>
+          ${plugins && html`<div class="ui-actions"><${Button} primary onClick=${() => switchTo(plugins)}>Add a plugin</${Button}></div>`}
+        </${Page}>`;
       return html`<${Page}>
-        <${Head} title="Home"><p>${added.length ? "Your plugins' views. Open one to see and change what it keeps." : "Nothing here yet. A plugin gives a problem a view of its own: your books, a shop, a project."}</p></${Head}>
-        ${added.length
+        <${Head} title="Home"><p>Your plugins' views. Each keeps one thing you work on.</p></${Head}>
+        <div class="ui-actions"><${Button} primary onClick=${() => switchTo(next)}>${next.id === lastUsed() ? `Continue in ${next.title}` : `Open ${next.title}`}</${Button}></div>
+        ${added.length > 1
           ? html`<div class="vw-cards">${added.map(
               (v) => html`<button class="vw-card" key=${v.id} onClick=${() => switchTo(v)}><b>${v.title}</b>${v.from && plainName(v.from.name) !== v.title ? html`<span>${plainName(v.from.name)}</span>` : null}</button>`,
             )}</div>`
-          : html`<p>Ask your agent to make one for what you work on, or add one under ${plugins ? html`<a href=${`#${plugins.id}`}>Settings, Plugins</a>` : "Settings, Plugins"}.</p>`}
+          : null}
       </${Page}>`;
     };
 

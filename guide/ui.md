@@ -1,8 +1,7 @@
 # Views that read calmly
 
-How a view should look, and the check an agent runs before it calls a view
-done: the one place for it. A plugin folder made with `plugins new` points
-its agent here, and the core it runs on holds this file. The parts are in
+How a view should look, and the check before it is done: the one place
+for it, which a plugin folder's agent is pointed to. The parts are in
 [sdk/ui.ts](../sdk/ui.ts); colours, type and space are the style's tokens
 ([spec/style.md](../spec/style.md)), so a view follows any
 [theme](../plugins/style/README.md#themes). The `archipelago-ui` skill
@@ -19,8 +18,11 @@ agents change together. So:
 - **A view per problem.** The screens people use daily come from plugins
   made for their problem, never from the core.
 - **Plumbing goes in Settings.** What runs the map (plugins, roles,
-  agents, history) is behind Settings at the foot of the side list, as in
-  any app. Help is beside it.
+  agents, history) is behind Settings at the foot of the side list. Help
+  is beside it.
+- **One main action per screen**, the next thing to do, so it is plain
+  what comes next. Everything on the screen leads to it; when there is
+  nothing to do, the screen says so in its place ("Nothing needs you").
 - **Don't show how it's built**: no graph, ids or action names. That an
   agent is connected and working is one line, not a view.
 
@@ -49,7 +51,7 @@ needs a reason a person would give, or it goes.
    words ("50% business · studio supplies"), so nobody has to open it.
    What is still missing shows as a dash or an "Add tax" link
    (`ui-missing`), never as a guess.
-6. **One primary button**: the next thing to do. The rest are plain or links.
+6. **The main action is the one primary button**; the rest are plain or links.
 7. **Forms as on the web**: the label above, a hint under it saying what
    the answer will do. Ask only what's needed now. The button stays on;
    clicked too soon, it says why (`Button` `why`). A half-written answer
@@ -94,7 +96,7 @@ Run it before saying a view is done, on a screenshot, not on the code.
 
 1. Open the view with made-up data in every state (none, some done, all
    done) on a map of your own (`plugins try`, or `npm run map -- serve`).
-2. Take a screenshot at 1600 × 900 and 560 wide, in dark and in light.
+2. Screenshot it at 1600 × 900 and 560 wide, in dark and in light.
 3. Answer each with yes or no, and write the answers down:
    - Which question does it answer, or which job does it do, in one sentence?
    - Does it look and work like the familiar product you named, with a
@@ -102,7 +104,8 @@ Run it before saying a view is done, on a screenshot, not on the code.
    - Can you tell in five seconds what this screen is for?
    - Without opening anything, can you tell which items need the person?
    - For each done item, can you see what was chosen?
-   - Is there exactly one primary button?
+   - Is there exactly one main action, a primary button, and is it what
+     a new person would do next?
    - Is any word, figure or status said twice?
    - Would someone new understand every line in one read?
    - Is any border, box, colour or size not a token, or separating nothing?
@@ -112,8 +115,5 @@ Run it before saying a view is done, on a screenshot, not on the code.
 4. Fix every no and look again. After three rounds, show the person the
    screenshot and what is still open.
 
-## Where this comes from
-
-[Nielsen's heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/); the [GOV.UK task list](https://design-system.service.gov.uk/components/);
-Refactoring UI; DesignRepair (ICSE 2025); UICrit (UIST 2024); Duan et al.
-(CHI 2024); Vercel, "Teaching agents product design" (2026).
+From: [Nielsen's heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/); the [GOV.UK task list](https://design-system.service.gov.uk/components/);
+Refactoring UI; DesignRepair; UICrit; Duan et al. (CHI 2024); Vercel (2026).

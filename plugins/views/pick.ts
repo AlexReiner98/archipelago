@@ -188,6 +188,11 @@ export function place(v: View): "home" | "added" | "help" | "settings" {
   return HELP.includes(v.center) ? "help" : "settings";
 }
 
+/** Home's main action: the plugin view used last, while it is still there, else the first. */
+export function nextView(added: View[], last: string | null | undefined): View | undefined {
+  return added.find((v) => v.id === last) ?? added[0];
+}
+
 /**
  * The list in groups by where each view came from: built in, then one group
  * for each plugin that added views, by name. Each keeps the list's order.
