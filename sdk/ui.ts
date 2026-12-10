@@ -124,6 +124,8 @@ export const UI_CSS = `
 .ui-notice { display:flex; gap:var(--space-4); align-items:baseline; padding:var(--space-4) var(--space-5); margin:0 0 var(--space-5); border-radius:var(--radius); background:color-mix(in srgb, var(--held) 10%, transparent); }
 .ui-notice.bad { background:color-mix(in srgb, var(--failed) 12%, transparent); color:var(--failed); }
 .ui-notice > span { flex:1; }
+.ui-notice.has-action { align-items:center; flex-wrap:wrap; }
+.ui-notice > span.ui-notice-action { flex:none; }
 .ui-notice > button { background:none; border:0; color:var(--dim); cursor:pointer; font:inherit; font-size:var(--text-l); line-height:1; padding:0 var(--space-1); }
 .ui-notice > button:hover { color:var(--fg); }
 
@@ -300,9 +302,13 @@ export function Button({ primary, link, disabled, why, onClick, children }: { pr
   return said ? html`<span class="ui-btn-why">${button}<span class="ui-why bad" id=${id} role="alert">${why}</span></span>` : button;
 }
 
-/** What came of the last thing done; goes when closed. */
-export function Notice({ bad, onClose, children }: { bad?: boolean; onClose?: () => void; children: ComponentChildren }) {
-  return html`<div class=${`ui-notice${bad ? " bad" : ""}`} role="status" aria-live="polite"><span>${children}</span>${onClose ? html`<button aria-label="Close" title="Close" onClick=${onClose}>×</button>` : null}</div>`;
+/**
+ * A message above the list: what came of the last thing done, or what the
+ * person should know first. `action` is what to do about it, a `Button`,
+ * drawn inside the message so the two read as one; goes when closed.
+ */
+export function Notice({ bad, action, onClose, children }: { bad?: boolean; action?: ComponentChildren; onClose?: () => void; children: ComponentChildren }) {
+  return html`<div class=${`ui-notice${bad ? " bad" : ""}${action ? " has-action" : ""}`} role="status" aria-live="polite"><span>${children}</span>${action ? html`<span class="ui-notice-action">${action}</span>` : null}${onClose ? html`<button aria-label="Close" title="Close" onClick=${onClose}>×</button>` : null}</div>`;
 }
 
 /**

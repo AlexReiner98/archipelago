@@ -79,7 +79,7 @@ Use these; if one doesn't fit, change it in `sdk/ui.ts` for every view.
 | `Row`, `useOpen` | One item of a list, which opens; `flash` marks the one just changed; `wide` when no item has an answer; which rows are open |
 | `Field`, `Choice`, `Form` | A question with its label above (its control gets the label's id); a few answers all in view; a form that stands on its own, not in a row |
 | `Button`, `Actions` | `primary` once per screen; `link` for Undo and the like; `why` while it can't act yet; a row of them (`top` above a list) |
-| `Notice`, `Toast` | A message that belongs above the list, such as a sync problem; what just happened, at the bottom left, with Undo |
+| `Notice`, `Toast` | A message that belongs above the list, such as a sync problem, with what to do about it inside (`action`); what just happened, at the bottom left, with Undo |
 | `Head`, `Page` | What the screen is for, its heading and one short line under it; the whole view: it scrolls, centres a readable column, and keeps a `Foot` flush on the bottom edge and clear of buttons. Every view starts with one |
 | `Progress`, `Foot`, `TOP`, `TopItem` | How far along the list is, as a plain bar with words; the sticky bar at the foot holding the button that finishes the list; where a fill of the top bar sits (start, mid, end), and a fact there: a mark and a few words, the rest on hover |
 
