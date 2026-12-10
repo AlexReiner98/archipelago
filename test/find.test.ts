@@ -148,15 +148,15 @@ test("find.line jumps: the item is looked at, shown in the view, and the line si
     fills.map((f) => [f.slot, f.name, (f.when as Record<string, unknown>)["here.view"]]),
     [
       ["top", "find", "map/map"],
-      ["top", "find-field", "field/field"],
+      ["top", "find-home", "home/view"],
     ],
   );
-  assert.equal(DRAWS[0], "field/field", "a jump opens Field, home");
+  assert.equal(DRAWS[0], "home/view", "a jump opens Home");
   set.set("here.view", "harness/run");
   line.jump("b");
   assert.equal(read.get("here.item"), "b");
   assert.equal(read.get(QUERY), undefined, "the empty query draws it: kept");
-  assert.equal(read.get("here.view"), "field/field", "from a view that does not draw the query, to Field");
+  assert.equal(read.get("here.view"), "home/view", "from a view that does not draw the query, to Home");
 
   set.set("here.view", "map/map");
   line.jump("a");
@@ -188,13 +188,13 @@ test("the command line puts what plugins offer (views) between the terms and the
 
 test("offered rows in groups get one heading where the group changes, and none when there is one group", () => {
   const row = (title: string, group?: string): Suggestion => ({ kind: "offer", of: "view", key: title, title, run() {}, ...(group ? { group: { title: group, ...(group === "Built in" ? {} : { note: "Added" }) } } : {}) });
-  const list = [row("Map", "Built in"), row("Landscape", "Built in"), row("Job search", "Job search"), row("Notes", "Field notes")];
+  const list = [row("Map", "Built in"), row("Home", "Built in"), row("Job search", "Job search"), row("Notes", "Field notes")];
   assert.deepEqual(
     list.map((_, i) => headAt(list, i)?.title),
     ["Built in", undefined, "Job search", "Field notes"],
   );
   assert.equal(headAt(list, 2)?.note, "Added");
-  const one = [row("Map", "Built in"), row("Landscape", "Built in")];
+  const one = [row("Map", "Built in"), row("Home", "Built in")];
   assert.deepEqual(one.map((_, i) => headAt(one, i)), [undefined, undefined], "only built-in views: no heading");
   const plain = [row("Map"), row("Field")];
   assert.deepEqual(plain.map((_, i) => headAt(plain, i)), [undefined, undefined]);

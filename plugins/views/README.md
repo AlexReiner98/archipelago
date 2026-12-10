@@ -12,7 +12,7 @@ view item ─▶ center (here.view) + settings (here keys) + arrange (slot.arran
 | [pick.ts](pick.ts) | both | The flavour `view`, and the list: home, tabs, sections, search |
 | [apply.ts](apply.ts) | page | Shows a view, taking the last one back |
 | [index.ts](index.ts) | server | Defines the flavour. Injects `types.define` |
-| [view.ts](view.ts) | page | The picker, and the views in the command line. Injects `slot.fill`, `slot.read`, `slot.arrange`, `here.*`, `find.index`, `find.offer`, `loader.tree` (read only, for where each view came from) |
+| [view.ts](view.ts) | page | The picker, the list of views at the side, and the views in the command line. Injects `slot.fill`, `slot.read`, `slot.arrange`, `here.*`, `find.index`, `find.offer`, `loader.tree` (read only, for where each view came from) |
 
 ## A view item
 
@@ -21,7 +21,7 @@ and takes it back with `history.undo`.
 
 | Field | Holds |
 |---|---|
-| `center` | The fill in center, `plugin/name` (`map/map`, `field/field`) |
+| `center` | The fill in center, `plugin/name` (`map/map`, `home/view`) |
 | `here` | Settings: `here` keys set while it shows (`{ "find.query": "in:i_…" }`) |
 | `arrange` | Fill to a region, a slot or `"off"`, laid over the page's while it shows |
 | `tags` | Words: `home`, `pinned` |
@@ -47,6 +47,11 @@ own.
   tabs: the title of the view shown, with its fold mark, drawn as a menu
   button. The bar stays the same however many views there are (21 Nov
   2026).
+- **A list of the views down the left side** (9 Dec 2026), as most apps
+  list their sections: every view, grouped as the command line groups them
+  (headings only when a plugin added views), the one shown marked. It
+  folds away like any side (the frame's fold). The picker stays, for
+  Ctrl+K and search.
 - **The picker and Ctrl+K are one list**, the command line's (the command
   plugin): the picker sets `command.open`, as the key does (5 Dec 2026).
   The views are offered there through find's `find.offer`: with nothing

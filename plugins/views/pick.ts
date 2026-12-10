@@ -19,7 +19,7 @@ export const VIEW: FlavourDef = {
   doc: "A whole arrangement of the page: what fills center, its settings, and where every other fill goes.",
   trial: false,
   fields: {
-    center: { kind: "text", doc: "The fill shown in center, as plugin/name (map/map, field/field)." },
+    center: { kind: "text", doc: "The fill shown in center, as plugin/name (map/map, home/view)." },
     here: { kind: "json", doc: "Settings: here keys set while it shows ({ \"find.query\": \"in:i_…\" })." },
     arrange: { kind: "json", doc: "Fill (plugin/name) to a region, a slot or \"off\", laid over the page's while it shows." },
     tags: { kind: "text", doc: "Words: home (opens first, tops the list), pinned (next in the list)." },
@@ -131,7 +131,7 @@ export function views(
   // One home: the newest item tagged home (ids grow with time), else the configured kind, else the first.
   const tagged = stored.filter((v) => v.home).sort((a, b) => (a.id < b.id ? 1 : -1));
   for (const v of stored) v.home = false;
-  const home = tagged[0] ?? seeded.find((v) => v.id === (config.home ?? "field")) ?? seeded[0] ?? stored[0];
+  const home = tagged[0] ?? seeded.find((v) => v.id === (config.home ?? "home")) ?? seeded[0] ?? stored[0];
   if (home) home.home = true;
 
   const all = [...seeded, ...stored];
@@ -261,7 +261,7 @@ export function firstView(
   if (hashed) return { pick: hashed, chosen: true };
   const want = decodeURIComponent(hash.replace(/^#/, ""));
   if (want && !o.waited) return undefined;
-  const homeHere = all.some((v) => v.home && (!v.kind || v.id === (o.home ?? "field")));
+  const homeHere = all.some((v) => v.home && (!v.kind || v.id === (o.home ?? "home")));
   if (!homeHere && !o.waited) return undefined;
   const home = all.find((v) => v.home) ?? all[0];
   if (!home) return undefined;

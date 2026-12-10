@@ -214,7 +214,7 @@ const served = (page = await serve({
   files: join(data, "files"),
   bridge: PAGE + 2,
   mounts: mounts(folders),
-  plugins: [...(values.shared ? [] : pageEntries(folders)), ...boxEntries(folders, BOX)],
+  plugins: [...(values.shared ? [] : pageEntries(folders)), ...boxEntries(folders, BOX, values.shared)],
   tree: pageTree(),
   log: (line) => console.log(line),
   onUnwatched: unwatched("page"),

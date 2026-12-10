@@ -62,8 +62,7 @@ The server side injects `action.register`, `exchange.read` and
 ## On the page
 
 Origin starts folded for each item, and is read only when opened. "show
-run" puts the run in focus (`here.run`) and opens the Landscape, where
-[trail](../trail/README.md) draws it. A trail holds a run's latest 400
-events, so an earlier call may not be drawn.
+run" puts the run in focus (`here.run`) and opens Activity, which lists
+its changes.
 
 Tests: [test/origin.test.ts](../../test/origin.test.ts).

@@ -57,11 +57,27 @@ export const head = (title: string, lead?: Child) => el("div", { class: "ui-head
 /** A status in words, with a drawn mark, so it never rests on colour alone. */
 export const status = (tone: Tone, words: string) => el("span", { class: `ui-status ${tone}` }, mark(tone), words);
 
-/** A button. One `primary` per screen: the thing to do next. `link` for a quiet one. */
-export const button = (words: string, onClick: () => unknown, { primary = false, link = false, disabled = false } = {}) =>
-  el("button", { type: "button", class: `ui-btn${primary ? " primary" : ""}${link ? " link" : ""}`, disabled, onClick }, words);
+/**
+ * A button. One `primary` per screen: the thing to do next. `link` for a
+ * quiet one. `why`, asked at each click, says why the action can't be done
+ * yet: the button stays on, and the click shows the reason beside it instead
+ * of acting. `disabled` is for what can never be done here.
+ */
+export function button(words: string, onClick: () => unknown, { primary = false, link = false, disabled = false, why }: { primary?: boolean; link?: boolean; disabled?: boolean; why?: () => string | undefined } = {}): HTMLElement {
+  const id = `ui-${Math.random().toString(36).slice(2, 9)}-why`;
+  const reason = el("span", { class: "ui-why bad", id, role: "alert", hidden: true });
+  const click = () => {
+    const w = why?.();
+    reason.textContent = w ?? "";
+    reason.hidden = !w;
+    if (w) b.setAttribute("aria-describedby", id);
+    else (b.removeAttribute("aria-describedby"), onClick());
+  };
+  const b = el("button", { type: "button", class: `ui-btn${primary ? " primary" : ""}${link ? " link" : ""}`, disabled, onClick: click }, words);
+  return why ? el("span", { class: "ui-btn-why" }, b, reason) : b;
+}
 
-/** A question on the left, its control on the right, a hint under it. The control is given its label's id. */
+/** A question above its control, a hint under it. The control is given its label's id. */
 export function field(label: string, control: (id: string) => Child, hint?: Child): HTMLElement {
   const id = `ui-${Math.random().toString(36).slice(2, 9)}`;
   return el("div", { class: "ui-field" }, el("label", { class: "ui-label", for: id, id: `${id}-label` }, label), el("span", {}, control(id)), hint ? el("span", { class: "ui-hint" }, hint) : null);
@@ -71,18 +87,19 @@ export function field(label: string, control: (id: string) => Child, hint?: Chil
 export const list = (...rows: Child[]) => el("div", { class: "ui-list" }, ...rows);
 
 /**
- * One thing in a list: its status first, then what it is, and its figure or
- * a button on the right. With `onToggle` the whole row opens, and `body`
- * shows inside it while `open`. A click in `aside` doesn't open the row.
+ * One thing in a list: what it is, its status, and its figure or a button on
+ * the right. With `onToggle` the whole row opens, with a downward arrow, and
+ * `body` shows inside it while `open`; any number may be open at once. A
+ * click in `aside` doesn't open the row.
  */
 export function row({ status: s, title, detail, answer, aside, wide = true, open = false, onToggle, body }: { status: Child; title: Child; detail?: Child; answer?: Child; aside?: Child; wide?: boolean; open?: boolean; onToggle?: () => void; body?: Child }): HTMLElement {
   const opens = !!onToggle;
   const headRow = el(
     "div",
     { class: "ui-row-head", ...(opens ? { role: "button", tabindex: "0", "aria-expanded": String(open), onClick: onToggle, onKeyDown: (e: KeyboardEvent) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onToggle!()) } : {}) },
-    el("span", {}, s),
     el("span", {}, el("div", { class: "ui-row-title" }, title), detail ? el("div", { class: "ui-row-detail" }, detail) : null),
     el("span", { class: "ui-row-answer" }, answer),
+    el("span", {}, s),
     el("span", { class: "ui-row-aside", onClick: (e: Event) => e.stopPropagation() }, aside),
     el("span", { class: "ui-row-fold" }, opens ? mark("fold") : null),
   );
@@ -92,11 +109,22 @@ export function row({ status: s, title, detail, answer, aside, wide = true, open
 /** What came of the last thing done, above the list; `bad` when it went wrong. */
 export const notice = (words: Child, bad = false) => el("div", { class: `ui-notice${bad ? " bad" : ""}`, role: "status", "aria-live": "polite" }, el("span", {}, words));
 
-/** How far along, in two stages: finished, and filled in to look over. */
-export function progress(done: number, total: number, words: Child, check = 0): HTMLElement {
+/** How far along, as a plain bar of what is finished, with words beside it. `check` is kept for older callers and draws nothing. */
+export function progress(done: number, total: number, words: Child, _check = 0): HTMLElement {
   const pct = (n: number) => (total ? (n / total) * 100 : 0);
-  return el("div", { class: "ui-progress" }, el("span", { class: "ui-bar", role: "progressbar", "aria-valuenow": Math.round(pct(done)), "aria-valuemin": 0, "aria-valuemax": 100 }, el("i", { class: "done", style: `width:${pct(done)}%` }), el("i", { class: "check", style: `width:${pct(check)}%` })), el("span", {}, words));
+  return el("div", { class: "ui-progress" }, el("span", { class: "ui-bar", role: "progressbar", "aria-valuenow": Math.round(pct(done)), "aria-valuemin": 0, "aria-valuemax": 100 }, el("i", { class: "done", style: `width:${pct(done)}%` })), el("span", {}, words));
 }
 
-/** The bar at the foot: what happened or will happen, and the button that does it. `said` when it reports something just done. */
+/** The bar at the foot of a list that stays in view: what will happen, and the one button that does it. What just happened goes in a `toast`. */
 export const foot = (words: Child, said = false, ...buttons: Child[]) => el("div", { class: "ui-foot", role: "status", "aria-live": "polite" }, el("span", { class: said ? "said" : "" }, words), ...buttons);
+
+/**
+ * What just happened, at the bottom left of the box, with Undo among `buttons`. `bad`
+ * when it went wrong. With `onClose` it has a close button and goes by
+ * itself after ten seconds (call `onClose` to drop it from your state).
+ */
+export function toast(words: Child, { bad = false, onClose }: { bad?: boolean; onClose?: () => void } = {}, ...buttons: Child[]): HTMLElement {
+  const t = el("div", { class: `ui-toast${bad ? " bad" : ""}`, role: "status", "aria-live": "polite" }, bad ? el("span", { class: "ui-toast-mark" }, mark("bad")) : null, el("span", {}, words), ...buttons, onClose ? el("button", { type: "button", class: "ui-toast-close", "aria-label": "Close", title: "Close", onClick: onClose }, "×") : null);
+  if (onClose) setTimeout(() => t.isConnected && onClose(), 10_000);
+  return t;
+}

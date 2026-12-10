@@ -12,7 +12,6 @@ import claudeCode from "../plugins/claude-code/index.ts";
 import exchange from "../plugins/exchange/index.ts";
 import graph from "../plugins/graph/index.ts";
 import { HOST, type InnerResult, type McpHost, type ToolResult, type ToolRun } from "../plugins/mcp/host.ts";
-import { trailOf } from "../plugins/trail/index.ts";
 
 type Args = { [key: string]: Json };
 const P = "mcp__archipelago__";
@@ -313,20 +312,3 @@ test("the host says what it serves now; an output schema isn't in the tool list 
   assert.deepEqual(list[1], { name: "echo", description: "echo", inputSchema: { type: "object" } });
 });
 
-test("the trail shows inner calls as calls of their own, before the outer call they were made in", async (t) => {
-  const h = await serve(t);
-  h.s.outer = async (run) => {
-    await run!.call!("echo", { id: "i_mx1aaaaaaa" });
-    await run!.call!("secret", {});
-    return { text: "done" };
-  };
-  const session = await h.open();
-  await h.call({ session });
-  const turn = trailOf({ run: `mcp-${session}` } as RunInfo, await h.events(`mcp-${session}`)).turns.at(-1)!;
-  assert.deepEqual(turn.acts.map((a) => [a.title, a.kind, a.ok, a.ids]), [
-    ["echo", "tool", true, ["i_mx1aaaaaaa"]],
-    ["secret", "tool", false, []],
-    ["outer", "tool", true, []],
-  ]);
-  assert.deepEqual(turn.says.map((x) => [x.node, x.kind]), [["nodes/before", "say"], ["nodes/after", "say"], ["nodes/no", "refuse"]]);
-});

@@ -27,7 +27,6 @@ what two agents both changed, at merge.
 | [plan.ts](plan.ts) | both | The plan as plain data: holds, intents, plans, rounds, paths, the words an agent hears |
 | [store.ts](store.ts) | server | What is not on the map, in the schema `claim` of the map's database: runs heard, claims turned away, runs waiting |
 | [index.ts](index.ts) | server | The flavours `plan` and `intent`, three actions, `claim.read`. Injects `action.register`, `action.invoke`, `exchange.watch`, `graph.read`, `graph.watch`, `types.define` |
-| [view.ts](view.ts) | page | The page key `claim.plan` and the view **Shared plan** (below). Injects `claim.read`, `here.*`, `slot.fill` |
 
 ## Actions
 
@@ -168,36 +167,6 @@ there was no gain: both landed in 3 of 3 either way, since Claude Code
 already refuses an edit to a file changed since it was read. It has not
 been measured again with claims through `do`, where an agent that doesn't
 claim isn't stopped.
-
-## The view: Shared plan
-
-A fill in center, so a view of its own in the list. One plan at a time (a
-tab per repository when there are more), and one round of it: a stretch
-when agents worked on it together, its intents overlapping or less than two
-minutes apart (a tab per round, the latest first).
-
-- **Lanes on a time line**, one per agent, in its run colour, named by its
-  branch (its words under it); a filled dot while it is live. A click opens the run in the
-  Sensory interface.
-- **An intent is a bar** from its claim to its end: solid while held, faint
-  once done, dashed and struck through when dropped. Its files are under
-  its words; a click opens its item.
-- **A wait** pulses in its lane until it is let in, and stays as a dotted
-  lead-in to the intent it became.
-- **Built on**: a dashed curve from the end of the intent a wait was for to
-  the start of the one built on it.
-- **✕** where a claim was turned away, with who held the file.
-- A **legend** under the time line says what each mark means.
-- Times are on the reader's own clock. Files held and agents waiting are
-  counted in the latest round only: a past round holds nothing now.
-- **What happened**: the round in words, in order: who claimed what and
-  why, whose claim was turned away and who held the file, who waited for
-  whom, who finished, and who got the files and built on whose work (told
-  to `git merge` its branch first). A new line flashes as it comes in.
-- Under it, **Held now**, file by file (● claimed, ◌ waiting, ◍ claimed by
-  a session not heard since the map restarted).
-
-The page key `claim.plan` holds the same data for any other look or query.
 
 ## Config
 

@@ -21,10 +21,11 @@ walks an agent through this guide; a new plugin folder has it.
 
 ## The rules
 
-1. **One job per screen**, said in the heading and one short line under
-   it. Anything else goes in another tab, or goes.
-2. **A list of things, one row each.** Status first, then what it is, what
-   was chosen for it, the figure. One row at a time opens to its form.
+1. **One job per screen**, said in the heading and a line under it.
+2. **A list of things, one row each**, as a task list lays it out: what it
+   is, what was chosen, its status, the figure. A row opens in place, with
+   a downward arrow; several may be open (`useOpen`), but a row holding a
+   form opens alone, as an edit panel does.
 3. **State in words, always in view.** Every item says where it stands
    ("Needs you", "To book") with a `Status` tag, never by colour alone,
    in one word per state: the same in the tag, the filter and the
@@ -35,14 +36,13 @@ walks an agent through this guide; a new plugin folder has it.
    ones in `sdk/ui.ts`, never characters such as ✓ or ●.
 5. **Show what was chosen.** After an answer, the row says it in plain
    words ("50% business · studio supplies"), so nobody has to open it.
-   Mark what is still missing ("tax?") with `ui-missing`, a tag that needs
-   the person, so it doesn't read as a fact. A half-written answer shows.
+   What is still missing shows as a dash or an "Add tax" link
+   (`ui-missing`), never as a guess. A half-written answer shows.
 6. **One primary button**: the next thing to do. The rest are plain or links.
-7. **Forms are labelled rows**: the question on the left, the control on
-   the right, an optional hint under it. Ask only what's needed now, and
-   hide a question until an earlier answer makes it matter. The button
-   stays off until the answer can be saved, with the reason beside it; a
-   hint says what an answer will do ("50% of $184.25 is $92.13 to the
+7. **Forms as on the web**: the label above its control, a hint under it.
+   Ask only what's needed now, and hide a question until an earlier answer
+   makes it matter. The button stays on; clicked too soon, it says why
+   beside it (`Button` `why`). A hint says what an answer will do ("50% of $184.25 is $92.13 to the
    loan"). An answer half written is kept when the person looks elsewhere.
 8. **Fewer lines and boxes.** A list sits in one panel, with one hairline
    between rows, not a border around each thing. No new colours, sizes or
@@ -55,10 +55,10 @@ walks an agent through this guide; a new plugin folder has it.
    what to do. Details go on hover or behind a click; no word the status
    already says. Empty, loading and error states say what to do next.
    `test/plain-words.test.ts` checks the terms.
-10. **After an action, say what happened, where the person is looking**:
-    in the `Foot`, with **Undo**, and move the person on: the next item
-    opens in view, with the focus in it. Anything done can be taken back
-    later, from the item itself, so no action asks "are you sure".
+10. **After an action, say what happened** in a `Toast` with **Undo**, as a
+    mail app does. In a queue of items to work through, the next opens.
+    Anything done can be taken back later, from the item itself, so no
+    action asks "are you sure".
 
 ## The parts
 
@@ -69,12 +69,12 @@ Use these; if one doesn't fit, change it in `sdk/ui.ts` for every view.
 | `Tabs` | The sections of a view (arrow keys move between them) |
 | `Filter` | Which items of a list to show, with counts; a choice that scopes no list (a range of months) leaves its count out |
 | `Status` | Where an item stands, a drawn mark and words: `todo`, `check`, `done`, `bad`, `off` |
-| `Row` | One item of a list, which opens; `flash` marks the one just changed; `wide` when no item has an answer |
-| `Field`, `Choice` | A labelled question (its control gets the label's id), and a few answers all in view |
-| `Button` | `primary` once per screen; `link` for Undo and the like |
-| `Notice` | A message that belongs above the list, such as a sync problem |
+| `Row`, `useOpen` | One item of a list, which opens; `flash` marks the one just changed; `wide` when no item has an answer; which rows are open |
+| `Field`, `Choice` | A question with its label above (its control gets the label's id), and a few answers all in view |
+| `Button` | `primary` once per screen; `link` for Undo and the like; `why` while it can't act yet |
+| `Notice`, `Toast` | A message that belongs above the list, such as a sync problem; what just happened, at the bottom left, with Undo |
 | `Head`, `Page` | What the screen is for, its heading and one short line under it; the whole view: it scrolls, centres a readable column, and keeps a `Foot` flush on the bottom edge and clear of buttons. Every view starts with one |
-| `Progress`, `Gauge`, `Foot`, `TOP`, `TopItem` | How far along the list is, in two stages, as a bar or a ring; the bar that says what came of the last action and holds the button that finishes the list; where a fill of the top bar sits (start, mid, end), and a fact there: a mark and a few words, the rest on hover |
+| `Progress`, `Foot`, `TOP`, `TopItem` | How far along the list is, as a plain bar with words; the sticky bar at the foot holding the button that finishes the list; where a fill of the top bar sits (start, mid, end), and a fact there: a mark and a few words, the rest on hover |
 
 Call `addUi(ctx)` once in `apply`. A box ([shared maps](shared-maps.md))
 has the same parts as plain DOM: `/@box/ui.css` and `page`, `head`, `row`

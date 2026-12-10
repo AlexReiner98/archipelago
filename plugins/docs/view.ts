@@ -37,7 +37,7 @@ import { KEYS } from "../../spec/here.ts";
 import type { LoaderTree } from "../../spec/loader.ts";
 import type { SlotDeclare, SlotFill, SlotRead } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
-import { addUi, Button, Filter, Page as UiPage, Row, Status } from "../../sdk/ui.ts";
+import { addUi, Button, Filter, Page as UiPage, Row, Status, useOpen as useOpenRows } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { byFolder, countsOf, listed, effectsMissing, failureOf, keptWords, LABEL, listsOf, matches, originWords, shows, stateWords, statusOf, troubled, undoTag, type Count, type Named, type Show } from "./cards.ts";
 import { sections } from "./page.ts";
@@ -299,7 +299,7 @@ const view: Plugin = {
       const opened = useOpen();
       const [q, setQ] = useState("");
       const [show, setShow] = useState<Show>("all");
-      const [row, setRow] = useState<string | undefined>(undefined);
+      const rows = useOpenRows();
       const mine = useMemo(() => listed(docs), [docs]);
       const lists = useMemo(() => listsOf(mine.filter((d) => shows(d, show) && matches(d, q))), [mine, q, show]);
       const count = (s: Show) => mine.filter((d) => shows(d, s)).length;
@@ -325,7 +325,7 @@ const view: Plugin = {
           ${lists.map(
             (l) => html`<section key=${l.key} class=${`dk-list ${l.key}`}>
               <h3>${l.title}<span>${l.doc}</span></h3>
-              <div class="ui-list">${l.docs.map((d) => html`<${Card} key=${d.id} plugin=${d} all=${docs} open=${row === d.id} onToggle=${() => setRow(row === d.id ? undefined : d.id)} />`)}</div>
+              <div class="ui-list">${l.docs.map((d) => html`<${Card} key=${d.id} plugin=${d} all=${docs} open=${rows.isOpen(d.id)} onToggle=${() => rows.toggle(d.id)} />`)}</div>
             </section>`,
           )}
           ${docs.length > 0 && html`<${ListFills} all=${docs} />`}

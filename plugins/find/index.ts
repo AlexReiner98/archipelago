@@ -36,8 +36,8 @@ export { suggest, jumpQuery, complete, offered, type Suggestion, type Offer, typ
 export type { LineProps } from "./line.ts";
 
 export const QUERY = "find.query";
-/** The views that draw the query, as `here.view` names them: a jump from elsewhere opens the first (Landscape, home). Map is kept, off by default. */
-export const DRAWS = ["field/field", "map/map"];
+/** The views that draw the query, as `here.view` names them: a jump from elsewhere opens the first (Home). Map is kept, off by default. */
+export const DRAWS = ["home/view", "map/map"];
 
 /** `find.index`: the map as this page holds it. */
 export interface FindIndex {
@@ -291,10 +291,10 @@ const find: Plugin = {
       document.head.append(style);
       return () => style.remove();
     });
-    // Wherever the query is drawn: Map, and Landscape (which lights what it finds).
+    // Wherever the query is drawn: Map, and Home (which lists what it finds).
     const fill = ctx.get<SlotFill>("slot.fill");
     fill.fill({ slot: "top", name: "find", title: "Find", when: { "here.view": "map/map" }, view: Line });
-    fill.fill({ slot: "top", name: "find-field", title: "Find", when: { "here.view": "field/field" }, view: Line });
+    fill.fill({ slot: "top", name: "find-home", title: "Find", when: { "here.view": "home/view" }, view: Line });
   },
 };
 

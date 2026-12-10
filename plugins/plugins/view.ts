@@ -24,7 +24,7 @@ import type { Json } from "../../spec/common.ts";
 import { ACTIONS, type Given, type GivenPage, type Kind } from "../../spec/plugins.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
-import { addUi, Button, Foot, Row, Status, type Tone } from "../../sdk/ui.ts";
+import { addUi, Button, Row, Status, Toast, type Tone } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
@@ -172,7 +172,7 @@ const view: Plugin<PluginsViewConfig> = {
           ${page.help ? html`<a href=${page.help}>How to make one</a>` : null}
         </div>
         ${page.items.length > 0 && html`<div class="ui-list">${[...on, ...off].map(row)}</div>`}
-        ${said && html`<${Foot}><span class=${said.bad ? "bad" : "said"}>${said.text}</span>${said.undo ? html`<${Button} link onClick=${() => undo(said.undo!)}>Undo</${Button}>` : null}</${Foot}>`}
+        ${said && html`<${Toast} bad=${said.bad} onClose=${() => setSaid(undefined)}><span>${said.text}</span>${said.undo ? html`<${Button} link onClick=${() => undo(said.undo!)}>Undo</${Button}>` : null}</${Toast}>`}
       </section>`;
     };
 

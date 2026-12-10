@@ -5,7 +5,7 @@
  *
  * The parts: `Page` (the column), `Head` (what the screen is for), `Field`
  * and `Button`, a `Row` per plant with its `Status`, `Notice` for a
- * problem and `Foot` for what was just done, with Undo. Their look is the
+ * problem and `Toast` for what was just done, with Undo. Their look is the
  * map's; this file adds no styles of its own. If a part doesn't fit, read
  * the map's rules for a view in AGENTS.md before writing CSS: only the
  * style's tokens.
@@ -14,7 +14,7 @@ import type { Outcome } from "archipelago/spec/action.ts";
 import type { GraphRead, GraphWatch, Item } from "archipelago/spec/graph.ts";
 import type { SlotFill } from "archipelago/spec/slot.ts";
 import { html, person, useEffect, useState } from "archipelago/sdk/page.ts";
-import { addUi, Button, Field, Foot, Head, Notice, Page, Row, Status } from "archipelago/sdk/ui.ts";
+import { addUi, Button, Field, Head, Notice, Page, Row, Status, Toast, useOpen } from "archipelago/sdk/ui.ts";
 import type { Context, Plugin } from "archipelago/sdk/plugin.ts";
 import { ago, DAYS, PLANT, thirsty } from "./plant.ts";
 
@@ -36,7 +36,7 @@ const plugin: Plugin = {
       const [plants, setPlants] = useState<Item[] | undefined>();
       const [more, setMore] = useState(false);
       const [name, setName] = useState("");
-      const [open, setOpen] = useState<string>();
+      const open = useOpen();
       const [last, setLast] = useState<{ change: string; said: string }>();
       const [problem, setProblem] = useState("");
 
@@ -67,7 +67,7 @@ const plugin: Plugin = {
       const water = async (p: Item) => {
         const ok = after(await me.act("my-plugin.water", { plant: p.id }, { reason: "Watered a plant", basis: "clicked Water in the Plants view" }), `Watered ${String(p.fields.title)}.`);
         // Move on: the next plant that needs water opens.
-        if (ok) setOpen(dry.find((d) => d.id !== p.id)?.id);
+        if (ok) open.only(dry.find((d) => d.id !== p.id)?.id);
       };
       const add = async (event: Event) => {
         event.preventDefault();
@@ -101,21 +101,21 @@ const plugin: Plugin = {
                   status=${html`<${Status} tone=${needs ? "todo" : "done"}>${needs ? "Needs water" : "Watered"}</${Status}>`}
                   title=${String(p.fields.title)}
                   aside=${ago(p.fields.watered_at)}
-                  open=${open === p.id}
-                  onToggle=${() => setOpen(open === p.id ? undefined : p.id)}
+                  open=${open.isOpen(p.id)}
+                  onToggle=${() => open.toggle(p.id)}
                 >
                   <p class="ui-why">Last watered ${new Date(String(p.fields.watered_at)).toLocaleString()}.</p>
-                  <div class="ui-actions"><${Button} primary onClick=${() => water(p)}>Water ${String(p.fields.title)}</${Button}></div>
+                  <div class="ui-actions"><${Button} onClick=${() => water(p)}>Water ${String(p.fields.title)}</${Button}></div>
                 </${Row}>`;
               })}
             </div>`
           : null}
         ${more ? html`<p class="ui-why">Only the first ${SHOWN} are shown.</p>` : null}
         ${last
-          ? html`<${Foot}>
-              <span class="said">${last.said}</span>
+          ? html`<${Toast} onClose=${() => setLast(undefined)}>
+              <span>${last.said}</span>
               <${Button} link onClick=${undo}>Undo</${Button}>
-            </${Foot}>`
+            </${Toast}>`
           : null}
       </${Page}>`;
     };

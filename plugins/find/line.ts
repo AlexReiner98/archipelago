@@ -238,7 +238,7 @@ export function makeLine(d: LineDeps) {
           value=${q}
           placeholder=${command ? "Go to a view or an item, or search the map" : "Find on the map"}
           aria-label="Find on the map"
-          title="words match titles · is:open is:closed · status:x · type:x · in:<id> · near:<id> · as_of:<date> records true then · context:<title> arranges the Landscape into that context filter's tree · Ctrl+K jumps"
+          title="words match titles · is:open is:closed · status:x · type:x · in:<id> · near:<id> · as_of:<date> records true then · context:<title> arranges a view by that context filter · Ctrl+K jumps"
           onInput=${(e: Event) => type((e.target as HTMLInputElement).value)}
           onFocus=${() => setOpen(true)}
           onBlur=${() => !command && setOpen(false)}

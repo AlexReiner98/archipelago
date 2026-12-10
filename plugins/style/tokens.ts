@@ -18,8 +18,7 @@ const OWN = palette(SEEDS);
 
 /** Colours by day. A token not named in `DARK` is the same by night. */
 /**
- * The six hues plugins colour their kinds with (the Landscape's particles,
- * the Then view's lanes). Each scheme draws them readable on its own
+ * The six hues plugins colour their kinds with (marks in lists). Each scheme draws them readable on its own
  * background (`huesOn`): as they are by night, darker by day. A theme may
  * name its own (`hues`); one that doesn't gets these, made readable on its
  * background the same way.

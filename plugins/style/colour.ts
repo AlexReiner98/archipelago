@@ -24,8 +24,8 @@ export type Seeds = {
   /** Tokens set by day and by night: the look, rounding, type. */
   both?: Tokens;
   /**
-   * The six hues plugins colour their kinds with (the Landscape's
-   * particles), as hue angles in degrees, and their strength (OKLCH
+   * The six hues plugins colour their kinds with (marks in
+   * lists), as hue angles in degrees, and their strength (OKLCH
    * chroma, default 0.13). Each is made readable on the theme's own
    * background, darker by day and lighter by night. Without them, the
    * style's six, made readable the same way.

@@ -66,8 +66,7 @@ id of the item or link it made, changed or took away. A `part_of` in a
 create makes a link too, and the answer gives the item's id.
 
 On the page a batch is one change set wherever change sets show, with one
-undo. The Then view's "by change" shows its steps in order
-([history](../history/README.md)). Tested in `test/items-batch.test.ts`.
+undo. Tested in `test/items-batch.test.ts`.
 
 ## Merging two items for one thing
 

@@ -24,7 +24,7 @@ import { LEVELS, OPS, type Grant, type Level, type Op, type When } from "../../s
 import type { SlotFill } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
 import type { TypesRead } from "../../spec/types.ts";
-import { addUi, Button, Choice, Field, Foot, Notice, Page, Row, Status, Tabs } from "../../sdk/ui.ts";
+import { addUi, Button, Choice, Field, Notice, Page, Row, Status, Tabs, Toast } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
@@ -153,7 +153,7 @@ const view: Plugin = {
       };
 
       const head = html`<h2>Roles and rules</h2>`;
-      const foot = said && html`<${Foot}><span class=${said.bad ? "rr-no" : ""} role="status">${said.text}</span>${said.undo ? html`<${Button} link onClick=${() => undo(said.undo!)}>Undo</${Button}>` : null}</${Foot}>`;
+      const foot = said && html`<${Toast} bad=${said.bad} onClose=${() => setSaid(undefined)}><span>${said.text}</span>${said.undo ? html`<${Button} link onClick=${() => undo(said.undo!)}>Undo</${Button}>` : null}</${Toast}>`;
       if (roles === undefined) return html`<${Page}><div class="rr">${head}<p class="rr-lead">Looking…</p></div></${Page}>`;
       if (typeof roles === "string") return html`<${Page}><div class="rr">${head}<${Notice} bad>${roles}</${Notice}></div></${Page}>`;
       const may = roles.may;
@@ -198,7 +198,7 @@ const view: Plugin = {
               ${kinds().map((k) => html`<option value=${k}>${k}</option>`)}
             </select>`}</${Field}>
             <${WhenField} ...${w} set=${(field: string, op: Op, value: string) => setW({ field, op, value })} />
-            <div class="ui-actions"><${Button} disabled=${!grantReady} onClick=${() => grant(r)}>Add the grant</${Button}>${!grantReady && html`<span class="rr-dim">${can === "action" ? "Name the action first." : "Choose a kind first."}</span>`}</div>`}
+            <div class="ui-actions"><${Button} why=${grantReady ? undefined : can === "action" ? "Name the action first." : "Choose a kind first."} onClick=${() => grant(r)}>Add the grant</${Button}></div>`}
           <div class="rr-part">Who is in it</div>
           ${r.members.length ? r.members.map((m) => html`<div class="rr-line"><span title=${m.id}>${m.you ? "You" : m.name}</span>${may ? html`<${Button} link onClick=${() => leave(r, m)}>Remove</${Button}>` : null}</div>`) : html`<div class="rr-dim">No one yet.</div>`}
           ${may &&
@@ -207,7 +207,7 @@ const view: Plugin = {
                   <option value="">Choose a person, agent, group or role</option>
                   ${joinable.map((p) => html`<option value=${p.id}>${p.name}${p.kind === "person" ? "" : ` (${p.kind})`}</option>`)}
                 </select>`}</${Field}>
-                <div class="ui-actions"><${Button} disabled=${!who} onClick=${() => join(r)}>Add to the role</${Button}>${!who && html`<span class="rr-dim">Choose who first.</span>`}</div>`
+                <div class="ui-actions"><${Button} why=${who ? undefined : "Choose who first."} onClick=${() => join(r)}>Add to the role</${Button}></div>`
             : html`<div class="rr-dim">${r.members.length ? "Everyone you can see is in it." : "No one else is on the map yet: a person is, once something is shared with them or they sign in."}</div>`)}
         </div>`;
       };
@@ -229,7 +229,7 @@ const view: Plugin = {
           : html`<p class="rr-lead">${may ? "No roles yet. Make one below: say what it grants, then add people to it." : "You are in no role."}</p>`}
         ${may &&
         html`<div class="rr-new"><${Field} label="A new role" hint="A name for what its people do: Approvers, Advisors.">${(id: string) => html`<input id=${id} type="text" value=${name} placeholder="Approvers" onInput=${(e: Event) => setName((e.target as HTMLInputElement).value)} />`}</${Field}>
-          <div class="ui-actions"><${Button} primary disabled=${!name.trim()} onClick=${makeRole}>Make the role</${Button}>${!name.trim() && html`<span class="rr-dim">Name it first.</span>`}</div></div>`}`;
+          <div class="ui-actions"><${Button} primary why=${name.trim() ? undefined : "Name it first."} onClick=${makeRole}>Make the role</${Button}></div></div>`}`;
 
       const ruleList = typeof rules === "object" ? rules.rules : [];
       const makeRule = async () => {
@@ -275,7 +275,7 @@ const view: Plugin = {
             ${kinds().map((k) => html`<option value=${k}>${k}</option>`)}
           </select>`}</${Field}>
           <${WhenField} ...${rw} set=${(field: string, op: Op, value: string) => setRw({ field, op, value })} />
-          <div class="ui-actions"><${Button} primary disabled=${!ruleReady} onClick=${makeRule}>Make the rule</${Button}>${!ruleReady && html`<span class="rr-dim">${says.trim() ? "It stops an action's name, such as books.pay." : "Say what it tells people first."}</span>`}</div>
+          <div class="ui-actions"><${Button} primary why=${ruleReady ? undefined : says.trim() ? "It stops an action's name, such as books.pay." : "Say what it tells people first."} onClick=${makeRule}>Make the rule</${Button}></div>
         </div>`}`;
 
       return html`<${Page}><div class="rr">

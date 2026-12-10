@@ -12,7 +12,6 @@ import { check } from "../plugins/action/input.ts";
 import actor from "../plugins/actor/index.ts";
 import graph from "../plugins/graph/index.ts";
 import history from "../plugins/history/index.ts";
-import { called, steps as stepsOf } from "../plugins/history/then.ts";
 import { BATCH_MAX } from "../plugins/items/batch.ts";
 import items, { newId } from "../plugins/items/index.ts";
 import links from "../plugins/links/index.ts";
@@ -357,45 +356,4 @@ test("newId never gives the same id twice in a run of them", () => {
   } finally {
     Math.random = random;
   }
-});
-
-test("a change set reads as its steps, in the order they were made, and so does its undo", async () => {
-  const m = await setup();
-  const hub = await m.make("work", "Hub");
-  const cut = ((await m.ok("items.link", { type: "depends_on", from: hub, to: await m.make("work", "Old") })).output as { id: string }).id;
-  const r = await m.batch([
-    { create: { as: "n", type: "work", title: "New" } },
-    { set: { id: { new: "n" }, fields: { status: "doing" } } },
-    { set: { id: { new: "n" }, fields: { status: "done", note: "a" } } },
-    { link: { type: "part_of", from: { new: "n" }, to: hub } },
-    { set: { id: hub, fields: { title: "Hub 2" } } },
-    { unlink: { id: cut } },
-  ]);
-  const n = r.ids[0]!;
-  const read = stepsOf(r.committed!.facts);
-  assert.deepEqual(
-    read.map((s) => [s.kind, s.id]),
-    [["made", n], ["set", n], ["set", n], ["linked", r.ids[3]], ["set", hub], ["unlinked", cut]],
-  );
-  assert.deepEqual([read[0]!.title, read[0]!.type], ["New", "work"]);
-  assert.deepEqual(read[1]!.fields, [{ field: "status", before: "todo", after: "doing" }]);
-  assert.deepEqual(read[2]!.fields, [{ field: "status", before: "doing", after: "done" }, { field: "note", after: "a" }]);
-  assert.deepEqual([read[3]!.type, read[3]!.from, read[3]!.to], ["part_of", n, hub]);
-  assert.deepEqual([read[5]!.type, read[5]!.from], ["depends_on", hub]);
-  const names = called(read);
-  assert.deepEqual([names.get(n), names.get(hub)], ["New", "Hub 2"]);
-
-  const undo = await m.ok("history.undo", { change: r.change });
-  assert.deepEqual(stepsOf(undo.committed!.facts).map((s) => s.kind), ["linked", "set", "unlinked", "set", "set", "gone"]);
-  await m.stop();
-});
-
-test("steps of other sets: a value said again is nothing done, an end moved is a set", () => {
-  assert.deepEqual(stepsOf([["-", "k", "type", "work"], ["+", "k", "type", "work"]]), []);
-  assert.deepEqual(stepsOf([["-", "l", "to", "a"], ["+", "l", "to", "b"]]), [{ kind: "set", id: "l", fields: [{ field: "to", before: "a", after: "b" }] }]);
-  assert.deepEqual(stepsOf([["-", "a", "note", "x"], ["+", "b", "note", "y"], ["+", "a", "note", "z"]]).map((s) => [s.id, s.fields]), [
-    ["a", [{ field: "note", before: "x" }]],
-    ["b", [{ field: "note", after: "y" }]],
-    ["a", [{ field: "note", after: "z" }]],
-  ]);
 });

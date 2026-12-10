@@ -151,10 +151,10 @@ const item: Plugin = {
       document.head.append(style);
       return () => style.remove();
     });
-    // Beside the views that open an item: Map, and Landscape.
+    // Beside the views that open an item: Map, and Home.
     const fill = ctx.get<SlotFill>("slot.fill");
     fill.fill({ slot: "right", name: "page", title: "Item", when: { "here.item": true, "here.view": "map/map" }, view: Page });
-    fill.fill({ slot: "right", name: "page-field", title: "Item", when: { "here.item": true, "here.view": "field/field" }, view: Page });
+    fill.fill({ slot: "right", name: "page-home", title: "Item", when: { "here.item": true, "here.view": "home/view" }, view: Page });
   },
 };
 

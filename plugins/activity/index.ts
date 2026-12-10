@@ -44,11 +44,8 @@ const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown 
 
 export const VIEW = "activity/view";
 const HARNESS = "harness/view";
-/** The Then view and the point it compares from (plugins/history/view.ts). */
-const THEN = "history/then";
-const THEN_FROM = "history.from";
-/** The view an item opens in from Activity: Landscape, home. */
-const OPENS_IN = "field/field";
+/** The view an item opens in from Activity: Home, beside its list. */
+const OPENS_IN = "home/view";
 /** Change sets read per page, and runs. */
 const CHANGES = 100;
 const RUNS = 50;
@@ -226,11 +223,6 @@ const activity: Plugin = {
       set.set(KEYS.item, id);
       set.set(KEYS.view, OPENS_IN);
     };
-    /** The Then view (plugins/history), compared from just before a set: its key `history.from`. */
-    const since = (c: Change) => {
-      set.set(THEN_FROM, `c${c.seq - 1}`);
-      set.set(KEYS.view, THEN);
-    };
     // The Context interface is the learning loop's (a plugin folder of its own): without it, a run has no ⇢ and is only picked.
     const views = ctx.get<SlotRead>("slot.read");
     const harnessOn = () => views.fills("center").some((f) => fillKey(f) === HARNESS);
@@ -259,7 +251,6 @@ const activity: Plugin = {
           <div class="av-meta">${c.id} · ${clock(c.committed)} · ${who}</div>
         </div>
         <span class="av-acts">
-          <button class="ui-btn link quiet" onClick=${() => since(c)}>Changes since</button>
           <${UndoLink} c=${c} />
         </span>
         ${t.length > 0 && html`<div class="av-items">
@@ -390,8 +381,8 @@ const activity: Plugin = {
           ${up !== "open" && html`<span class="down" title="The page lost the server. It keeps trying, and catches up when it is back.">✕ Not connected: trying again</span>`}
           <span class="sp"></span>
           ${last &&
-          html`<span class="go" onClick=${() => set.set(KEYS.view, VIEW)} title=${`The newest change: ${last.header.reason}. Open Activity to see or undo it`}>
-              ${standing(last).mark} ${last.header.action} · ${t && t.length === 1 ? (t[0]!.title ?? (titles.get(t[0]!.id) || t[0]!.id)) : plural(t?.length ?? 0, "item")} · ${clock(last.committed)}
+          html`<span class="go" onClick=${() => set.set(KEYS.view, VIEW)} title=${`The newest change, by ${last.header.action}. Open Activity to see or undo it`}>
+              ${standing(last).mark} ${last.header.reason} · ${t && t.length === 1 ? (t[0]!.title ?? (titles.get(t[0]!.id) || t[0]!.id)) : plural(t?.length ?? 0, "item")} · ${clock(last.committed)}
             </span>`}
         </div>
       `;

@@ -5,6 +5,8 @@
  *
  * - in `top`: the page's name and one picker, the view shown. No tabs: the
  *   bar stays the same however many views there are.
+ * - in `left`: every view in a list down the side, the one shown marked, as
+ *   most apps list their sections. It folds away like any side.
  *
  * The picker and Ctrl+K open one list: the command line's (the command
  * plugin, `command.open`). The views are offered there through `find.offer`:
@@ -49,6 +51,13 @@ const STYLE = sheet(`
 .vw-pick .c svg { width:12px; height:12px; transform:rotate(90deg); transition:transform .15s ease-out; }
 .vw-pick[aria-expanded="true"] .c svg { transform:rotate(-90deg); }
 .vw-pick:hover .c { color:var(--fg); }
+.vw-nav { display:flex; flex-direction:column; gap:var(--space-4); padding:var(--space-3) var(--space-2); overflow:auto; }
+.vw-group { display:flex; flex-direction:column; gap:1px; }
+.vw-group-title { padding:var(--space-2) var(--space-3) var(--space-1); color:var(--dim); font-size:var(--text-s); }
+.vw-item { text-align:left; background:none; border:0; border-radius:var(--radius-control); padding:var(--space-2) var(--space-3); font:inherit; color:var(--fg); cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.vw-item:hover { background:color-mix(in srgb, var(--line) 45%, transparent); }
+.vw-item[aria-current="page"] { background:color-mix(in srgb, var(--pick) 14%, transparent); font-weight:var(--bold); }
+.vw-item:focus-visible { outline:2px solid var(--pick); outline-offset:-2px; }
 .vw-pick kbd { font:var(--text-xs)/1 var(--mono); color:var(--dim); border:1px solid var(--line); border-radius:var(--radius); padding:1px 3px; margin-left:var(--space-2); }
 `);
 
@@ -198,6 +207,23 @@ const views_: Plugin<Config> = {
       </button>`;
     };
 
+    /** Every view down the left side, grouped by where it came from as in the command line, the one shown marked. */
+    const Nav = () => {
+      const all = useList();
+      const now = show.shown();
+      const gs = groups(all);
+      return html`<nav class="vw-nav" aria-label="Views">
+        ${gs.map(
+          (g) => html`<div class="vw-group" key=${g.title}>
+            ${gs.length > 1 && html`<div class="vw-group-title" title=${g.from ? said(g.from) : "Built in: these come with Archipelago"}>${g.title}</div>`}
+            ${sections(g.views)
+              .flatMap((s) => s.views)
+              .map((v) => html`<button class="vw-item" key=${v.id} aria-current=${v.id === now?.id ? "page" : undefined} title=${v.from ? said(v.from) : undefined} onClick=${() => switchTo(v)}>${v.title}</button>`)}
+          </div>`,
+        )}
+      </nav>`;
+    };
+
     /**
      * What a view's source says in a tooltip, and what more its box may do: run WebAssembly (spec/box.md, edition 25),
      * save files to the person's computer (edition 27).
@@ -249,6 +275,7 @@ const views_: Plugin<Config> = {
     const fill = ctx.get<SlotFill>("slot.fill");
     fill.fill({ slot: "top", name: "name", view: Name });
     fill.fill({ slot: "top", name: "picker", view: Picker });
+    fill.fill({ slot: "left", name: "list", title: "Views", view: Nav });
     follow();
   },
 };

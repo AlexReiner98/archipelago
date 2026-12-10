@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { TOKENS } from "../spec/style.ts";
-import { Row, Status, UI_CSS, type Tone } from "../sdk/ui.ts";
+import { Row, Status, toggled, UI_CSS, type Tone } from "../sdk/ui.ts";
 
 /** Every string in a vnode tree, in order. */
 function text(node: unknown): string {
@@ -49,6 +49,23 @@ test("ui: a row shows what was chosen, and leaves the column empty when nothing 
   assert.match(answered, /Example vendor.*Business · software.*\$1\.00/);
   const open = text(Row({ status: "Needs you", title: "Example vendor", aside: "$1.00" }));
   assert.doesNotMatch(open, /not answered/i);
+});
+
+test("ui: a row reads as a task list does: what it is, what was chosen, then its status", () => {
+  const row = text(Row({ status: "Needs you", title: "Example vendor", answer: "Business · software", aside: "$1.00" }));
+  assert.match(row, /Example vendor.*Business · software.*Needs you.*\$1\.00/);
+});
+
+test("ui: opening a row leaves the others open, as most lists do", () => {
+  const one = toggled(new Set(), "a");
+  const two = toggled(one, "b");
+  assert.deepEqual([...two].sort(), ["a", "b"]);
+  assert.deepEqual([...toggled(two, "a")], ["b"]);
+});
+
+test("ui: a field's label sits above its control, and the parts include a toast", () => {
+  assert.match(UI_CSS, /\.ui-field \{ display:grid; grid-template-columns:minmax\(0, 28rem\);/);
+  assert.match(UI_CSS, /\.ui-toast \{ position:fixed; left:/);
 });
 
 test("ui: a view built from the parts keeps no colours of its own", () => {

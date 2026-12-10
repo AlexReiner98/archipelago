@@ -21,8 +21,8 @@ core is in `.archipelago/tsconfig.json`.
 The view is [view.ts](view.ts). It looks like the rest of the map through
 the map's parts, `archipelago/sdk/ui.ts`: call `addUi(ctx)` once in
 `apply`, then build from `Page`, `Head`, `Tabs`, `Filter`, `Field`,
-`Choice`, `Button`, `Status`, `Row`, `Notice`, `Progress`, `Gauge` and
-`Foot`. Write no colour, font, size or spacing of your own: only the
+`Choice`, `Button`, `Status`, `Row` (with `useOpen`), `Notice`,
+`Progress`, `Toast` and `Foot`. Write no colour, font, size or spacing of your own: only the
 tokens. `plugins check` notes anything else.
 
 Before any work on the view, read the UI guide: be boring on purpose (do

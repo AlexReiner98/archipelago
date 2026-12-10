@@ -30,8 +30,9 @@ app made for one session, or a session's own worktree.
 
 ## Look around
 
-- The view picker at the top switches views: **Landscape** (the map, home),
-  **Activity**, **Shared plan**, **Plugins** and this **Guide**. The
+- The list at the left, and the picker at the top, switch views: **Home**
+  (everything on the map in one list), **Activity**, **Plugins** and this
+  **Guide**. The
   **Context interface** (what is said to agents) comes with the
   learning loop (`archipelago-loop`), a plugin folder of its own.
 - Ctrl+K (⌘K) opens the find line from any view: type a view's name or an

@@ -20,7 +20,7 @@ import type { GraphWatch } from "../../spec/graph.ts";
 import type { Level } from "../../spec/share.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
-import { addUi, Button, Choice, Field, Foot, Notice, Page, Row, Status } from "../../sdk/ui.ts";
+import { addUi, Button, Choice, Field, Notice, Page, Row, Status, Toast } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
@@ -123,7 +123,7 @@ const view: Plugin = {
       };
 
       const head = html`<h2>Your agents</h2>`;
-      const foot = said && html`<${Foot}><span class=${said.bad ? "ag-no" : ""} role="status">${said.text}</span>${said.undo ? html`<${Button} link onClick=${() => undo(said.undo!)}>Undo</${Button}>` : null}</${Foot}>`;
+      const foot = said && html`<${Toast} bad=${said.bad} onClose=${() => setSaid(undefined)}><span>${said.text}</span>${said.undo ? html`<${Button} link onClick=${() => undo(said.undo!)}>Undo</${Button}>` : null}</${Toast}>`;
       if (list === undefined) return html`<${Page}><div class="ag">${head}<p class="ag-lead">Looking…</p></div></${Page}>`;
       if (typeof list === "string") return html`<${Page}><div class="ag">${head}<${Notice} bad>${list}</${Notice}></div>${foot}</${Page}>`;
 

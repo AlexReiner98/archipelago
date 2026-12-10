@@ -212,7 +212,7 @@ const view: Plugin = {
                   <option value="">Choose a person or agent</option>
                   ${joinable.map((c) => html`<option value=${c.id}>${c.name}${c.kind === "group" ? " (group)" : c.kind === "agent" ? " (agent)" : ""}</option>`)}
                 </select>`}</${Field}>
-                <div class="sh-head"><${Button} primary disabled=${!member} onClick=${join}>Add to group</${Button}>${!member && html`<span class="sh-dim">Choose who first.</span>`}</div>`
+                <div class="sh-head"><${Button} primary why=${member ? undefined : "Choose who first."} onClick=${join}>Add to group</${Button}></div>`
             : html`<div class="sh-dim">Everyone on this map is in it.</div>`)}`}
         ${isAgent &&
         html`<div class="sh-part">Works for</div>
@@ -265,7 +265,7 @@ const view: Plugin = {
             ${to === NEW &&
             html`<${Field} label="Group name">${(fid: string) => html`<input id=${fid} type="text" value=${title} placeholder="Advisors" onInput=${(e: Event) => setTitle((e.target as HTMLInputElement).value)} />`}</${Field}>`}
             <${Field} label="They">${(fid: string) => html`<${Choice} id=${fid} options=${LEVEL_CHOICES} value=${can} onPick=${setCan} />`}</${Field}>
-            <div class="sh-head"><${Button} primary=${!isGroup && !isAgent} disabled=${!ready} onClick=${grant}>${to === NEW ? "Make the group and share" : "Share"}</${Button}>${!ready && html`<span class="sh-dim">${to === NEW ? "Name the group first." : "Choose who first."}</span>`}</div>`
+            <div class="sh-head"><${Button} primary=${!isGroup && !isAgent} why=${ready ? undefined : to === NEW ? "Name the group first." : "Choose who first."} onClick=${grant}>${to === NEW ? "Make the group and share" : "Share"}</${Button}></div>`
           : html`<div class="sh-dim">To share it with someone else, ask an owner of this map.</div>`}
         ${said &&
         html`<div class=${said.bad ? "sh-no" : "sh-said"} role="status">${said.text}${said.undo ? html`<${Button} link onClick=${() => undo(said.undo!)}>Undo</${Button}>` : null}</div>`}

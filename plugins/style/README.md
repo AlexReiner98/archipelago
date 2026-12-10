@@ -55,8 +55,8 @@ export default theme("theme-moss", "Moss green over warm greys.", { accent: 140,
   `radius-control`, type (edition 16).
 - `chosen`, `chosen-fg`: the option chosen in a filter, a fill (a colour
   or a gradient) and its words.
-- `hues`: the six hues plugins colour their kinds with (the Landscape's
-  particles), as six angles and a strength (`{ angles, chroma }`, default
+- `hues`: the six hues plugins colour their kinds with (marks in
+  lists), as six angles and a strength (`{ angles, chroma }`, default
   chroma 0.13). Without it, the style's own six.
 
 The hues are made readable on each scheme's own background (`huesOn`,
@@ -66,10 +66,9 @@ it has 3:1 (`MARK`, what a mark needs to be seen). The style's own six are
 drawn the same way, so by day they are a shade deeper than by night. A test
 checks every hue of the style and of each theme that comes with it, by day
 and by night: 3:1 on its background, and no two alike (`apart`, at least
-0.08 in OKLab). A theme changes what the Landscape draws only through
-these tokens: its background (`bg`, flat), its ink (`fg`, `dim`, `pick`,
-`say`), its type (`font`) and its six hues. Shapes, status marks and the
-layout stay the Landscape's.
+0.08 in OKLab). A theme changes the views only through these tokens: its background
+(`bg`, flat), its ink (`fg`, `dim`, `pick`, `say`), its type (`font`) and
+its six hues.
 
 `palette` works out `bg`, `panel`, `line`, `fg`, `dim`, `lit`, `pick`,
 `say`, `pick-fg`, `accent-2`, `surface`, `chosen` and `chosen-fg` for day
