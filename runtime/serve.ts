@@ -236,7 +236,11 @@ export async function serve(
       watching?.close();
       for (const c of clients) c.end();
       clients.clear();
-      await new Promise<void>((ok) => server.close(() => ok()));
+      // A connection a browser keeps and asks nothing on would hold the close up, and the plugins' unload after it.
+      await new Promise<void>((ok) => {
+        server.close(() => ok());
+        server.closeAllConnections();
+      });
     },
   };
 }

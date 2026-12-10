@@ -7,7 +7,7 @@
  *        starts a new map with nothing on it, instead of a copy of live: it
  *        is refused for live, with --from, and for a map that has data
  *   up    [--map name] [same options]   the same, detached: it outlives the terminal or preview that started it
- *   down  <map>                         stops the map's server
+ *   down  <map>                         stops the map's server, its plugins unloaded first (scripts/stop.ts)
  *   ls                                  every server: map, port, commit, checkout;
  *                                       remote maps; and which map is current (*)
  *   use   [name]                        the switch: the default map, which every session connected to `current`,
@@ -100,7 +100,8 @@ import { servePage } from "../relay/page.ts";
 import { lastSent, pass, setAnalysis, settings } from "../relay/analysis.ts";
 import { trafficLog } from "../relay/traffic.ts";
 import { accountMapOf, accounts, currentFile } from "../plugins/claude-code/registry.ts";
-import { addRemote, currentOf, defaultMap, hasMap, homeOf, MAP_NAME, mapDir, remoteOf, remotes, removeRemote, servedOf, serverFile, servers, useMap, alive, type Served } from "./maps.ts";
+import { addRemote, currentOf, defaultMap, hasMap, homeOf, MAP_NAME, mapDir, release, remoteOf, remotes, removeRemote, servedOf, serverFile, servers, useMap, alive, type Served } from "./maps.ts";
+import { stoppedLine, stopServer } from "./stop.ts";
 
 const here = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const home = homeOf();
@@ -360,13 +361,12 @@ switch (verb) {
       console.log(`map ${map} isn't running`);
       break;
     }
-    process.kill(s.pid);
     const pid = s.pid;
-    for (let i = 0; i < 40 && alive(pid); i++) await wait(250);
-    // A hard stop (Windows) runs no exit handler: the entry goes here.
-    if (!alive(pid)) rmSync(serverFile(map, home), { force: true });
-    console.log(alive(pid) ? `map ${map}: pid ${pid} still runs` : `map ${map} down (pid ${pid})`);
-    if (alive(pid)) process.exitCode = 1;
+    const how = await stopServer(pid, s.data);
+    // A hard stop runs no exit handler: the entry goes here, unless another server has the map by now.
+    if (how !== "running") release(map, pid, home);
+    console.log(how === "running" ? `map ${map}: pid ${pid} still runs` : `map ${map} down (pid ${pid})${stoppedLine(how)}`);
+    if (how === "running") process.exitCode = 1;
     break;
   }
   case "ls": {
