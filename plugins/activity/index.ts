@@ -38,7 +38,7 @@ import type { Context, Plugin } from "../../runtime/core.ts";
 import type { BridgeLink } from "../bridge/client.ts";
 import { sheet } from "../../spec/style.ts";
 import { addUi, Button, Filter, Page as UiPage, Row, Status as Tag, type Tone } from "../../sdk/ui.ts";
-import { brief, group, liveness, openAtFirst, standing, status, touches, type Change, type Group } from "./model.ts";
+import { brief, fieldWords, valueWords, worthSaying, group, lastToUndo, liveness, openAtFirst, standing, status, touches, who, type Change, type Group } from "./model.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
 
@@ -81,6 +81,7 @@ const STYLE = sheet(`
 .as .sp { flex:1; }
 .as .av-open { color:var(--fire); }
 .av-dim { color:var(--dim); }
+.av-main { display:flex; gap:var(--space-4); align-items:center; flex-wrap:wrap; margin:0 0 var(--space-5); }
 `);
 
 const clock = (t?: string) => (t ? new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
@@ -119,7 +120,7 @@ const activity: Plugin = {
     const tell = () => subs.forEach((on) => on());
 
     const read = <O extends Json>(action: string, input: Json) =>
-      invoke.invoke<O>({ action, input, authority: { of: "human", basis: "looked at in the Activity view" }, reason: "Show the activity" });
+      invoke.invoke<O>({ action, input, authority: { of: "human", basis: "looked at in History" }, reason: "Show the activity" });
 
     const loadRuns = async () => {
       runs = (await exchange.runs({ limit: RUNS })).items;
@@ -204,18 +205,18 @@ const activity: Plugin = {
       const out = await invoke.invoke({
         action: UNDO,
         input: { change: c.id },
-        authority: { of: "human", basis: "undone in the Activity view" },
-        reason: c.header.undoes ? `Redo ${c.header.undoes}` : `Undo ${c.id}: ${c.header.action}`,
+        authority: { of: "human", basis: "undone in History" },
+        reason: `${c.header.undoes ? "Redo" : "Undo"}: ${c.header.reason}`,
       });
       busy.delete(c.id);
-      if (!out.ok) refused.set(c.id, `${out.refused.code}: ${out.refused.message}`);
+      if (!out.ok) refused.set(c.id, out.refused.message);
       await loadChanges();
     };
 
     /** Undo in the view: a quiet link, or what undid it. */
     const UndoLink = ({ c }: { c: Change }) => {
       const s = standing(c);
-      if (!s.button) return html`<span class="av-dim">Undone by ${c.undoneBy}</span>`;
+      if (!s.button) return html`<span class="av-dim">Undone</span>`;
       return html`<${Button} link disabled=${busy.has(c.id)} onClick=${() => void undo(c)}>${s.button === "redo" ? "Redo" : "Undo"}</${Button}>`;
     };
 
@@ -244,11 +245,11 @@ const activity: Plugin = {
         return typeof from === "string" && typeof to === "string" ? `${nameOf(from)} ${(x.type ?? "linked to").replace(/_/g, " ")} ${nameOf(to)}` : undefined;
       };
       const test = attested(c.header);
-      const who = test ? `a test's result: ${test.test} at ${test.version}` : `${c.header.actor.kind} ${c.header.actor.id}, ${c.header.authority.of === "human" ? `told by a person${c.header.authority.basis ? `: ${c.header.authority.basis}` : ""}` : "on its own"}`;
+      const by = test ? "A test" : `${who(c.header.actor)}${c.header.actor.kind === "agent" && c.header.authority.of === "human" ? ", asked by a person" : ""}`;
       return html`<div class=${`av-ch ${s.state}`}>
         <div class="av-said">
-          <div><b>${c.header.action}</b>${c.header.undoes ? ` undoes ${c.header.undoes}:` : ""} ${c.header.reason}</div>
-          <div class="av-meta">${c.id} · ${clock(c.committed)} · ${who}</div>
+          <div>${c.header.reason}</div>
+          <div class="av-meta">${clock(c.committed)} · ${by}</div>
         </div>
         <span class="av-acts">
           <${UndoLink} c=${c} />
@@ -259,8 +260,8 @@ const activity: Plugin = {
               <span class="k">${x.kind === "new" ? "+" : x.kind === "gone" ? "−" : "~"}</span>
               ${ends(x) ? html`<span class="i">${ends(x)}</span>` : x.kind === "gone" ? html`<span class="i">${x.title ?? (titles.get(x.id) || x.id)}</span>` : html`<${Button} link onClick=${() => openItem(x.id)}><span class="i">${x.title ?? (titles.get(x.id) || x.id)}</span></${Button}>`}
               <span class="f">${ends(x) ? "" : x.fields
-                .filter(([f]) => f !== "title" || x.kind === "set")
-                .map(([f, v]) => `${f} ${brief(v, 40)}`)
+                .filter(([f, v]) => worthSaying(x.kind, f, v))
+                .map(([f, v]) => `${fieldWords(f)} ${valueWords(v)}`)
                 .join(" · ")}</span>
             </div>`,
           )}
@@ -279,16 +280,16 @@ const activity: Plugin = {
       const [busyNow, setBusy] = useState(false);
       const go = async () => {
         setBusy(true);
-        const out = await invoke.invoke({ action: "exchange.forget", input: { run }, authority: { of: "human", basis: "chose Forget this run in the Activity view" }, reason: "Forget this run" });
+        const out = await invoke.invoke({ action: "exchange.forget", input: { run }, authority: { of: "human", basis: "chose Forget in History" }, reason: "Forget this run" });
         setBusy(false);
         setAsking(false);
         if (!out.ok) return setSaid(out.refused.code === "action.unknown" ? "This map can't forget runs." : out.refused.message);
         if (here.get<string>(KEYS.run) === run) set.set(KEYS.run, undefined);
         await loadRuns();
       };
-      if (!asking) return html`<${Button} link onClick=${() => (setSaid(""), setAsking(true))}>Forget this run…</${Button}>${said && html`<span class="av-dim"> ${said}</span>`}`;
+      if (!asking) return html`<${Button} link onClick=${() => (setSaid(""), setAsking(true))}>Forget what it was told…</${Button}>${said && html`<span class="av-dim"> ${said}</span>`}`;
       return html`<div class="av-forget">
-        <p>Forget this run for good? What was said to the agent and what it did (prompts, tool output, replies) goes, from this map and from every backup of it. What it changed on the map stays, with its undo. This can't be undone.</p>
+        <p>Forget this for good? What was said to the agent and what it did (prompts, tool output, replies) goes, from this map and from every backup of it. What it changed on the map stays, with its undo. This can't be undone.</p>
         <${Button} primary disabled=${busyNow} onClick=${() => void go()}>Forget it</${Button}>
         <${Button} link onClick=${() => setAsking(false)}>Keep it</${Button}>
       </div>`;
@@ -298,20 +299,21 @@ const activity: Plugin = {
 
     const GroupRow = ({ g, now, open, onToggle }: { g: Group; now: number; open: boolean; onToggle(): void }) => {
       const state = g.run ? liveness(g.run, heard.get(g.run.run), now) : "ended";
-      const [tone, word] = g.run ? TONE[state] : (["off", "No run"] as [Tone, string]);
-      const title = g.run ? runName(g.run) : g.actor;
+      const [tone, word] = g.run ? TONE[state] : (["done", "Done"] as [Tone, string]);
+      const first = g.changes[0]?.header.actor;
+      const title = g.run ? runName(g.run) : first ? who(first) : "Someone";
       const when = g.run ? `${day(g.run.started)}${g.run.ended ? `–${clock(g.run.ended)}` : ""}` : day(g.last);
       return html`<${Row}
         status=${html`<${Tag} tone=${tone}>${word}</${Tag}>`}
-        title=${title ?? g.key.slice(4, 12)}
-        detail=${g.run?.task ? `on ${g.run.task}` : g.run ? undefined : "changes made outside a run"}
+        title=${title}
+        detail=${g.run?.task ? `on ${g.run.task}` : undefined}
         answer=${g.changes.length ? plural(g.changes.length, "change") : "changed nothing"}
         aside=${html`<b>${when}</b>`}
         open=${open}
         onToggle=${onToggle}>
-        ${g.changes.length ? html`<div class="av-changes">${g.changes.map((c) => html`<${ChangeRows} key=${c.id} c=${c} />`)}</div>` : html`<p class="av-dim">This run changed nothing on the map.</p>`}
+        ${g.changes.length ? html`<div class="av-changes">${g.changes.map((c) => html`<${ChangeRows} key=${c.id} c=${c} />`)}</div>` : html`<p class="av-dim">This agent changed nothing on the map.</p>`}
         ${g.key.startsWith("run:") && (harnessOn() || g.run) && html`<div class="av-run-acts">
-          ${harnessOn() && html`<${Button} onClick=${() => openRun(g.key.slice(4))}>Open its run</${Button}>`}
+          ${harnessOn() && html`<${Button} onClick=${() => openRun(g.key.slice(4))}>See what it was told</${Button}>`}
           ${g.run && html`<${ForgetRun} run=${g.run.run} />`}
         </div>`}
       </${Row}>`;
@@ -339,12 +341,16 @@ const activity: Plugin = {
         });
       };
       const live = st.live.length;
+      const undoable = lastToUndo(store.changes);
       return html`<${UiPage}><div class="av">
         <h2>History</h2>
-        <p class="av-lead">What agents and people changed on the map, newest first. Each change can be undone. ${live ? html`<b>${plural(live, "run")} live now.</b>` : "No run is live now."}</p>
+        <p class="av-lead">What agents and people changed, newest first. Each change can be undone. ${live ? html`<b>${plural(live, "agent")} working now.</b>` : ""}</p>
+        ${undoable
+          ? html`<div class="av-main"><${Button} primary disabled=${busy.has(undoable.id)} onClick=${() => void undo(undoable)}>Undo the last change</${Button}><span class="av-dim">${undoable.header.reason}, ${day(undoable.committed)}</span></div>`
+          : html`<p class="av-lead">Nothing to undo.</p>`}
         <${Filter} label="Show" value=${show} onPick=${setShow} items=${[
-          ["changed", "Changed the map", changed.length],
-          ["all", "All runs", groups.length],
+          ["changed", "Changes", changed.length],
+          ["all", "With agents that changed nothing", groups.length],
         ] as const} />
         ${shown.length === 0
           ? html`<p class="av-lead">Nothing yet. Changes show here as agents and people make them.</p>`
@@ -381,7 +387,7 @@ const activity: Plugin = {
           ${up !== "open" && html`<span class="down" title="The page lost the server. It keeps trying, and catches up when it is back.">✕ Not connected: trying again</span>`}
           <span class="sp"></span>
           ${last &&
-          html`<span class="go" onClick=${() => set.set(KEYS.view, VIEW)} title=${`The newest change, by ${last.header.action}. Open History to see or undo it`}>
+          html`<span class="go" onClick=${() => set.set(KEYS.view, VIEW)} title=${`The newest change, by ${who(last.header.actor)}. Open History to see or undo it`}>
               ${standing(last).mark} ${last.header.reason} · ${t && t.length === 1 ? (t[0]!.title ?? (titles.get(t[0]!.id) || t[0]!.id)) : plural(t?.length ?? 0, "item")} · ${clock(last.committed)}
             </span>`}
         </div>

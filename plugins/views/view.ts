@@ -23,13 +23,15 @@ import type { Id } from "../../spec/common.ts";
 import type { HereDeclare, HereRead, HereSet } from "../../spec/here.ts";
 import { KEYS } from "../../spec/here.ts";
 import type { LoaderTree } from "../../spec/loader.ts";
-import type { SlotArrange, SlotFill, SlotRead } from "../../spec/slot.ts";
+import type { SlotArrange, SlotDeclare, SlotFill, SlotRead } from "../../spec/slot.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 import { sheet } from "../../spec/style.ts";
 import { addUi, Button, Head, MARKS, Page, TOP } from "../../sdk/ui.ts";
 
 /** Where the page keeps the plugin view used last, for Home's main action: this browser's, not the map's. */
 const LAST = "archipelago.views.last";
+/** Home's slot for the first step on a new map, such as connecting an AI tool: while it has a fill, that step leads. */
+export const FIRST_STEP = "views.first";
 const lastUsed = (): string | null => {
   try {
     return localStorage.getItem(LAST);
@@ -71,12 +73,13 @@ const views_: Plugin<Config> = {
   id: "views",
   about: "Pick a view, and the whole page changes to it.",
   category: "views",
-  inject: ["slot.fill", "slot.read", "slot.arrange", "here.declare", "here.read", "here.set", "find.index", "loader.tree"],
+  inject: ["slot.declare", "slot.fill", "slot.read", "slot.arrange", "here.declare", "here.read", "here.set", "find.index", "loader.tree"],
   apply(ctx: Context, config: Config = {}) {
     const read = ctx.get<SlotRead>("slot.read");
     const here = ctx.get<HereRead>("here.read");
     const set = ctx.get<HereSet>("here.set");
     const index = ctx.get<FindIndex>("find.index");
+    ctx.get<SlotDeclare>("slot.declare").declare({ name: FIRST_STEP, merge: "many", doc: "Home's first step on a new map, above its own: while it has a fill, Home's button is plain." });
     ctx.get<HereDeclare>("here.declare").declare({ key: SHOWN, scope: "page", doc: "The view shown: a view item's id, or a kind's (map, field)." });
     const show = shower(here, set, ctx.get<SlotArrange>("slot.arrange"), (err) => ctx.runtime.report(ctx.fiber, err));
     ctx.effect(() => () => show.stop());
@@ -251,14 +254,21 @@ const views_: Plugin<Config> = {
       const added = all.filter((v) => place(v) === "added");
       const plugins = all.find((v) => v.center === "docs/view");
       const next = nextView(added, lastUsed());
+      // The first step on a new map (connect's prompt) leads while it shows: Home's own button steps back.
+      const [, tick] = useState(0);
+      useEffect(() => read.watch(FIRST_STEP, () => tick((x) => x + 1)) as () => void, []);
+      const first = read.fills(FIRST_STEP).length > 0;
+      const Slot = read.Slot;
       if (!next)
         return html`<${Page}>
-          <${Head} title="Home"><p>Nothing here yet. A plugin gives a problem a view of its own: your books, a shop, a project. Add one, or ask your agent to make one for what you work on.</p></${Head}>
-          ${plugins && html`<div class="ui-actions"><${Button} primary onClick=${() => switchTo(plugins)}>Add a plugin</${Button}></div>`}
+          <${Head} title="Home"><p>Nothing here yet. A plugin gives a problem a view of its own: your books, a shop, a project. ${first ? "Connect your AI, then ask it to make one for what you work on." : "Ask your agent to make one for what you work on."}</p></${Head}>
+          <${Slot} name=${FIRST_STEP} />
+          ${plugins && html`<div class="ui-actions"><${Button} primary=${!first} onClick=${() => switchTo(plugins)}>Plugins</${Button}></div>`}
         </${Page}>`;
       return html`<${Page}>
         <${Head} title="Home"><p>Your plugins' views. Each keeps one thing you work on.</p></${Head}>
-        <div class="ui-actions"><${Button} primary onClick=${() => switchTo(next)}>${next.id === lastUsed() ? `Continue in ${next.title}` : `Open ${next.title}`}</${Button}></div>
+        <${Slot} name=${FIRST_STEP} />
+        <div class="ui-actions"><${Button} primary=${!first} onClick=${() => switchTo(next)}>${next.id === lastUsed() ? `Continue in ${next.title}` : `Open ${next.title}`}</${Button}></div>
         ${added.length > 1
           ? html`<div class="vw-cards">${added.map(
               (v) => html`<button class="vw-card" key=${v.id} onClick=${() => switchTo(v)}><b>${v.title}</b>${v.from && plainName(v.from.name) !== v.title ? html`<span>${plainName(v.from.name)}</span>` : null}</button>`,

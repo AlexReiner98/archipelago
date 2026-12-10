@@ -12,7 +12,7 @@ view item ─▶ center (here.view) + settings (here keys) + arrange (slot.arran
 | [pick.ts](pick.ts) | both | The flavour `view`, and the list: home, tabs, sections, search |
 | [apply.ts](apply.ts) | page | Shows a view, taking the last one back |
 | [index.ts](index.ts) | server | Defines the flavour. Injects `types.define` |
-| [view.ts](view.ts) | page | The side list, Home and the page's name. Injects `slot.fill`, `slot.read`, `slot.arrange`, `here.*`, `find.index`, `loader.tree` (read only, for where each view came from) |
+| [view.ts](view.ts) | page | The side list, Home and the page's name; declares `views.first`. Injects `slot.declare`, `slot.fill`, `slot.read`, `slot.arrange`, `here.*`, `find.index`, `loader.tree` (read only, for where each view came from) |
 
 ## A view item
 
@@ -51,8 +51,12 @@ item tagged `home`, else the home kind: `views`, the plugins' views.
   **Back** above them, as a settings screen does. Help is the Guide
   (pick.ts `place`, `HELP`). It folds away like any side.
 - **Home** (`views/home`, the kind `views`): the plugins' views, one card
-  each, as a phone's home screen. With none, it says what a plugin is and
-  how to get one. The top bar holds the page's name, and no picker or
+  each, as a phone's home screen, under one main action (guide/ui.md):
+  **Continue in** the view used last in this browser, else **Open** the
+  first (pick.ts `nextView`). With none, it says what a plugin is and how
+  to get one. A new map's first step leads above it, in the slot
+  `views.first` (the connect plugin's prompt); while that has a fill,
+  Home's own button is plain. The top bar holds the page's name, and no picker or
   search: the side list is the way between views.
 - **Where each view came from** (8 Dec 2026). A plugin's group is named
   in words (`job-search` is "Job search"); the tooltip says "Added by the

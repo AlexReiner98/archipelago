@@ -9,7 +9,10 @@
  *
  * Reads `share.agents`: only the person's own agents.
  *
- * Injects action.invoke, graph.watch, slot.fill.
+ * With none, it leads with `share-agents.empty`: how to connect one, filled by the
+ * connect plugin while the map has had no run.
+ *
+ * Injects action.invoke, graph.watch, slot.declare, slot.fill, slot.read.
  */
 import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
@@ -18,7 +21,7 @@ import type { ActionInvoke, Outcome } from "../../spec/action.ts";
 import type { Id, Json } from "../../spec/common.ts";
 import type { GraphWatch } from "../../spec/graph.ts";
 import type { Level } from "../../spec/share.ts";
-import type { SlotFill } from "../../spec/slot.ts";
+import type { SlotDeclare, SlotFill, SlotRead } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
 import { addUi, Button, Choice, Field, Notice, Page, Row, Status, Toast } from "../../sdk/ui.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
@@ -74,12 +77,14 @@ const view: Plugin = {
   id: "share-agents",
   about: "The agents that work with your rights: what each may do, narrowed or taken back.",
   category: "system",
-  inject: ["action.invoke", "graph.watch", "slot.fill"],
+  inject: ["action.invoke", "graph.watch", "slot.declare", "slot.fill", "slot.read"],
   apply(ctx: Context) {
     const invoke = ctx.get<ActionInvoke>("action.invoke");
     const watch = ctx.get<GraphWatch>("graph.watch");
     const call = (action: string, input: Json, reason: string): Promise<Outcome> =>
       invoke.invoke({ action, input, authority: { of: "human", basis: "chosen in Your agents" }, reason });
+    ctx.get<SlotDeclare>("slot.declare").declare({ name: "share-agents.empty", merge: "many", doc: "Your agents with none: how to connect one." });
+    const { Slot } = ctx.get<SlotRead>("slot.read");
 
     const View = () => {
       const [list, setList] = useState<Agents | string | undefined>();
@@ -167,7 +172,7 @@ const view: Plugin = {
                 </div>
               </${Row}>`;
             })}</div>`
-          : html`<p class="ag-lead">No agent works for you yet. When you connect an AI client to this map, it shows here after its first call, with your rights.</p>`}
+          : html`<p class="ag-lead">No agent works for you yet. When you connect your AI to this map, it shows here after its first call, with your rights.</p><${Slot} name="share-agents.empty" />`}
       </div>${foot}</${Page}>`;
     };
 

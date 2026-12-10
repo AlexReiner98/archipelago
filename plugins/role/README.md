@@ -8,7 +8,7 @@ grant; this plugin makes and changes them.
 | File | Runs | What it is |
 |---|---|---|
 | [index.ts](index.ts) | server | The flavour `role`, its actions, and the admin role. Injects `graph.read`, `action.register`, `action.invoke`, `action.list`, `types.define`, `share.can` |
-| [view.ts](view.ts) | page | The view Roles and rules: make and change roles, their grants and members, and rules. Injects `action.invoke`, `graph.watch`, `types.read`, `slot.fill` |
+| [view.ts](view.ts) | page | The view Roles and rules: make and change roles, their grants and members, and rules. Injects `action.invoke`, `action.list`, `graph.watch`, `types.read`, `slot.fill` |
 
 ## On the map
 
@@ -46,7 +46,9 @@ with how many are in it; opened, its grants in words with Remove, a form
 to grant a level or an action on a kind with one condition, and its
 members with Remove and Add someone; Make the role below. Rules: each rule
 in its own words, on or stopped, with Stop it and Start again; Make the
-rule below. What happened is said at the foot, with Undo. It reads through
+rule below. An action is chosen from a list in words, grouped by plugin
+(`action.list`: each plugin's "Anything in …" for `plugin.*`, then its
+actions by title), never typed by name. What happened is said at the foot, with Undo. It reads through
 `share.roles` and `rule.list`, and only those who may change roles see the
 forms.
 

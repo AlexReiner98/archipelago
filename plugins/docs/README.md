@@ -30,8 +30,12 @@ Assistant, WordPress), and drawn with the shared parts
 ([guide/ui.md](../../guide/ui.md)): a card is a row of one list, its status
 in a word first (`statusOf`: Failed, Waiting, Restart tinted, then On or
 Off as its switch reads it), its name and the line it declares, its switch
-at the end. A filter with counts shows all, on, off, and what needs the
-person when anything does; the search narrows it. Opening a row shows what
+at the end. The list is what needs the person first, then the plugins
+added to this map (a plugin folder the page mounts at `/ext/<name>/` is
+added, `fromRoot`), each named in words; the intro says to ask the agent to
+add another. The parts Archipelago is built from fold under one link at
+the foot, with a filter of all, on and off and a search, as plumbing
+(guide/ui.md, "Useful first"). Opening a row shows what
 it does outside the map, the counts of what it adds, where it came from and
 a link to its page; one row is open at a time.
 

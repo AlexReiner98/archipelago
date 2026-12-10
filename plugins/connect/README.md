@@ -1,8 +1,10 @@
 # connect
 
 The first moments of a new map: what to do until the first run lands.
-Field's empty state shows one card, **Paste this into your AI**: the prompt
-and **Copy prompt**, nothing else. The person pastes it into an AI tool
+Home leads with one card, **Paste this into your AI**: the prompt and
+**Copy prompt**, its one main action (Home's own button steps back while
+the page key `connect.first` is set); Your agents shows it too while it
+has none. The person pastes it into an AI tool
 (Claude Code, Codex, Cursor, Gemini CLI).
 The tool then does the rest itself, asking the person only where they
 choose or approve:
@@ -52,7 +54,7 @@ first run begins ─▶ ◐ First run · <its name>  open ─▶ Harness, on tha
 | [setup.ts](setup.ts) | both | The prompt, the lines it is built from (the MCP line, the local line, the link line) and what a client sends, from where the server is. Plain data |
 | [here.ts](here.ts) | server | The `connection` type, kept so the folders connected through hooks before #129 stay readable. Nothing makes one now |
 | [index.ts](index.ts) | server | `connect.setup`, and `connect.token` when a token action is named. Config below. Injects `action.register`, `types.define` |
-| [view.ts](view.ts) | page | Fills Field's `field.empty`, `over`, and `top` on a guest map. Injects `action.invoke`, `exchange.read`, `exchange.watch`, `here.set`, `slot.fill` |
+| [view.ts](view.ts) | page | Fills Home's `views.first` and Your agents' `share-agents.empty` while `connect.first` is set, `over`, and `top` on a guest map. Injects `action.invoke`, `exchange.read`, `exchange.watch`, `here.declare`, `here.set`, `slot.fill` |
 
 The prompt on the page scrolls in its box, with any token as dots; the copy is the whole text.
 
