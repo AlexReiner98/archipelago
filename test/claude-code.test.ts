@@ -22,6 +22,9 @@ import links from "../plugins/links/index.ts";
 import items from "../plugins/items/index.ts";
 import claim from "../plugins/claim/index.ts";
 import type { ActionInvoke } from "../spec/action.ts";
+import { Refused } from "../spec/common.ts";
+import type { HeaderFor } from "../spec/changeset.ts";
+import type { GraphWatch } from "../spec/graph.ts";
 
 const T = "2026-11-20T15:00:00.000Z";
 const actor = { id: "claude-code", kind: "agent" as const };
@@ -596,5 +599,84 @@ test("a transcript, as numbers: no text, no path; a page at a time (kept for the
     assert.equal(await pageFrom(join(dir, "none.jsonl"), 0), undefined);
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("an app a host names acts as its person: their authority, for them; marked an agent's, or without the app, it is the agent's", async () => {
+  /** A people-only action, as a plugin writes one: refused on an agent's say-so. Its change sets are watched. */
+  const sets: { actor: string; for?: string; of: string; basis?: string; run?: string }[] = [];
+  const people: Plugin = {
+    id: "people",
+    inject: ["action.register", "graph.watch"],
+    apply(ctx) {
+      ctx.get<{ register(d: unknown): void }>("action.register").register({
+        name: "people.decide",
+        title: "Decide",
+        input: { type: "object" },
+        run: async (_input: unknown, call: { authority: { of: string }; write(f: unknown[]): void }) => {
+          if (call.authority.of === "agent") throw new Refused({ code: "people.only", message: "A person decides this.", by: { plugin: "people" } });
+          call.write([["+", "d1", "type", "decision"]]);
+          return {};
+        },
+      });
+      ctx.get<GraphWatch>("graph.watch").watch({ types: ["decision"] }, (c) => {
+        const h = c.header as HeaderFor;
+        sets.push({ actor: h.actor.id, ...(h.for ? { for: h.for.id } : {}), of: h.authority.of, basis: h.authority.basis, run: h.run });
+      });
+    },
+  };
+  const probe: Plugin = { id: "probe", inject: ["exchange.read"], apply() {} };
+  const rt = new Runtime();
+  let port = 0;
+  const modules: Record<string, Plugin> = { "graph.ts": graph, "action.ts": action, "agent.ts": agent, "exchange.ts": exchange, "cc.ts": claudeCode, "probe.ts": probe, "types.ts": types, "mcp.ts": mcpPlugin, "people.ts": people };
+  const loader = new Loader(rt, { base: "mem:/", import: async (url) => ({ default: modules[url.slice(5)]! }) });
+  await loader.apply([
+    { id: "graph", plugin: "graph.ts" },
+    { id: "action", plugin: "action.ts" },
+    { id: "exchange", plugin: "exchange.ts" },
+    { id: "agent", plugin: "agent.ts" },
+    { id: "claude-code", plugin: "cc.ts", config: { port: 0, personHeader: "X-Archipelago-Person", nameHeader: "X-Archipelago-Person-Name", appHeader: "X-Archipelago-App", onListen: (p: number) => (port = p) } },
+    { id: "types", plugin: "types.ts" },
+    { id: "mcp", plugin: "mcp.ts" },
+    { id: "people", plugin: "people.ts" },
+    { id: "probe", plugin: "probe.ts" },
+  ]);
+  try {
+    const pat = { "x-archipelago-person": "acc_pat", "x-archipelago-person-name": "Pat" };
+    const app = { ...pat, "x-archipelago-app": encodeURIComponent("Plan Checker for CAD on DESK-1") };
+    const post = (body: unknown, headers: Record<string, string>) =>
+      fetch(`http://127.0.0.1:${port}/mcp`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+    const open = async (headers: Record<string, string>) =>
+      (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "cad-addin" } } }, headers)).headers.get("mcp-session-id")!;
+    const decide = async (session: string, headers: Record<string, string>) => {
+      const r = await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "do", arguments: { action: "people.decide", input: {}, reason: "Rated" } } }, { ...headers, "mcp-session-id": session });
+      if (r.status !== 200) return { status: r.status };
+      const out = (await r.json()) as any;
+      return { status: 200, ok: !out.result.isError };
+    };
+
+    // The app's call is the person's: accepted, credited to them, the app its actor and named in the basis.
+    const s = await open(app);
+    assert.deepEqual(await decide(s, app), { status: 200, ok: true });
+    assert.deepEqual(sets, [{ actor: "cad-addin:acc_pat", for: "person:acc_pat", of: "human", basis: "Pat used Plan Checker for CAD on DESK-1, which they linked to act as them", run: `mcp-${s}` }]);
+    const runs = (await loader.fiber("probe")!.ctx.get<ExchangeRead>("exchange.read").runs()).items;
+    assert.deepEqual(runs.find((r) => r.run === `mcp-${s}`)?.facts, { harness: "cad-addin", person: "acc_pat", app: "Plan Checker for CAD on DESK-1" });
+
+    // Marked an agent's, the same session's call is the agent's: refused.
+    assert.deepEqual(await decide(s, { ...app, "x-archipelago-authority": "agent" }), { status: 200, ok: false });
+    // Only ever lowers: any other word is refused whole.
+    assert.deepEqual(await decide(s, { ...app, "x-archipelago-authority": "human" }), { status: 400 });
+
+    // The same person's computer (no app header) neither takes up the app's session nor acts as the person.
+    assert.deepEqual(await decide(s, pat), { status: 404 });
+    assert.deepEqual(await decide(s, { ...pat, "x-archipelago-app": encodeURIComponent("another app") }), { status: 404 });
+    const plain = await open(pat);
+    assert.deepEqual(await decide(plain, pat), { status: 200, ok: false });
+    // With no person named, an app header is no one's word.
+    const nobody = await open({ "x-archipelago-app": "checker" });
+    assert.deepEqual(await decide(nobody, { "x-archipelago-app": "checker" }), { status: 200, ok: false });
+    assert.equal(sets.length, 1, "only the app's own call was written");
+  } finally {
+    await loader.apply([]);
   }
 });

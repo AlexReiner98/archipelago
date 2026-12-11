@@ -53,13 +53,17 @@ const mcp: Plugin<McpConfig> = {
      * this plugin, as before.
      */
     const reads = new Map<string, GraphRead>();
+    /** A run as its calls are made: its actor and run, and the person it acts for when an app's call is theirs (`ToolRun.for`). */
+    const metaOf = (run: ToolRun) => ({ [META.actor]: run.actor, [META.run]: run.run, ...(run.for ? { [META.for]: run.for } : {}) });
+    const keyOf = (run: ToolRun) => (run.for ? `${run.run}\n${run.for.id}` : run.run);
     const readAs = (run: ToolRun | undefined): GraphRead => {
       if (!run) return graph;
-      let r = reads.get(run.run);
+      const key = keyOf(run);
+      let r = reads.get(key);
       if (!r) {
         if (reads.size >= 256) reads.clear();
-        r = ctx.intercept({ [META.actor]: run.actor, [META.run]: run.run }).get<GraphRead>("graph.read");
-        reads.set(run.run, r);
+        r = ctx.intercept(metaOf(run)).get<GraphRead>("graph.read");
+        reads.set(key, r);
       }
       return r;
     };
@@ -68,11 +72,12 @@ const mcp: Plugin<McpConfig> = {
     const mays = new Map<string, ActionMay>();
     const mayAs = (run: ToolRun | undefined): ActionMay => {
       if (!run) return may;
-      let m = mays.get(run.run);
+      const key = keyOf(run);
+      let m = mays.get(key);
       if (!m) {
         if (mays.size >= 256) mays.clear();
-        m = ctx.intercept({ [META.actor]: run.actor, [META.run]: run.run }).get<ActionMay>("action.may");
-        mays.set(run.run, m);
+        m = ctx.intercept(metaOf(run)).get<ActionMay>("action.may");
+        mays.set(key, m);
       }
       return m;
     };
@@ -177,7 +182,8 @@ const mcp: Plugin<McpConfig> = {
     await follow();
 
     // ---- The memory surface (spec/memory.md): its descriptions are fixed, the same in every client.
-    const asAgent = (run: ToolRun): Authority => ({ of: "agent", basis: `asked for in run ${run.run}` });
+    // An agent's own judgement, unless the adapter says a person drove the call (an app acting as them: `ToolRun.authority`).
+    const asAgent = (run: ToolRun): Authority => run.authority ?? { of: "agent", basis: `asked for in run ${run.run}` };
     const register = ctx.get<ActionRegister>("action.register");
     const typeInfo = (n: string): TypeInfo | undefined => byType.get(n);
     for (const a of memoryActions({ graph, type: typeInfo })) register.register(a);

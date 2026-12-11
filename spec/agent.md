@@ -141,7 +141,9 @@ from its view acts for the person at the page ([box](box.md)). Then
 change sets it makes keep the agent as `actor` and name the person as
 `for`, are checked against the person's rights, and what they make is the
 person's. A context that names its own actor and no one it acts for acts
-for no one, whatever the call it began in did.
+for no one, whatever the call it began in did. An app a person linked to
+act as them makes its MCP calls the same way (edition 29, proposed,
+[memory](memory.md) "An app that acts as its person").
 
 ```
 begin(run) → reach({places: ["session_start"]}) → …

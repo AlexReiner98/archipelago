@@ -9,7 +9,7 @@
  */
 import type { ActionInvoke } from "../../spec/action.ts";
 import type { AgentRun, Place, RunId } from "../../spec/agent.ts";
-import type { Actor, Dispose, Json } from "../../spec/common.ts";
+import type { Actor, Authority, Dispose, Json } from "../../spec/common.ts";
 
 export const HOST = "mcp.host";
 
@@ -19,6 +19,14 @@ export interface ToolRun {
   actor: Actor;
   agent: AgentRun;
   invoke: ActionInvoke;
+  /**
+   * On whose say-so this call is. Absent: the agent's own judgement (`of: "agent"`). A person's (`of: "human"`)
+   * only when the adapter knows a person is at the client and drove this call: an app a host in front says
+   * acts as its person (plugins/claude-code `appHeader`). Then `for` is that person, and `invoke` acts for them.
+   */
+  authority?: Authority;
+  /** Whom the call is for: the person an app acts as. Its reads and rights are theirs (`caller.as`). */
+  for?: Actor;
   /**
    * Calls another tool this host serves, in the same run: its places are
    * reached and it is recorded, as a call of its own. One at a time, in the

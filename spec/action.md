@@ -123,6 +123,21 @@ run. A plugin can't pass itself off as another or put words in a person's
 mouth through the call. Only the authority and the reason vary call by
 call, so only they are said.
 
+The authority is the caller's word, and a plugin may hold an action to a
+person's (`of: "human"`), refusing an agent's. Over MCP every call is an
+agent's ([memory](memory.md)), but one (edition 29, proposed): an app a
+person drives, which a host in front says they linked to act as them. Its
+calls are the person's: `of: "human"`, for them (`CallerFor.for`), with the
+session's agent as actor, the app named in the basis
+(`<person> used <app>, which they linked to act as them`) and in the run's
+fact `app`. So a people-only action takes them, and the change set says
+both who decided and through which app. The app marks a call an agent's
+(an agent working through it) with the request header
+`x-archipelago-authority: agent`, and then it is the agent's, as any
+other session's. The adapter takes the app only from that host (the Claude
+Code adapter's `appHeader`), only with the person it names, and binds the
+session to it; nothing a client says makes its own token a person's.
+
 ## On a test's word
 
 Edition 11. Some changes are neither a person's word nor an agent's

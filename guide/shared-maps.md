@@ -97,8 +97,7 @@ scripts run `archipelago plugins` (`npm link` in the clone).
 
 ## What isn't here yet
 
-- **A live watch in a box view.** Read again after each action, or on a
-  timer.
+- **A live watch in a box view.** Read again after each action, or on a timer.
 
 ## What the map records
 
@@ -111,6 +110,7 @@ scripts run `archipelago plugins` (`npm link` in the clone).
   it reads and calls back while it answers is for them too, so it sees what
   they see. Work it does on its own, outside any call, is its agent's
   alone: give that agent a role for what it needs then.
+- An action only a person may decide (it refuses `authority.of: "agent"`) is refused to agents over MCP; an app a person linked to act as them reaches it as them, unless it marks a call an agent's (spec [memory](../spec/memory.md), "An app that acts as its person").
 - An action a plugin registers at a distance is credited to whoever calls
   it, with the plugin's id in the change set's header. A host may credit
   what the plugin's own code does to the plugin, on the say of the member
