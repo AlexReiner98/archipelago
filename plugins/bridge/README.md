@@ -50,6 +50,11 @@ on a map's keys and as itself ([sdk/shared.ts](../../sdk/shared.ts)).
   person too and runs as them, and only on a stream that person opened
   (`GET /events` with the same header); `/unwatch` likewise. Tested in
   `test/bridge.test.ts`.
+- **Where the page finds it.** Behind a host, the page asks for the bridge
+  beside its own folder, `../bridge/` from the page ([app/boot.ts](../../app/boot.ts)):
+  `/bridge/` for a page at `/app/`, `/m/<map>/bridge/` for one at
+  `/m/<map>/app/`. So a host can serve several maps on one origin, each at
+  an address of its own, and a person can have them open in several tabs.
 - **Sign-in.** A sign-in plugin ([signin](../signin/README.md)) hands the
   bridge a gate with `bridge.signin` (this plugin's key, not a spec
   contract): `use({ who(req), handle(req, res, path) })`, one at a time, and
