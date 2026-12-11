@@ -2445,6 +2445,14 @@
   "spec/types.ts",
   "test/unload.ts"
  ],
+ "test/ui-widths.test.ts": [
+  "plugins/box/server.ts",
+  "plugins/style/tokens.ts",
+  "sdk/box-ui.ts",
+  "sdk/ui.ts",
+  "spec/box.ts",
+  "spec/style.ts"
+ ],
  "test/ui.test.ts": [
   "sdk/page.ts",
   "sdk/ui.ts",

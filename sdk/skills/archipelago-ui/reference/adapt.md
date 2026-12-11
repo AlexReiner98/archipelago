@@ -4,7 +4,7 @@
 
 Adapt an existing design to a different context: another screen size, device, platform, or use case. The trap is treating adaptation as scaling. The job is rethinking the experience for the new context.
 
-Archipelago's views are web pages: the guide's check looks at 1600 wide and 560 wide, in dark and in light.
+Archipelago's views are web pages: the guide's check looks at 1600 wide and at 560, 400 and 300 wide (a pane docked beside a model), in dark and in light.
 
 ---
 

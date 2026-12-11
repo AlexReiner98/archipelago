@@ -69,7 +69,7 @@ and keys. A difference needs a reason a person would give, or it goes.
 
 ## The parts
 
-Use these; if one doesn't fit, change it in `sdk/ui.ts` for every view.
+Use these; if one doesn't fit, change it in `sdk/ui.ts` for every view. Narrow, they wrap a title rather than cut it, and put a row's status and right side under its text (`test/ui-widths.test.ts`, 300 to 1600 px).
 
 | Part | For |
 |---|---|
@@ -94,8 +94,8 @@ Run it before saying a view is done, on a screenshot, not on the code.
    `plugins try <dir> --seed <state>` fills one from the folder's `try.ts`
    ([SDK](../sdk/README.md#made-up-data)). Loading shows with the network
    slowed (devtools); an error with the server stopped, or a refused action.
-2. Screenshot each at 1600 × 900 and 560 wide, dark and light, in the
-   browser your agent drives (its pane, Playwright), once its words show.
+2. Screenshot each at 1600 × 900 and at 560, 400 and 300 wide, dark and
+   light, in the browser your agent drives (its pane, Playwright), once its words show.
 3. Answer each with yes or no, and write the answers down:
    - Which question does it answer, or which job does it do, in one sentence?
    - Does it look and work like the familiar product you named, with a
@@ -109,7 +109,7 @@ Run it before saying a view is done, on a screenshot, not on the code.
    - Is any border, box, colour or size not a token, or separating nothing?
    - Does every state, empty and error too, say what to do next?
    - Does any click take longer than 0.1 s to show, or the view 1 s?
-   - Other scheme, wide, narrow: centred, nothing overflowing, foot flush?
+   - Other scheme, wide, 300 wide: centred, titles whole, nothing sideways, foot flush?
 4. The task test: give an agent that has never seen the view one task
    ("undo the last invoice"), with only screenshots and clicks. Write
    down its steps. It finds the main action first try, or the view
