@@ -15,7 +15,7 @@ import { alive, mapDir, serverFile } from "../plugins/claude-code/registry.ts";
 import { askFile, onAsked, stopServer } from "../scripts/stop.ts";
 import { core, home, portsFrom, run, served, tmp, up } from "./sdk-run.ts";
 
-portsFrom(5700);
+portsFrom(5600);
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const dir = () => mkdtempSync(join(tmp, "stop-"));

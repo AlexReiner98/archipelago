@@ -279,12 +279,12 @@ export function Status({ tone, children }: { tone: Tone; children: ComponentChil
 export function Row({ status, title, detail, answer, aside, wide, open, flash, onToggle, onKeyDown, children }: { status: ComponentChildren; title: ComponentChildren; detail?: ComponentChildren; answer?: ComponentChildren; aside?: ComponentChildren; wide?: boolean; open?: boolean; flash?: boolean; onToggle?: () => void; onKeyDown?: (e: KeyboardEvent) => void; children?: ComponentChildren }) {
   const key = (e: KeyboardEvent) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onToggle?.());
   return html`<div class=${`ui-row${wide ? " wide" : ""}${open ? " open" : ""}${flash ? " flash" : ""}`} onKeyDown=${open ? onKeyDown : undefined}>
-    <div class="ui-row-head" role="button" tabindex="0" aria-expanded=${!!open} aria-label=${typeof title === "string" ? title : undefined} onClick=${onToggle} onKeyDown=${key}>
+    <div class="ui-row-head" role=${onToggle ? "button" : undefined} tabindex=${onToggle ? "0" : undefined} aria-expanded=${onToggle ? !!open : undefined} aria-label=${typeof title === "string" ? title : undefined} onClick=${onToggle} onKeyDown=${onToggle ? key : undefined}>
       <span><div class="ui-row-title">${title}</div>${detail ? html`<div class="ui-row-detail">${detail}</div>` : null}${answer ? html`<div class="ui-row-said">${answer}</div>` : null}</span>
       <span class="ui-row-answer">${answer}</span>
       <span>${status}</span>
       <span class="ui-row-aside" onClick=${(e: Event) => e.target !== e.currentTarget && e.stopPropagation()}>${aside}</span>
-      <span class="ui-row-fold">${MARKS.fold()}</span>
+      <span class="ui-row-fold">${onToggle ? MARKS.fold() : null}</span>
     </div>
     ${open ? html`<div class="ui-row-body">${children}</div>` : null}
   </div>`;
