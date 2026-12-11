@@ -13,12 +13,15 @@
  * repository's own entry (a map, or `off`), else the default map, which is the switch (`<home>/current`, `npm run map --
  * use <name>`), else none.
  *
+ * A session may also name another map for one call (relay.ts, a tool's
+ * `map` argument); `reachable` lists the maps it can name.
+ *
  * Plain Node, no imports from the repository but the registry.
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, win32 } from "node:path";
-import { currentOf, homeOf, MAP_NAME } from "../plugins/claude-code/registry.ts";
+import { accounts, currentOf, homeOf, MAP_NAME, remoteOf, servedOf } from "../plugins/claude-code/registry.ts";
 
 export const OFF = "off";
 
@@ -137,4 +140,38 @@ export function routeWords(r: Route, repo: string | undefined): string {
     case "none":
       return `${what} reaches no map: no default is set (archipelago use <map> sets one; --here for this repository only)`;
   }
+}
+
+/** A map a session can name for one call: where it is, and, kept here, whether it runs now. */
+export interface Reachable {
+  name: string;
+  where: "here" | "remote" | "account";
+  running?: boolean;
+  title?: string;
+}
+
+const names = (dir: string, json: boolean) => {
+  try {
+    return readdirSync(dir)
+      .map((n) => (json ? (n.endsWith(".json") ? n.slice(0, -5) : "") : n))
+      .filter((n) => MAP_NAME.test(n));
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * The maps this computer can reach, by name: those kept here (running or
+ * not), the remote ones named by hand, and the linked accounts'. Running
+ * first, then by name. Bounded by the folders and files it reads.
+ */
+export function reachable(home = homeOf()): Reachable[] {
+  const rows = new Map<string, Reachable>();
+  for (const name of names(join(home, "maps"), false)) rows.set(name, { name, where: "here", running: !!servedOf(name, home) });
+  // A map served here from a data folder elsewhere still has its registry entry.
+  for (const name of names(join(home, "servers"), true)) if (!rows.has(name) && servedOf(name, home)) rows.set(name, { name, where: "here", running: true });
+  for (const name of names(join(home, "remotes"), true)) if (remoteOf(name, home)) rows.set(name, { name, where: "remote" });
+  for (const a of accounts(home)) for (const m of a.maps) if (MAP_NAME.test(m.name) && !rows.has(m.name)) rows.set(m.name, { name: m.name, where: "account", ...(m.title ? { title: m.title } : {}) });
+  const now = (r: Reachable) => (r.where === "here" && !r.running ? 1 : 0);
+  return [...rows.values()].sort((a, b) => now(a) - now(b) || a.name.localeCompare(b.name));
 }

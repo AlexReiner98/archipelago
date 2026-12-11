@@ -5,7 +5,7 @@
  * proxy), and each analysis payload (analysis.ts), is one line of
  * `<home>/traffic.log`:
  *
- *   { "at", "kind": "mcp", "dir": "out" | "in", "pid", "client", "repo", "map", "to", "method", "tool", "id", "status", "ms", "msg" | "text" | "error" }
+ *   { "at", "kind": "mcp", "dir": "out" | "in", "pid", "client", "repo", "map", "named", "to", "method", "tool", "id", "status", "ms", "msg" | "text" | "error" }
  *   { "at", "kind": "analysis", "map", "to", "payload" }
  *
  * What is logged is what crossed the wire, written whole: a message as it
@@ -42,6 +42,8 @@ export interface McpLine {
   client?: string;
   repo?: string;
   map?: string;
+  /** The call named its map itself (a tool's `map` argument), in place of the session's route. */
+  named?: true;
   /** The map's address. */
   to?: string;
   method?: string;

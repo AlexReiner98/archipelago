@@ -14,14 +14,17 @@ import { after, test } from "node:test";
 import { accountMapOf, accounts, reachOf, serverFile, type Served } from "../plugins/claude-code/registry.ts";
 import { accountFile, forgetAccount, originOf, refreshMaps, saveAccount, startLink, waitLink } from "../relay/accounts.ts";
 import { BEGIN, install, ledger, uninstall, type Env } from "../relay/tools.ts";
-import { folderKey, OFF, readConnections, remoteKey, repoOf, routeOf, routeWords, setRepo } from "../relay/routes.ts";
+import { folderKey, OFF, reachable, readConnections, remoteKey, repoOf, routeOf, routeWords, setRepo } from "../relay/routes.ts";
 import { forget, markSeen, record, seen, sessions, sessionsDir, setSessionMap } from "../relay/sessions.ts";
 import { change, html, servePage, stateOf, trafficOf } from "../relay/page.ts";
 import { append, exchangesOf, tail, trafficLog, trafficSessions, type Line } from "../relay/traffic.ts";
-import { relay } from "../relay/relay.ts";
+import { MAP_ARG, MAPS_TOOL, relay } from "../relay/relay.ts";
 
 const home = mkdtempSync(join(tmpdir(), "archipelago-relay-"));
 after(() => setTimeout(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }), 300).unref());
+
+/** A map's tools as the relay lists them: each given `map`, and the relay's own `maps` after them. */
+const listed = (map: string) => [{ name: `tool-of-${map}`, inputSchema: { type: "object", properties: { map: MAP_ARG } } }, MAPS_TOOL];
 
 const setDefault = (map: string | undefined) => (map ? writeFileSync(join(home, "current"), `${map}\n`) : rmSync(join(home, "current"), { force: true }));
 
@@ -49,6 +52,8 @@ async function adapter(name: string) {
       res.statusCode = 202;
       return res.end();
     }
+    // A tool call says which map answered and the arguments it got.
+    if (body.method === "tools/call") return res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { content: [{ type: "text", text: JSON.stringify({ map: name, args: body.params?.arguments ?? null }) }] } }));
     res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { tools: [{ name: `tool-of-${name}` }] } }));
   });
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
@@ -129,10 +134,10 @@ test("the relay sends a session to its repository's map, follows a change from t
   await r.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" } } });
   await r.handle({ jsonrpc: "2.0", method: "notifications/initialized" });
   assert.deepEqual(sessions(home, () => true), [{ pid: 4242, client: "claude-code", folder: "/home/me/relayed", repo: key, started: sessions(home, () => true)[0]!.started, mcp: { map: "first", id: "first" } }]);
-  assert.deepEqual((await tools(2)).result.tools, [{ name: "tool-of-first" }]);
+  assert.deepEqual((await tools(2)).result.tools, listed("first"));
 
   setRepo(key, "second", home);
-  assert.deepEqual((await tools(3)).result.tools, [{ name: "tool-of-second" }]);
+  assert.deepEqual((await tools(3)).result.tools, listed("second"));
   assert.deepEqual(sessions(home, () => true)[0]!.mcp, { map: "second", id: "second" }, "the session listed is the map's it reaches now");
   assert.deepEqual(sent, [{ jsonrpc: "2.0", method: "notifications/tools/list_changed" }], "the client is told its tools changed");
 
@@ -173,6 +178,78 @@ test("a relay whose map is live says how it starts; one served elsewhere gives n
   assert.doesNotMatch(call.error.message, /npm|archipelago`/);
   f.close();
   rmSync(join(home, "remotes", "faraway.json"));
+});
+
+// ── One call to another map: a tool's `map` argument ──
+
+test("a call that names another map goes to that map alone; the session's route stays, and the log says where it went", async (t) => {
+  const work = await adapter("work-map");
+  const biz = await adapter("biz-map");
+  const key = "github.com/me/two-maps";
+  setRepo(key, "work-map", home);
+  const sent: object[] = [];
+  const r = relay({ send: (m) => sent.push(m), folder: "/home/me/two-maps", repo: { key, root: "/home/me/two-maps" }, home, pid: 7171 });
+  t.after(async () => {
+    r.close();
+    setRepo(key, undefined, home);
+    await work.close();
+    await biz.close();
+  });
+  const init = (await r.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" } } })) as any;
+  assert.match(init.result.instructions ?? "", /any tool takes `map`/);
+  await r.handle({ jsonrpc: "2.0", method: "notifications/initialized" });
+  assert.deepEqual(((await r.handle({ jsonrpc: "2.0", id: 2, method: "tools/list" })) as any).result.tools, listed("work-map"));
+  const call = async (id: number, args: object) => {
+    const out = (await r.handle({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "remember", arguments: args } })) as any;
+    return out.error ? out.error.message : JSON.parse(out.result.content[0].text);
+  };
+
+  // Named: that map, without the argument; the next call without it goes to the route again.
+  assert.deepEqual(await call(3, { title: "a report", map: "biz-map" }), { map: "biz-map", args: { title: "a report" } });
+  assert.deepEqual(await call(4, { title: "a fix" }), { map: "work-map", args: { title: "a fix" } }, "naming no map: the session's own, as before");
+  assert.deepEqual(await call(5, { title: "same", map: "work-map" }), { map: "work-map", args: { title: "same" } }, "its own map, named, is the route's");
+  assert.deepEqual(await call(6, { title: "again", map: "biz-map" }), { map: "biz-map", args: { title: "again" } }, "a second call reuses the map's session");
+  assert.deepEqual(sent, [], "the client's tools didn't change");
+  assert.deepEqual(routeOf(key, home), { map: "work-map", why: "repo" });
+
+  // The log: each call with the map it went to, and whether the call named it.
+  const calls = tail(home).filter((l): l is Extract<Line, { kind: "mcp" }> => l.kind === "mcp" && l.pid === 7171 && l.method === "tools/call" && l.dir === "out");
+  assert.deepEqual(calls.map((l) => [l.map, l.named ?? false, (l.msg as any).params.arguments.map ?? null]), [["biz-map", true, null], ["work-map", false, null], ["work-map", false, null], ["biz-map", true, null]]);
+});
+
+test("a call to a map that isn't running, or isn't a name, says so in words and sends nothing; the maps tool lists what can be named", async (t) => {
+  const work = await adapter("work-two");
+  mkdirSync(join(home, "maps", "kept-asleep"), { recursive: true });
+  const key = "github.com/me/named-wrong";
+  setRepo(key, "work-two", home);
+  const r = relay({ send: () => {}, folder: "/home/me/nw", repo: { key, root: "/home/me/nw" }, home, pid: 7272 });
+  t.after(async () => {
+    r.close();
+    setRepo(key, undefined, home);
+    rmSync(join(home, "maps", "kept-asleep"), { recursive: true, force: true });
+    await work.close();
+  });
+  await r.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" } } });
+  const call = async (id: number, args: object) => ((await r.handle({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "recall", arguments: args } })) as any).error?.message;
+  const before = tail(home).filter((l) => l.kind === "mcp" && l.pid === 7272).length;
+  assert.match(await call(2, { find: "x", map: "kept-asleep" }), /The map kept-asleep isn't running, or this computer can't reach it: the maps tool lists those it can\. Nothing was sent\./);
+  assert.match(await call(3, { find: "x", map: "no-such-map" }), /The map no-such-map isn't running/);
+  assert.match(await call(4, { find: "x", map: "../elsewhere" }), /isn't a map's name/);
+  assert.match(await call(5, { find: "x", map: 7 }), /isn't a map's name/);
+  assert.equal(tail(home).filter((l) => l.kind === "mcp" && l.pid === 7272).length, before, "nothing left the computer");
+
+  const rows = reachable(home);
+  assert.deepEqual(rows.find((m) => m.name === "work-two"), { name: "work-two", where: "here", running: true });
+  assert.deepEqual(rows.find((m) => m.name === "kept-asleep"), { name: "kept-asleep", where: "here", running: false });
+  const words = ((await r.handle({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "maps", arguments: {} } })) as any).result.content[0].text;
+  assert.match(words, /This session: github\.com\/me\/named-wrong reaches map work-two\./);
+  assert.match(words, /- work-two: on this computer, this session's/);
+  assert.match(words, /Kept here, not running \(a call to one says so\): .*kept-asleep/);
+
+  // Off is off: no other map either, and no maps tool.
+  setRepo(key, OFF, home);
+  assert.match(await call(7, { find: "x", map: "work-two" }), /is off: its sessions reach no map.*names no other map either/);
+  assert.deepEqual(((await r.handle({ jsonrpc: "2.0", id: 8, method: "tools/list" })) as any).result.tools, []);
 });
 
 // ── Linking an account by device code, and the tools' entries (#129 step 3) ──
@@ -297,14 +374,14 @@ test("a session's own map comes before its repository's, and the relay follows i
   const r = relay({ send: (m) => sent.push(m), folder: "/home/me/chosen", repo: { key, root: "/home/me/chosen" }, home, pid: 5151 });
   const tools = async (id: number) => ((await r.handle({ jsonrpc: "2.0", id, method: "tools/list" })) as any).result.tools;
   await r.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "codex" } } });
-  assert.deepEqual(await tools(2), [{ name: "tool-of-own-first" }]);
+  assert.deepEqual(await tools(2), listed("own-first"));
   assert.ok(seen(home)[key], "the repository is noted as seen");
   assert.equal(setSessionMap(5151, "own-second", home), true);
-  assert.deepEqual(await tools(3), [{ name: "tool-of-own-second" }]);
+  assert.deepEqual(await tools(3), listed("own-second"));
   assert.deepEqual(routeOf(key, home, "own-second"), { map: "own-second", why: "session" });
   assert.deepEqual(routeOf(key, home, "off"), { why: "off" });
   assert.equal(setSessionMap(5151, undefined, home), true);
-  assert.deepEqual(await tools(4), [{ name: "tool-of-own-first" }]);
+  assert.deepEqual(await tools(4), listed("own-first"));
   assert.equal(sent.length, 2);
   r.close();
   assert.equal(setSessionMap(5151, "own-first", home), false, "a session that ended can't be changed");

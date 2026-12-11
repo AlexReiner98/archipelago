@@ -33,9 +33,9 @@ test("a plugin is tried on an empty map of its own, its action and view work the
 
   // The page is given its view, which imports the SDK the core serves.
   const page = `http://127.0.0.1:${port}`;
-  assert.deepEqual(await (await fetch(`${page}/app/plugins.json`)).json(), [{ id: "pot-plants", plugin: "/ext/pot-plants/view.ts" }]);
+  assert.deepEqual(await (await fetch(`${page}/app/plugins.json`)).json(), [{ id: "pot-plants", plugin: "ext/pot-plants/view.ts" }]);
   const view = await (await fetch(`${page}/ext/pot-plants/view.ts`)).text();
-  assert.match(view, /from "\/sdk\/page\.ts/);
+  assert.match(view, /from "\.\.\/\.\.\/sdk\/page\.ts/);
   assert.doesNotMatch(view, /archipelago\//);
   assert.equal((await fetch(`${page}/sdk/page.ts`)).status, 200);
 

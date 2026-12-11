@@ -4,7 +4,9 @@
  * the browser, no build), and pushes changes for HMR.
  *
  * Each module it serves has its relative imports rewritten to carry the
- * target's version (`./word.ts?v=2`), and its imports recorded in the
+ * target's version (`./word.ts?v=2`), still relative to the module (so a
+ * host may serve the page under a prefix of its own, `/m/<map>/app/`, and
+ * every import stays under it), and its imports recorded in the
  * module graph. When a file changes, the change and every module that
  * imports it get new versions (Algorithm 8), and `/@hmr` tells every page
  * which modules were accepted, at what version. The page's loader then
@@ -82,6 +84,19 @@ export interface DevServer {
  * pages and when a module can't be served. `onUnwatched` is told when the
  * root or a folder isn't watched, and why.
  */
+/**
+ * `to` (a path from the root, with its query) as seen from the module at
+ * `from`: `./` or `../` from `from`'s folder, never rooted.
+ */
+export function besideOf(from: string, to: string): string {
+  const dir = from.split("/").slice(0, -1);
+  const parts = to.split("/");
+  let same = 0;
+  while (same < dir.length && same < parts.length - 1 && dir[same] === parts[same]) same++;
+  const up = dir.length - same;
+  return `${up ? "../".repeat(up) : "./"}${parts.slice(same).join("/")}`;
+}
+
 export async function serve(
   options: {
     port?: number;
@@ -110,7 +125,7 @@ export async function serve(
     const out = code.replace(IMPORT, (_m, lead: string, q: string, spec: string) => {
       const target = spec.startsWith(PACKAGE) ? `/${spec.slice(PACKAGE.length)}` : new URL(spec, `http://x${path}`).pathname;
       deps.add(target);
-      return `${lead}${q}${graph.versioned(target)}${q}`;
+      return `${lead}${q}${besideOf(path, graph.versioned(target))}${q}`;
     });
     graph.setImports(path, deps);
     return out;

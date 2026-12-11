@@ -22,7 +22,7 @@ AI tool ─ stdio ─▶ relay (in the session's folder)
 | [sessions.ts](sessions.ts) | `<home>/sessions/<pid>.json`: one file per session while it runs, with its own map when one was chosen for it and the session that map gave its client (`mcp`: the map and its `Mcp-Session-Id`); a stale one goes when the list is read. `<home>/seen.json`: the repositories a session has run in, and when |
 | [page.ts](page.ts) | The Connections page, served by `archipelago connections` |
 | [analysis.ts](analysis.ts) | Optional analysis: the transcripts of the repositories turned on (`<home>/analysis.json`), filtered here and sent to their map; every payload written to the traffic log first |
-| [relay.ts](relay.ts) | The MCP server: records the session, routes each message through [proxy.ts](../plugins/claude-code/proxy.ts), and logs it and its answer |
+| [relay.ts](relay.ts) | The MCP server: records the session, routes each message through [proxy.ts](../plugins/claude-code/proxy.ts), and logs it and its answer; a call that names another map goes there alone ([below](#another-map-for-one-call)) |
 | [traffic.ts](traffic.ts) | The traffic log, `<home>/traffic.log`: everything sent to a map and everything back, readable by its owner only, bounded and rotated ([below](#the-traffic-log)) |
 | [accounts.ts](accounts.ts) | Linking this computer to an account on a host by device code; the account kept in `<home>/accounts/<host>.json`, readable by its owner only |
 | [tools.ts](tools.ts) | The AI tools found here and the one entry each gets; what was written kept in `<home>/installed.json`, for `disconnect` |
@@ -53,6 +53,29 @@ and whether it came from the repository or the default. For a map on this
 computer it says how to start it (`archipelago`, or `npm run live:start`,
 for `live`; `npm run map -- serve --map <name>` for another); a map served
 elsewhere starts there, so it gives no command.
+
+## Another map, for one call
+
+A session reaches one map by its route, but one call can name another:
+every tool the map lists takes `map`, a map's name, and that call goes to
+that map alone, with the argument taken out. The next call without it goes
+by the route again, and the client's tools don't change. So a session
+working on one map can still write a report to another, with no second
+MCP entry and no change to any setting.
+
+- The relay adds a tool of its own, `maps`: the maps this computer can
+  reach (running here, remote, an account's), which one this session
+  reaches, and those kept here but not running. It is answered by the
+  relay, so it never leaves the computer.
+- A map that isn't running, or that this computer can't reach, is said in
+  words, and nothing is sent. A name that isn't a map's name is refused.
+- Each named map gets its own MCP session, opened with the client's own
+  `initialize`, so the map records the call as it would any other: its
+  own authority and its own change sets. The traffic log writes the map
+  each call went to, and `"named": true` when the call named it.
+- A session whose route is `off` names no other map either, and has no
+  `maps` tool.
+- Naming no map changes nothing: the call goes by the route, as before.
 
 ## Commands
 

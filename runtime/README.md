@@ -110,8 +110,8 @@ names it and lists its entries, paths relative to it:
 ```
 
 - The server's entries come after this repository's; the page's are
-  served at `/ext/<name>/`, listed at `/app/plugins.json`, and added after
-  the page's own. Those the server chooses: `pageTree()` in
+  served at `/ext/<name>/`, listed at `/app/plugins.json` (as `ext/<name>/…`,
+  relative to the page's base), and added after the page's own. Those the server chooses: `pageTree()` in
   [app/tree.ts](../app/tree.ts), listed at `/app/tree.json` (`serve`'s
   `tree`), which [app/boot.ts](../app/boot.ts) starts with. A host leaves a
   page plugin out of that list by id; a server that lists none gets the
@@ -135,7 +135,7 @@ names it and lists its entries, paths relative to it:
 - Its code imports this repository by package name:
   `from "archipelago/spec/graph.ts"`. The Node host resolves it to the
   checkout that serves ([node.ts](node.ts)), and the page server rewrites
-  it to `/spec/graph.ts`: either way the same module this repository's
+  it to that file relative to the module (`../../spec/graph.ts`): either way the same module this repository's
   plugins import, never a second copy. The folder's own `node_modules`
   (`npm install <this checkout>`, which links it) is only for its type
   check and its tests.
@@ -206,3 +206,13 @@ something couldn't. Why one page kept its old version is shown in that page.
   `/test/browser/` for the fixture page, and edit `test/browser/plugins/word.ts`
   to see a hot reload.
 - A change to `runtime/` itself is declined by HMR: restart.
+
+## Under a prefix
+
+Everything the page loads is relative to the page: its plugins to the
+page's base, each module's imports to the module (the page server rewrites
+them so, `./word.ts?v=2`, never `/plugins/word.ts`), and the bridge beside
+the page's folder ([app/boot.ts](../app/boot.ts)). So a host can serve a
+map's page under a prefix of its own, `/m/<map>/app/`, and every request
+the page makes stays under it: one person can have several maps open, one
+per tab, on one origin.

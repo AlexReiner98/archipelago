@@ -41,7 +41,7 @@ test("a shared plugin is tried at a distance: its action, its check and its view
 
   // The page is given its view as a box, from an origin of its own, and no page entry of it.
   const listed = (await (await fetch(`http://127.0.0.1:${port}/app/plugins.json`)).json()) as { id: string; config?: { src?: string } }[];
-  assert.ok(listed.every((e) => !String((e as { plugin?: string }).plugin ?? "").startsWith("/ext/fern-box/")), JSON.stringify(listed));
+  assert.ok(listed.every((e) => !String((e as { plugin?: string }).plugin ?? "").startsWith("ext/fern-box/")), JSON.stringify(listed));
   const html = await fetch(`http://127.0.0.1:${port + 3}/fern-box/box/plants.html`);
   assert.equal(html.status, 200);
   assert.match(html.headers.get("content-security-policy") ?? "", /sandbox allow-scripts/);

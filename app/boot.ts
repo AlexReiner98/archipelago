@@ -3,8 +3,8 @@
  * server chooses (app/page-tree.ts `pageTree`, at `/app/tree.json`). The bridge
  * provides the server's capabilities here; the style, renderer, here, frame, views (the picker),
  * harness, activity, find, command, home (everything on the map in one list), connect (a new map's first step), serving (which map, commit and checkout, in the header), sync (what the map syncs with, in the header), item, docs (the Plugins view), guide (the Guide), graph-scope (how each plugin reads the map) and switch (its on/off switches) plugins make the page. The bridge is two ports above the page
- * (5180 serves the page and 5182 the bridge, 5280 and 5282 for dev), or at
- * `/bridge/` on the page's own origin when a host in front serves both. `host` is on window, so a plugin can be turned
+ * (5180 serves the page and 5182 the bridge, 5280 and 5282 for dev), or
+ * beside the page's own folder (`/bridge/`, or `/m/<map>/bridge/` for a page at `/m/<map>/app/`) when a host in front serves both. `host` is on window, so a plugin can be turned
  * off from the console: `host.loader.edit(t => (t.find(e => e.id === "harness").disabled = true, t))`.
  */
 import type { PageHot } from "../plugins/serving/view.ts";
@@ -14,12 +14,14 @@ import { followFolders } from "./folders.ts";
 import { pageTree } from "./page-tree.ts";
 
 /**
- * Where the bridge is: at `/bridge/` on the page's origin when a host serves
- * both there (it answers `caps`); where the dev server's `/bridge/caps`
- * says (`{ at }`, runtime/serve.ts); else two ports above the page.
+ * Where the bridge is: beside the page's own folder (`../bridge/`, so
+ * `/bridge/` for a page at `/app/`, and `/m/<map>/bridge/` for one a host
+ * serves at `/m/<map>/app/`) when a host serves both (it answers `caps`);
+ * where the dev server's `/bridge/caps` says (`{ at }`, runtime/serve.ts);
+ * else two ports above the page.
  */
 async function bridgeUrl(): Promise<string> {
-  const same = new URL("/bridge/", location.href).href;
+  const same = new URL("../bridge/", location.href).href;
   try {
     const r = await fetch(same + "caps");
     if (r.ok && (r.headers.get("content-type") ?? "").includes("json")) {
@@ -77,7 +79,7 @@ let started: BrowserHost | undefined;
 const bridge = await bridgeUrl();
 const hot: PageHot = {
   folder: (name) => {
-    const at = new URL(`/ext/${name}/`, location.href).href;
+    const at = new URL(`../ext/${name}/`, location.href).href;
     return started?.reloads.state((url) => url.startsWith(at)) ?? { problems: [] };
   },
   watch: (on) => {
