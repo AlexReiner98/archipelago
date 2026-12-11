@@ -69,6 +69,16 @@ rights to (`share.self`, `acts_for`); a plugin given by a member, that
 member and their agents. Nothing more: a reload can't change the source,
 so it can't bring code from anywhere new.
 
+What a reload pins is what was said with `plugins.state`, so only whatever
+runs the map may say it: a map that names its `runner` (the hosted box,
+`agent:box`) refuses `plugins.state` from anyone else (`plugins.runner`).
+Each plugin has one state item, its id fixed by the plugin's
+(`<plugin>_state`): an item written by hand can't pass for it. The state
+item records the source it was said of; given again from another source,
+what was said of the old one (`newest`, `ran`) and its pinned `version`
+are dropped. An agent reads the newest's hash and date, never the commit's
+words: those are the repository author's, not the map's.
+
 ## Undo
 
 Undo takes a change back as any other: the item moves back, and what runs

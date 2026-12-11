@@ -38,6 +38,7 @@ change is in history and undo takes it back.
 | `max` | At most this many given and not taken off. Default 8. |
 | `origins` | The repositories' hosts it takes. Default `https://github.com`. |
 | `help` | Where to read how to make a plugin for this map: a path or an https address. The Add line links it. |
+| `runner` | The actor that runs the map's plugins (the hosted box: `agent:box`). Set, only it may call `plugins.state`, since what it says is what a reload pins. |
 
 A plugin's name is the repository's or the folder's, lowercased, with
 anything but letters, digits and `-` made `-`. One name is one source:
