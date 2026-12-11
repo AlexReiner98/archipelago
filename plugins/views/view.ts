@@ -9,7 +9,8 @@
  *   map (plugins, roles, agents, history): opened, the list shows those
  *   with Back above them, as a settings screen does.
  * - in `center`, as Home: the plugins' views, one card each, and what to
- *   do when there are none (guide/ui.md, "Useful first").
+ *   do when there are none (guide/ui.md, "Useful first"); last, where the
+ *   map takes plugins, a tile to add one (`views.add`).
  *
  * The URL's hash names the view shown, so a link opens it. Home opens when
  * the hash names none. Each view picked is a history entry of its own, so the
@@ -35,6 +36,11 @@ export const FIRST_STEP = "views.first";
  * summary of it on its card (what needs the person, a figure or two). No buttons: the whole card opens the view.
  */
 export const CARD = "views.card";
+/**
+ * Home's slot for the way to add a plugin: a tile after the cards (and under the words when there are none), drawn
+ * as a card (`vw-card vw-card-add`). The plugins plugin fills it where the map takes plugins; elsewhere it is empty.
+ */
+export const ADD = "views.add";
 import type { FindIndex } from "../find/index.ts";
 import { SHOWN, shower } from "./apply.ts";
 import { byHash, byUrl, cardFor, firstView, groups, hashStep, place, plainName, sections, sources, TYPE, views, type Config, type From, type View } from "./pick.ts";
@@ -66,6 +72,9 @@ const STYLE = sheet(`
 .vw-card-from, .vw-card-about { color:var(--dim); font-size:var(--text-s); }
 .vw-card-body { display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-2); }
 .vw-card-body small { color:var(--dim); font-size:var(--text-s); }
+.vw-card-add { border-style:dashed; }
+.vw-card-add .vw-card-head { justify-content:flex-start; align-items:center; gap:var(--space-2); }
+.vw-card-add .vw-card-head svg { width:14px; height:14px; flex:none; }
 `);
 
 const views_: Plugin<Config> = {
@@ -80,6 +89,7 @@ const views_: Plugin<Config> = {
     const index = ctx.get<FindIndex>("find.index");
     ctx.get<SlotDeclare>("slot.declare").declare({ name: FIRST_STEP, merge: "many", doc: "Home's first step on a new map, above the cards: what leads while it shows." });
     ctx.get<SlotDeclare>("slot.declare").declare({ name: CARD, merge: "many", doc: "A view's summary on its Home card: a fill named as the view's center fill, by its plugin. No buttons." });
+    ctx.get<SlotDeclare>("slot.declare").declare({ name: ADD, merge: "many", doc: "Home's way to add a plugin: a tile after the cards, a button with the classes vw-card vw-card-add." });
     ctx.get<HereDeclare>("here.declare").declare({ key: SHOWN, scope: "page", doc: "The view shown: a view item's id, or a kind's (map, field)." });
     const show = shower(here, set, ctx.get<SlotArrange>("slot.arrange"), (err) => ctx.runtime.report(ctx.fiber, err));
     ctx.effect(() => () => show.stop());
@@ -261,7 +271,8 @@ const views_: Plugin<Config> = {
       useEffect(() => {
         const a = read.watch(FIRST_STEP, () => tick((x) => x + 1)) as () => void;
         const b = read.watch(CARD, () => tick((x) => x + 1)) as () => void;
-        return () => (a(), b());
+        const c = read.watch(ADD, () => tick((x) => x + 1)) as () => void;
+        return () => (a(), b(), c());
       }, []);
       const first = read.fills(FIRST_STEP).length > 0;
       const cards = read.fills(CARD);
@@ -270,6 +281,7 @@ const views_: Plugin<Config> = {
         return html`<${Page}>
           <${Head} title="Home"><p>Nothing here yet. A plugin gives a problem a view of its own: your books, a shop, a project. ${first ? "Connect your AI, then ask it to make one for what you work on." : "Ask your agent to make one for what you work on."}</p></${Head}>
           <${Slot} name=${FIRST_STEP} />
+          ${read.fills(ADD).length > 0 && html`<div class="vw-cards"><${Slot} name=${ADD} /></div>`}
         </${Page}>`;
       const card = (v: View) => {
         const Summary = cardFor(v, cards)?.view as unknown as (() => unknown) | undefined;
@@ -283,7 +295,7 @@ const views_: Plugin<Config> = {
       return html`<${Page}>
         <${Head} title="Home"><p>Your plugins' views, and where each stands. Open one to work in it.</p></${Head}>
         <${Slot} name=${FIRST_STEP} />
-        <div class="vw-cards">${added.map(card)}</div>
+        <div class="vw-cards">${added.map(card)}<${Slot} name=${ADD} /></div>
       </${Page}>`;
     };
 

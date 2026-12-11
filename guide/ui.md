@@ -16,8 +16,8 @@ agents change together. So:
 - **A view per problem.** The screens people use daily come from plugins
   made for their problem, never from the core. Home shows each as a card:
   fill `views.card` with where it stands ([how](../plugins/views/README.md)).
-- **Plumbing goes in Settings** (plugins, roles, agents, history), at the
-  foot of the side list beside Help.
+- **Plumbing goes in Settings** (plugins, roles, agents, history), beside
+  Help. Adding a plugin is on Home too (a new view is what Home is for).
 - **One main action per screen**, the next thing to do, so it is plain
   what comes next. Everything on the screen leads to it; when there is
   nothing to do, the screen says so in its place ("Nothing needs you").

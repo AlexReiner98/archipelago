@@ -10,7 +10,7 @@ import { createServer, type Server } from "node:http";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { declaredOf, firmLines, nameFromRepo, readFirm, recalledActions, repoName } from "../sdk/firm.ts";
+import { declaredOf, firmLines, nameFromRepo, nextStep, readFirm, recalledActions, repoName, webAddress } from "../sdk/firm.ts";
 import { home, run, tmp } from "./sdk-run.ts";
 
 const TOKEN = "t-member-1";
@@ -135,4 +135,14 @@ test("a token the map refuses, or none, is said in words a member can act on, an
     if (env !== undefined) process.env.ARCHIPELAGO_TOKEN = env;
   }
   assert.ok(!existsSync(join(home, "maps", "try-firm-ferns")), "no map was made");
+});
+
+test("the next step: where on the firm's map to add the plugin, with the address to paste", () => {
+  assert.equal(webAddress("git@github.com:acme/ferns.git"), "https://github.com/acme/ferns");
+  assert.equal(webAddress("https://github.com/acme/ferns.git\n"), "https://github.com/acme/ferns");
+  assert.equal(webAddress("ssh://git@github.com/acme/ferns"), "https://github.com/acme/ferns");
+  const said = nextStep("https://app.example/", "git@github.com:acme/ferns.git");
+  assert.match(said, /open https:\/\/app\.example, click Add a plugin on Home \(or Settings, then Plugins\), paste https:\/\/github\.com\/acme\/ferns and press Add/);
+  assert.doesNotMatch(said, /\/box/);
+  assert.match(nextStep("https://app.example"), /^next: push this folder to a GitHub repository, then open https:\/\/app\.example/);
 });

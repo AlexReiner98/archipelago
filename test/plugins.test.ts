@@ -15,7 +15,9 @@ import work from "../plugins/work/index.ts";
 import links from "../plugins/links/index.ts";
 import types from "../plugins/types/index.ts";
 import plugins, { sourceOf, type PluginsConfig } from "../plugins/plugins/index.ts";
-import { askFor, goWordsOf, stateOf } from "../plugins/plugins/view.ts";
+import { addFrom, askFor, goWordsOf, PLUGINS_VIEW, stateOf } from "../plugins/plugins/view.ts";
+import { ADD } from "../plugins/views/view.ts";
+import { readFileSync } from "node:fs";
 
 async function boot(config?: PluginsConfig) {
   const rt = new Runtime();
@@ -144,4 +146,16 @@ test("view: each state in a word, and what the Add line asks for", () => {
   assert.match(askFor(["repository"]), /repository's address/);
   assert.match(askFor(["folder"]), /folder/);
   assert.match(askFor(["folder", "repository"]), /or a folder/);
+});
+
+test("Home's Add a plugin tile: words by the kinds the map takes, and it opens the Plugins view", () => {
+  assert.equal(addFrom(["repository"]), "From a GitHub repository");
+  assert.equal(addFrom(["folder"]), "From a folder on this computer");
+  assert.equal(addFrom(["repository", "folder"]), "From a GitHub repository or a folder");
+  // The tile fills Home's slot, and here.view names the docs plugin's center fill, the Plugins view.
+  const view = readFileSync(new URL("../plugins/plugins/view.ts", import.meta.url), "utf8");
+  assert.ok(view.includes(`const HOME_ADD = "${ADD}";`), "the slot Home declares");
+  const docs = readFileSync(new URL("../plugins/docs/view.ts", import.meta.url), "utf8");
+  const [plugin, name] = PLUGINS_VIEW.split("/");
+  assert.ok(docs.includes(`id: "${plugin}",`) && docs.includes(`fill.fill({ slot: "center", name: "${name}", title: "Plugins"`), PLUGINS_VIEW);
 });

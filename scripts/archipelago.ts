@@ -88,7 +88,7 @@ import { parseArgs } from "node:util";
 import { httpEnd, syncMaps, type Report } from "../plugins/sync/run.ts";
 import { forget, FROM_WORDS, readFolder, remember, remembered } from "../runtime/folders.ts";
 import { checkFolder, styleNotes } from "../sdk/check.ts";
-import { firmLines, readFirm, repoOf, TOKEN_ENV } from "../sdk/firm.ts";
+import { firmLines, nextStep, pushesTo, readFirm, repoOf, TOKEN_ENV } from "../sdk/firm.ts";
 import { EXTENDS, newFolder, notEmpty, testsOf, tryData, writeLocal } from "../sdk/folder.ts";
 import { SEED_NAME } from "../sdk/seed.ts";
 import { OFF, readConnections, repoOf as repoAt, routeOf, routeWords, setRepo } from "../relay/routes.ts";
@@ -237,6 +237,7 @@ async function plugin(sub: string, dir: string): Promise<void> {
       const token = process.env[env];
       if (!token) throw new Error(`--firm reads the firm's map with your token: make one on its account page, and set ${env} to it`);
       for (const line of firmLines(values.firm, await readFirm(values.firm, token), name, repoOf(dir))) console.log(line);
+      console.log(nextStep(values.firm, pushesTo(dir)));
       values.shared = true;
     }
     const state = values.seed;

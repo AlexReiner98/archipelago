@@ -154,13 +154,15 @@ test("the one prompt: the AI tool connects itself, then makes a first plugin and
   assert.ok(here.includes(`${NPX} new <name>`), "a plugin is made with the SDK");
   assert.ok(here.includes("plugins add <the plugin's folder> --map work"));
   assert.ok(!here.includes(TOKEN) && !here.includes("custom connector"), "no token, and no chat app reaches this computer");
-  // Behind a host that links computers: the account link, waited for, and the plugin through its box page.
+  // Behind a host that links computers: the account link, waited for, and the plugin added in the map's Plugins view.
   const hosted = setup({ mcp: "https://maps.example/mcp", token: true, tokenAt: "/account/token", host: "https://maps.example/" }).prompt;
   assert.ok(hosted.includes(`Run: ${NPX} connect --host https://maps.example`));
   assert.ok(setup({ mcp: `${DEFAULT_HOST}/mcp`, token: true, host: DEFAULT_HOST }).prompt.includes(`Run: ${NPX} connect
 `), "the default host needs no --host");
   assert.match(hosted, /10 minutes/, "the tool is told the link waits for the person");
-  assert.ok(hosted.includes("https://maps.example/box"));
+  assert.match(hosted, /click "Add a plugin" on Home \(or Settings, then Plugins\), paste the repository's address/);
+  assert.match(hosted, /do plugins\.add with \{ from: <the repository's address> \}/, "a connected agent may add it itself");
+  assert.doesNotMatch(hosted, /\/box\b/, "no /box: it only goes to the Plugins view now");
   assert.match(hosted, /Ask me before you create a GitHub repository/);
   assert.ok(!hosted.includes(TOKEN), "the account link needs no token on the page");
   assert.ok(hosted.includes("custom connector with the address https://maps.example/mcp"), "a chat app is told the connector instead");

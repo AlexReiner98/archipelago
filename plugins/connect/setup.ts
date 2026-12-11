@@ -170,7 +170,8 @@ export function prompt(w: Where): string {
     : host
       ? [
           "Ask me before you create a GitHub repository. Then push the plugin's folder to a new repository named after the plugin.",
-          `Then tell me to connect that repository at ${host}/box (signed in, through the GitHub app), and to reload it there after each push. My map then runs it, sandboxed.`,
+          `Then tell me how to add it, in these words: on my map's page, click "Add a plugin" on Home (or Settings, then Plugins), paste the repository's address (https://github.com/<owner>/<name>) and press Add. A private repository's card then says "Waiting on you": press "Give access on GitHub" once. After each push, press Reload on its card. My map then runs it, sandboxed. If there is no Add there, my map doesn't run plugins: the person who runs it turns that on.`,
+          "In a new session, with the map's tools, you can do this yourself, after asking me: do plugins.add with { from: <the repository's address> }, and plugins.reload with { name } after a push. Giving access on GitHub stays mine.",
         ]
       : ["Ask me how plugins are added to this map: the person who runs it adds them."];
   const steps = (lines: string[]) => lines.map((l) => `- ${l}`).join("\n");
