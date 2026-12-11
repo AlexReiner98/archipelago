@@ -254,9 +254,13 @@ export function holds(folder: Pick<Folder, "dir">): (url: string) => boolean {
 /** Where the page server serves a folder. */
 export const mountOf = (name: string) => `/ext/${name}/`;
 
-/** The page's entries for the folders, each plugin at its rooted URL. */
+/**
+ * The page's entries for the folders, each plugin at its mount, relative to
+ * the page's base (`ext/<name>/…`): so a page a host serves under a prefix
+ * (`/m/<map>/app/`) loads them from that map.
+ */
 export const pageEntries = (folders: Folder[]): Entry[] =>
-  folders.flatMap((f) => f.page.map((e) => (e.plugin ? { ...e, plugin: mountOf(f.name) + e.plugin.replaceAll("\\", "/") } : e)));
+  folders.flatMap((f) => f.page.map((e) => (e.plugin ? { ...e, plugin: mountOf(f.name).slice(1) + e.plugin.replaceAll("\\", "/") } : e)));
 
 /**
  * The page server's mounts: each folder's name to its folder. A folder with

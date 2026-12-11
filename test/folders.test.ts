@@ -29,7 +29,7 @@ const folder = (name: string, manifest: unknown, files: Record<string, string> =
   return dir;
 };
 
-test("a folder's entries: the server's as file URLs, the page's at /ext/<name>/", () => {
+test("a folder's entries: the server's as file URLs, the page's at ext/<name>/, beside the page's base", () => {
   const dir = folder("design", {
     name: "design",
     server: [{ id: "solver", plugin: "solver/map.ts" }],
@@ -38,7 +38,7 @@ test("a folder's entries: the server's as file URLs, the page's at /ext/<name>/"
   const f = readFolder(dir);
   assert.equal(f.name, "design");
   assert.deepEqual(serverEntries([f]), [{ id: "solver", plugin: pathToFileURL(join(dir, "solver/map.ts")).href }]);
-  assert.deepEqual(pageEntries([f]), [{ id: "solver", plugin: "/ext/design/solver/index.ts", config: { a: 1 } }]);
+  assert.deepEqual(pageEntries([f]), [{ id: "solver", plugin: "ext/design/solver/index.ts", config: { a: 1 } }]);
   assert.deepEqual(mounts([f]), { design: f.dir });
 });
 
@@ -87,13 +87,13 @@ test("the page server serves a folder at /ext/<name>/, lists its page entries, a
   const s = await serve({ root, watch: false, mounts: mounts([f]), plugins: pageEntries([f]) });
   try {
     const list = await (await fetch(new URL("app/plugins.json", s.url))).json();
-    assert.deepEqual(list, [{ id: "v", plugin: "/ext/apps/v/view.ts" }]);
+    assert.deepEqual(list, [{ id: "v", plugin: "ext/apps/v/view.ts" }]);
     const view = await fetch(new URL("ext/apps/v/view.ts", s.url));
     assert.equal(view.status, 200);
     const code = await view.text();
     // The package name is served from the root; relative imports stay in the folder; types are stripped.
-    assert.match(code, /from "\/spec\/thing\.ts"/);
-    assert.match(code, /from "\/ext\/apps\/v\/near\.ts"/);
+    assert.match(code, /from "\.\.\/\.\.\/\.\.\/spec\/thing\.ts"/, "the package import, the core's own file, relative to the module");
+    assert.match(code, /from "\.\/near\.ts"/);
     assert.doesNotMatch(code, /: number/);
     assert.equal((await fetch(new URL("spec/thing.ts", s.url))).status, 200);
     assert.equal((await fetch(new URL("ext/apps/..%2F..%2Fsecret.txt", s.url))).status, 403);

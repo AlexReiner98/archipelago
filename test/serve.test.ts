@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { serve } from "../runtime/serve.ts";
+import { besideOf, serve } from "../runtime/serve.ts";
 
 const root = mkdtempSync(join(tmpdir(), "cordis-serve-"));
 mkdirSync(join(root, "plugins"));
@@ -39,7 +39,7 @@ test("serves TypeScript with its types stripped and its imports recorded", async
   assert.equal(res.headers.get("content-type"), "text/javascript");
   const code = await res.text();
   assert.doesNotMatch(code, /: any|: void|import type/);
-  assert.match(code, /from "\/plugins\/word\.ts"/);
+  assert.match(code, /from "\.\/word\.ts"/);
   assert.deepEqual(server.graph.classify(["/plugins/word.ts"], () => false).accepted, new Set(["/plugins/word.ts", "/plugins/provider.ts"]));
 });
 
@@ -56,7 +56,7 @@ test("a change is pushed to pages, and importers then ask for the new version", 
   assert.deepEqual(event.accepted.sort(), ["/plugins/provider.ts", "/plugins/word.ts"]);
   assert.deepEqual(event.versions, { "/plugins/provider.ts": 1, "/plugins/word.ts": 1 });
   const code = await (await fetch(new URL("plugins/provider.ts?v=1", server.url))).text();
-  assert.match(code, /from "\/plugins\/word\.ts\?v=1"/);
+  assert.match(code, /from "\.\/word\.ts\?v=1"/);
   await reader.cancel();
 });
 
@@ -111,7 +111,7 @@ test("a plugin folder's change is pushed by its own address: the helper, and wha
     assert.deepEqual(event.changed, ["/ext/shop/plan.ts"]);
     assert.deepEqual(event.accepted.sort(), ["/ext/shop/plan.ts", "/ext/shop/view.ts"]);
     const v = event.versions["/ext/shop/plan.ts"];
-    assert.match(await get("ext/shop/view.ts"), new RegExp(`"/ext/shop/plan\\.ts\\?v=${v}"`));
+    assert.match(await get("ext/shop/view.ts"), new RegExp(`"\\./plan\\.ts\\?v=${v}"`));
     assert.match(lines.join("\n"), /^page: sent \/ext\/shop\/plan\.ts to 1 open page$/m);
 
     // A page that asked for a module by both addresses hears of both at once.
@@ -175,4 +175,14 @@ test("with watching off, nothing is watched, and a folder that isn't there is sa
   assert.equal(on.unwatched(tmp), undefined);
   await on.close();
   rmSync(tmp, { recursive: true, force: true });
+});
+
+test("a rewritten import stays relative to its module, so a page served under a prefix keeps every import under it", () => {
+  assert.equal(besideOf("/ext/shop/view.ts", "/ext/shop/plan.ts?v=2"), "./plan.ts?v=2");
+  assert.equal(besideOf("/plugins/item/view.ts", "/runtime/core.ts"), "../../runtime/core.ts");
+  assert.equal(besideOf("/app/boot.ts", "/app/page-tree.ts?v=3"), "./page-tree.ts?v=3");
+  assert.equal(besideOf("/plugins/a/b/c.ts", "/plugins/a/d.ts"), "../d.ts");
+  assert.equal(besideOf("/plugins/a.ts", "/node_modules/x/index.js"), "../node_modules/x/index.js");
+  // Resolved from /m/<map>/, it stays under it.
+  assert.equal(new URL(besideOf("/plugins/item/view.ts", "/runtime/core.ts"), "https://h.example.org/m/firm/plugins/item/view.ts").pathname, "/m/firm/runtime/core.ts");
 });

@@ -79,7 +79,7 @@ let started: BrowserHost | undefined;
 const bridge = await bridgeUrl();
 const hot: PageHot = {
   folder: (name) => {
-    const at = new URL(`/ext/${name}/`, location.href).href;
+    const at = new URL(`../ext/${name}/`, location.href).href;
     return started?.reloads.state((url) => url.startsWith(at)) ?? { problems: [] };
   },
   watch: (on) => {
