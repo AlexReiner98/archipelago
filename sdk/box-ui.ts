@@ -88,7 +88,9 @@ export const list = (...rows: Child[]) => el("div", { class: "ui-list" }, ...row
 
 /**
  * One thing in a list: what it is, its status, and its figure or a button on
- * the right. With `onToggle` the whole row opens, with a downward arrow, and
+ * the right; in a narrow list (300 px) the title wraps and the status and the
+ * right side go under the text, and what was chosen (`answer`) shows under
+ * the title. With `onToggle` the whole row opens, with a downward arrow, and
  * `body` shows inside it while `open`; any number may be open at once. A
  * click in `aside` doesn't open the row.
  */
@@ -97,7 +99,7 @@ export function row({ status: s, title, detail, answer, aside, wide = true, open
   const headRow = el(
     "div",
     { class: "ui-row-head", ...(opens ? { role: "button", tabindex: "0", "aria-expanded": String(open), onClick: onToggle, onKeyDown: (e: KeyboardEvent) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onToggle!()) } : {}) },
-    el("span", {}, el("div", { class: "ui-row-title" }, title), detail ? el("div", { class: "ui-row-detail" }, detail) : null),
+    el("span", {}, el("div", { class: "ui-row-title" }, title), detail ? el("div", { class: "ui-row-detail" }, detail) : null, answer ? el("div", { class: "ui-row-said" }, typeof answer === "object" ? answer.cloneNode(true) : answer) : null),
     el("span", { class: "ui-row-answer" }, answer),
     el("span", {}, s),
     el("span", { class: "ui-row-aside", onClick: (e: Event) => e.stopPropagation() }, aside),
