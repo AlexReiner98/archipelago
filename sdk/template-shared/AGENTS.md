@@ -39,6 +39,23 @@ Claude Code finds it there, and any other tool can read it. It is derived
 from impeccable by Paul Bakaus, under Apache 2.0 (its NOTICE.md says
 what changed).
 
+## Putting it on the team's map
+
+Ask the person before you create a GitHub repository. Push this folder to
+one named `my-plugin`: the map names the plugin after its repository.
+Then it goes on the map in one of two ways:
+
+- **The person:** on the map, **Add a plugin** on Home (or **Settings**,
+  then **Plugins**), paste the repository's address, **Add**. Tell them
+  exactly that.
+- **You, if you are connected to the map** (its tools `recall` and `do`):
+  `do` the action `plugins.add` with `{ "from": "https://github.com/<owner>/my-plugin" }`,
+  after asking them. After a push, `plugins.reload` with `{ "name": "my-plugin" }`.
+
+A private repository's card then says "Waiting on you": only the person can
+press **Give access on GitHub**, once. Its card says how it is going
+(Installing, Running, Failed with why).
+
 ## The rest
 
 - Every change to the map goes through the plugin's declared action

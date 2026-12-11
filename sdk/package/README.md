@@ -63,8 +63,10 @@ already has actions of that name. It writes nothing there. Then the plugin
 runs as `try` always runs it: on a map of its own.
 
 To run it on the firm's map: push the folder to a GitHub repository with
-the plugin's name, connect that repository on the firm's `/box` page, and
-reload it there after each push.
+the plugin's name. Then, on the firm's map, click **Add a plugin** on Home
+(or **Settings**, then **Plugins**), paste the repository's address and
+press **Add**. A private repository asks for access once: **Give access on
+GitHub** on its card. After each push, press **Reload** on its card.
 
 ## Where things go
 

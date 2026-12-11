@@ -33,7 +33,9 @@ choose or approve:
    `test` and `try`.
 3. **Puts it on the map**: on this computer, `npm run map -- plugins add
    <folder> --map <map>` (config `map`) and a restart; behind a host, a
-   GitHub repository (asked first) connected on the host's `/box` page.
+   GitHub repository (asked first), added on the map: **Add a plugin** on
+   Home, or Settings, then Plugins (`plugins.add`, which the agent may call
+   itself once connected).
 4. **Says to start a new session**, which sees the map's tools.
 
 Nothing is written into any repository (#129): an AI client reaches a map
@@ -92,7 +94,7 @@ shows it as dots. With no token action, nothing asks for one.
 | `account` | none | On a map behind a host's sign-in: the person's account page, where they sign out. The page then shows "Account" at the end of `top` |
 | `folder` | the checkout the server runs from | Where the local line is run. The live server runs from a worktree of its own, so `live:start` sets it to the checkout live was set up from (`--checkout`, `ARCHIPELAGO_CHECKOUT`) |
 | `remote` | false | Behind a host: no checkout of the person's is here, so the page shows the MCP line only |
-| `host` | none | Behind a host that links computers to accounts (relay/accounts.ts): its address. The prompt connects with `npx -y archipelago-sdk@latest connect --host <host>`, and puts the plugin on the map through `<host>/box` |
+| `host` | none | Behind a host that links computers to accounts (relay/accounts.ts): its address. The prompt connects with `npx -y archipelago-sdk@latest connect --host <host>`, and puts the plugin on the map through its Plugins view (`plugins.add`) |
 | `map` | none | On this computer: the map's name, when it is served by one, for the prompt's `plugins add --map` |
 
 [app/tree.ts](../../app/tree.ts) sets `mcp` from the page's port, `remote`

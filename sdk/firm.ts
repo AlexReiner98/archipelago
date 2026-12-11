@@ -52,8 +52,30 @@ export function repoName(address: string): string | undefined {
 
 /** The name of the repository a folder pushes to (`origin`), or undefined when it has none yet. */
 export function repoOf(dir: string): string | undefined {
+  return repoName(pushesTo(dir) ?? "");
+}
+
+/** Where a folder pushes to (`origin`), as git has it, or undefined when it has none yet. */
+export function pushesTo(dir: string): string | undefined {
   const r = spawnSync("git", ["remote", "get-url", "origin"], { cwd: dir, encoding: "utf8" });
-  return r.status === 0 ? repoName(r.stdout) : undefined;
+  return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : undefined;
+}
+
+/** A repository's address as a browser opens it, the one the map's Add line takes: `git@github.com:o/r.git` is `https://github.com/o/r`. */
+export function webAddress(origin: string): string {
+  const ssh = /^(?:ssh:\/\/)?git@([^:/]+)[:/](.+?)(?:\.git)?\/?$/.exec(origin.trim());
+  if (ssh) return `https://${ssh[1]}/${ssh[2]}`;
+  return origin.trim().replace(/\.git\/?$/, "").replace(/\/+$/, "");
+}
+
+/**
+ * The next step once the plugin is pushed: where on the firm's map to add it, with the address to paste. Before a
+ * push (no `origin`), it says to push first.
+ */
+export function nextStep(address: string, origin?: string): string {
+  const map = address.replace(/\/+$/, "");
+  if (!origin) return `next: push this folder to a GitHub repository, then open ${map}, click Add a plugin on Home (or Settings, then Plugins), paste the repository's address and press Add.`;
+  return `next: once it is pushed, open ${map}, click Add a plugin on Home (or Settings, then Plugins), paste ${webAddress(origin)} and press Add. After each push, press Reload on its card.`;
 }
 
 /**
@@ -171,7 +193,7 @@ export function firmLines(address: string, firm: Firm, name: string, repo?: stri
   const taken = (firm.declared ?? []).filter((a) => a.startsWith(`${name}.`));
   if (taken.length)
     lines.push(
-      `firm: the map declares ${taken.join(", ")} already: a plugin named ${name} runs there now. If it is this one, from your firm's box, a push and Reload on /box replace it; if not, pick another name.`,
+      `firm: the map declares ${taken.join(", ")} already: a plugin named ${name} runs there now. If it is this one, from your firm's box, a push and Reload on its card in the map's Plugins view (Settings, then Plugins) replace it; if not, pick another name.`,
     );
   return lines;
 }

@@ -59,7 +59,8 @@ asks you only where you choose or approve:
    it with `npx archipelago-sdk new`, in a folder you keep code in.
 3. It puts the plugin on your map: added to the map on this computer, or,
    on a hosted map, pushed to a GitHub repository (it asks first) that you
-   connect on the host's `/box` page.
+   add on the map: **Add a plugin** on Home (or **Settings**, then
+   **Plugins**), paste the repository's address, **Add**.
 
 The prompt is plain text: you can follow it by hand too. A chat app
 (claude.ai, ChatGPT), which can't run commands, is told by it to have you

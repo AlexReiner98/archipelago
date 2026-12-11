@@ -87,9 +87,9 @@ A member needs only Node 22.18 or later: the SDK package (`archipelago-sdk`,
    its repository (lowercased, anything but letters, digits and `-` made
    `-`), and its types and actions must start with that name, so name the
    repository as the folder.
-6. On the firm's `/box` page, connect the repository. The host fetches it,
-   installs it and runs it in the firm's box. Reload it there after each
-   push, and take it off there.
+6. On the firm's map, **Add a plugin** on Home: paste the repository's
+   address, **Add** (a private one asks once for **Give access on GitHub**).
+   **Reload** on its card after each push. Agents: `plugins.add { from }`.
 
 With a clone of this repository instead, `npm run map -- plugins new <dir>
 --shared` and `plugins try <dir> --shared` do the same, and the folder's

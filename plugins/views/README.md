@@ -61,6 +61,10 @@ item tagged `home`, else the home kind: `views`, the plugins' views.
   named one view and read as singling it out). A new map's first step
   leads above the cards, in the slot `views.first` (the connect plugin's
   prompt). With no views, it says what a plugin is and how to get one.
+  Last comes the slot `views.add`: where the map takes plugins, the
+  plugins plugin's **Add a plugin** tile, which opens Settings, Plugins,
+  ready to paste a repository's address (11 Dec 2026: a member couldn't
+  find where to add theirs).
   The top bar holds the page's name, and no picker or search: the side
   list is the way between views.
 - **Where each view came from** (8 Dec 2026). A plugin's group is named

@@ -17,6 +17,9 @@ change is in history and undo takes it back.
   person must let it go on, and Reload and Remove (Add again, once taken
   off). The foot says what happened, with Undo. It reads `plugins.list`
   every few seconds while it shows; a map that takes none shows nothing.
+  Where the map takes plugins, it also puts an **Add a plugin** tile last
+  on Home (the views plugin's `views.add`): one click to this line, the
+  cursor in its field, so nobody has to know it is under Settings.
 
 ```js
 // the server's entry, on a host whose box runs repositories
