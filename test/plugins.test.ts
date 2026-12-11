@@ -254,6 +254,7 @@ test("view: each state in a word, and what the Add line asks for", () => {
   assert.deepEqual(stateOf(g({})), { tone: "todo", words: "Waiting" });
   assert.deepEqual(stateOf(g({ state: "installing" })), { tone: "todo", words: "Installing" });
   assert.deepEqual(stateOf(g({ state: "running" })), { tone: "done", words: "Running" });
+  assert.deepEqual(stateOf(g({ state: "running", newer: true })), { tone: "todo", words: "Update available" }, "a newer version needs the person");
   assert.deepEqual(stateOf(g({ state: "failed" })), { tone: "bad", words: "Failed" });
   assert.deepEqual(stateOf(g({ state: "failed", go: "/box/github" })), { tone: "todo", words: "Waiting on you" }, "waiting on a person, not broken");
   assert.deepEqual([goWordsOf(g({ go: "/x" })), goWordsOf(g({ go: "/x", goWords: "Give access on GitHub" }))], ["Let it go on", "Give access on GitHub"]);

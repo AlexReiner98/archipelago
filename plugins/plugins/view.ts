@@ -76,6 +76,7 @@ export function updatesWords(given: readonly Given[]): string | undefined {
 /** A plugin given, in a word and a tone, as the row's status says it. */
 export function stateOf(g: Given): { tone: Tone; words: string } {
   if (!g.on) return { tone: "off", words: "Taken off" };
+  if (g.state === "running" && g.newer) return { tone: "todo", words: "Update available" };
   if (g.state === "running") return { tone: "done", words: "Running" };
   if (g.state === "failed" && g.go) return { tone: "todo", words: "Waiting on you" };
   if (g.state === "failed") return { tone: "bad", words: "Failed" };
@@ -119,7 +120,7 @@ a.pg-top { color:inherit; text-decoration:none; }
 .pg-acts { display:inline-flex; flex-wrap:wrap; gap:var(--space-2); align-items:center; }
 @media (max-width: 40rem) {
   .pg .ui-row.wide > .ui-row-head { grid-template-columns:7.5rem minmax(0, 1fr) 1rem; }
-  .pg .ui-row-aside { grid-column:1 / -1; grid-row:2; text-align:left; }
+  .pg .ui-row-head > .ui-row-aside { grid-area:3 / 1 / 4 / -1; text-align:left; }
   .pg .ui-row-fold { grid-column:3; grid-row:1; }
 }
 .pg a { color:var(--pick); }
@@ -146,6 +147,8 @@ const view: Plugin<PluginsViewConfig> = {
     const set = ctx.get<HereSet>("here.set");
     /** Set by Home's tile: the Plugins view puts the cursor in the address field when it opens. */
     let focusAdd = false;
+    /** The top bar's reads: run again after a change made here, so its mark goes with the update it named. */
+    const reads = new Set<() => void>();
 
     const Given = () => {
       const [page, setPage] = useState<GivenPage | undefined>();
@@ -184,6 +187,7 @@ const view: Plugin<PluginsViewConfig> = {
         if (!out.ok) return setSaid({ text: out.refused.message, bad: true });
         setSaid({ text, ...(out.committed ? { undo: out.committed.id } : {}) });
         again((x) => x + 1);
+        for (const r of reads) r();
       };
       const add = async (source = from.trim()) => {
         if (!source) return setSaid({ text: `${askFor(page.kinds)}, then Add.`, bad: true });
@@ -207,6 +211,7 @@ const view: Plugin<PluginsViewConfig> = {
         const out = await call("history.undo", { change }, "Take back the change just made in the Plugins view");
         setSaid(out.ok ? { text: "Taken back." } : { text: out.refused.message, bad: true });
         again((x) => x + 1);
+        for (const r of reads) r();
       };
 
       /** The one row whose Reload is the screen's primary button: the first with a newer version. */
@@ -281,9 +286,11 @@ const view: Plugin<PluginsViewConfig> = {
             .catch(() => {});
         void read();
         const timer = setInterval(() => document.visibilityState === "visible" && void read(), TOP_EVERY_MS);
+        reads.add(read);
         return () => {
           gone = true;
           clearInterval(timer);
+          reads.delete(read);
         };
       }, []);
       if (!words) return null;
