@@ -23,6 +23,13 @@
  * "Update for compliance" (or "2 plugin updates") on every view, one click
  * to here. The view only reads the map: what runs it checks the source.
  *
+ * A plugin from a repository follows it by default: what runs the map
+ * reloads it to each newer version by itself, so its row says "Updating to
+ * 2222222" for the few seconds that takes, and only a plugin kept on its
+ * version (or one an undo went back from) waits on the person. The row says
+ * which it is under its version ("Updates by itself" or "Kept on this
+ * version"), and one link button switches it (`plugins.follow`).
+ *
  * Where the map takes plugins, Home ends with an "Add a plugin" tile (the
  * views plugin's `views.add`), so the way in is one click from where a
  * person starts, not only under Settings (Alex, 11 Dec 2026: "needs to be
@@ -58,6 +65,7 @@ export const TOP_EVERY_MS = 60_000;
 /** What a plugin with a newer version at its source says of it, in a line; nothing when there is none. */
 export function newerWords(g: Given, now: number = Date.now()): string | undefined {
   if (!g.on || !g.newer || !g.newest) return undefined;
+  if (g.update) return `Updating to ${shortVersion(g.newest.id)}${g.newest.at ? `, from ${ago(g.newest.at, now)}` : ""}`;
   return `A newer version is available: ${shortVersion(g.newest.id)}${g.newest.at ? `, ${ago(g.newest.at, now)}` : ""}`;
 }
 
@@ -66,9 +74,18 @@ export function runsWords(g: Given, now: number = Date.now()): string | undefine
   return g.on && g.runs ? `Version ${shortVersion(g.runs.id)}${g.runs.at ? `, ${ago(g.runs.at, now)}` : ""}` : undefined;
 }
 
+/** Whether it follows its repository, in a few words: nothing for a plugin from a folder. */
+export function followWords(g: Given): string | undefined {
+  if (!g.on || g.follow === undefined) return undefined;
+  return g.follow ? "Updates by itself" : "Kept on this version";
+}
+
+/** A newer version that waits on a person: one kept on its version, or one an undo went back from. */
+const waits = (g: Given) => g.on && !!g.newer && !g.update;
+
 /** What the top bar says when updates wait: "Update for compliance", "2 plugin updates"; nothing when none. */
 export function updatesWords(given: readonly Given[]): string | undefined {
-  const waiting = given.filter((g) => g.on && g.newer);
+  const waiting = given.filter(waits);
   if (!waiting.length) return undefined;
   return waiting.length === 1 ? `Update for ${waiting[0]!.name}` : `${waiting.length} plugin updates`;
 }
@@ -76,6 +93,7 @@ export function updatesWords(given: readonly Given[]): string | undefined {
 /** A plugin given, in a word and a tone, as the row's status says it. */
 export function stateOf(g: Given): { tone: Tone; words: string } {
   if (!g.on) return { tone: "off", words: "Taken off" };
+  if (g.state === "running" && g.update) return { tone: "todo", words: "Updating" };
   if (g.state === "running" && g.newer) return { tone: "todo", words: "Update available" };
   if (g.state === "running") return { tone: "done", words: "Running" };
   if (g.state === "failed" && g.go) return { tone: "todo", words: "Waiting on you" };
@@ -207,6 +225,12 @@ const view: Plugin<PluginsViewConfig> = {
         const o = out.ok ? (out.output as unknown as { from?: string; to?: string }) : {};
         done(out, o.to && o.to !== o.from ? `Updating ${g.name}${o.from ? ` from ${o.from}` : ""} to ${o.to}.` : `Reloading ${g.name}.`);
       };
+      /** Follow its repository, or keep the version that runs. */
+      const follow = async (g: Given, on: boolean) => {
+        setBusy(true);
+        const out = await call(ACTIONS.follow, { name: g.name, follow: on }, on ? `Have ${g.name} update by itself in the Plugins view` : `Keep ${g.name} on the version that runs, in the Plugins view`);
+        done(out, on ? `${g.name} updates by itself from now on.` : `${g.name} stays on this version until you reload it.`);
+      };
       const undo = async (change: string) => {
         const out = await call("history.undo", { change }, "Take back the change just made in the Plugins view");
         setSaid(out.ok ? { text: "Taken back." } : { text: out.refused.message, bad: true });
@@ -215,29 +239,31 @@ const view: Plugin<PluginsViewConfig> = {
       };
 
       /** The one row whose Reload is the screen's primary button: the first with a newer version. */
-      const first = page.items.find((g) => g.on && g.newer)?.id;
+      const first = page.items.find(waits)?.id;
       const row = (g: Given) => {
         const st = stateOf(g);
         const newer = newerWords(g);
         const runs = runsWords(g);
+        const follows = followWords(g);
         const waits = g.on && g.state === "failed" && !!g.go;
         const failed = g.on && g.state === "failed" && !waits;
         return html`<div key=${g.id} data-given=${g.name}><${Row}
           wide
           status=${html`<${Status} tone=${st.tone}>${st.words}</${Status}>`}
           title=${g.name}
-          detail=${html`<span class="pg-from">${g.from}</span>${newer ? html`<div class="pg-newer">${newer}${g.newest?.words ? html`<span> · ${g.newest.words}</span>` : null}</div>` : null}${runs && !newer ? html`<div class="pg-version">${runs}</div>` : null}${g.on && g.detail && g.state !== "running" ? html`<div class=${`pg-detail${failed ? " bad" : ""}`}>${g.detail}</div>` : null}`}
+          detail=${html`<span class="pg-from">${g.from}</span>${newer ? html`<div class="pg-newer">${newer}${g.newest?.words ? html`<span> · ${g.newest.words}</span>` : null}</div>` : null}${(runs && !newer) || follows ? html`<div class="pg-version">${[runs && !newer ? runs : "", follows ?? ""].filter(Boolean).join(" · ")}</div>` : null}${g.on && g.detail && g.state !== "running" ? html`<div class=${`pg-detail${failed ? " bad" : ""}`}>${g.detail}</div>` : null}`}
           aside=${html`<span class="pg-acts">
             ${g.on && g.go ? html`<a class="pg-go" href=${g.go} target="_blank" rel="noopener">${goWordsOf(g)}<span aria-hidden="true"> ↗</span></a>` : null}
             ${g.on
               ? html`<${Button} primary=${g.id === first} link=${g.id !== first} disabled=${busy} onClick=${() => reload(g)}>Reload</${Button}>
+                  ${g.follow !== undefined ? html`<${Button} link disabled=${busy} onClick=${() => follow(g, !g.follow)}>${g.follow ? "Keep this version" : "Update by itself"}</${Button}>` : null}
                   <${Button} link disabled=${busy} onClick=${() => act(g, ACTIONS.remove, "Take off", `Took ${g.name} off. What it added goes with it.`)}>Remove</${Button}>`
               : html`<${Button} link disabled=${busy} onClick=${() => add(g.from)}>Add again</${Button}>`}
           </span>`}
         /></div>`;
       };
       // What needs the person first: those with a newer version waiting.
-      const on = [...page.items.filter((g) => g.on && g.newer), ...page.items.filter((g) => g.on && !g.newer)];
+      const on = [...page.items.filter(waits), ...page.items.filter((g) => g.on && !waits(g))];
       const off = page.items.filter((g) => !g.on);
       return html`<section class="pg">
         <h3>Added to this map<span>${on.length ? `${on.length} running or on the way` : addFrom(page.kinds)}</span></h3>

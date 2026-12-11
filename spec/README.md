@@ -109,13 +109,15 @@ smaller) comes in later steps.
 Edition 21, proposed and not accepted yet (#122), adds plugins given to a
 map from the map itself ([plugins](plugins.md)): each an item of the
 flavour `plugin`, written only by the actions `plugins.add`,
-`plugins.reload` and `plugins.remove`, so each change is in history and
+`plugins.reload`, `plugins.follow` and `plugins.remove`, so each change is in history and
 undo takes it back; whatever runs the map follows the items and says how
 each is going with `plugins.state`. The Plugins view gives a map a plugin
 from a repository or a folder, when it takes any. Each runs a version
 (a commit): whatever runs it says which runs and the newest at the source,
 a reload pins the newest, and undo goes back to the version before
-([plugins](plugins.md), "Versions").
+([plugins](plugins.md), "Versions"). A plugin from a repository follows
+its default branch: whatever runs it reloads it to each newer version by
+itself, unless a person keeps it on its version (`plugins.follow`).
 Edition 20, proposed and not accepted yet (#118), adds roles
 ([share](share.md), "Roles"): items on the map, actors of the flavour
 `role`, whose grants `{ can, on, when }` give their members a level on an

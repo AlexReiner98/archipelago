@@ -33,6 +33,11 @@ export const ACTIONS = {
    * version before. An agent may do it as a person may: whoever may change the plugin's item.
    */
   reload: "plugins.reload",
+  /**
+   * `{ name, follow }` → `Given`: from a repository, follow its default branch (what runs it reloads it to each newer
+   * version by itself, `update`), or stay on the version that runs (pinned as `version`). Undo takes it back.
+   */
+  follow: "plugins.follow",
   /** `{ name }` → `Given`: takes it off; what it added goes with it. */
   remove: "plugins.remove",
   /** `StateInput` → `Given`: whatever runs it says how it is going. */
@@ -92,6 +97,16 @@ export interface Given {
   newest?: Version;
   /** The source has a newer version than the one that runs (or is wanted): a reload fetches it. */
   newer?: boolean;
+  /**
+   * From a repository: it follows its source's default branch (the item has no `follow: false`). What runs it reloads
+   * it to each newer version by itself; false, it stays on its version until a person reloads it.
+   */
+  follow?: boolean;
+  /**
+   * What runs it should reload it now (`plugins.reload`, as itself): it follows, it is on, the source has a newer
+   * version not older than the one that runs, and no undo went back from that version (`passed`).
+   */
+  update?: boolean;
 }
 
 /** `plugins.state`'s input: for one generation; a word for an older one is refused. */
@@ -120,5 +135,6 @@ export interface GivenPage {
 /** The plugins vocabulary, edition 21. */
 export const terms: Term[] = [
   { term: "plugin given", doc: "A plugin the map was given from the map itself, from a folder or a repository: an item of the flavour plugin, which whatever runs the map follows.", since: 21 },
+  { term: "follow", doc: "A plugin given from a repository follows its default branch: what runs the map reloads it to each newer version by itself, unless a person keeps it on its version.", since: 21 },
   { term: "plugin version", doc: "One version of a plugin given's code, a repository's commit: the one that runs, the newest at its source, and the one a reload pinned it to.", since: 21 },
 ];
