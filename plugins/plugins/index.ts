@@ -15,7 +15,7 @@ import type { Fact } from "../../spec/changeset.ts";
 import type { Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
 import { LIMIT_MAX, type GraphRead, type Item } from "../../spec/graph.ts";
-import { ACTIONS, FLAVOUR, PLUGIN_NAME, STATES, type Given, type GivenPage, type Kind, type State, type StateInput } from "../../spec/plugins.ts";
+import { ACTIONS, FLAVOUR, PLUGIN_NAME, shortVersion, STATES, VERSION_ID, type Given, type GivenPage, type Kind, type State, type StateInput, type Version } from "../../spec/plugins.ts";
 import type { FlavourDef, TypesDefine } from "../../spec/types.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 
@@ -29,6 +29,7 @@ export const PLUGIN_DEF: FlavourDef = {
     source: { kind: "text", doc: "The folder or the repository's address it comes from (not `from`, which makes an item a link)." },
     by: { kind: "text", doc: "Who gave it: an actor id." },
     generation: { kind: "number", doc: "One more at every add and reload." },
+    version: { kind: "text", doc: "The version a reload pinned it to: what runs it fetches this one. Absent, the version it ran at this generation, else the newest." },
   },
 };
 
@@ -47,8 +48,29 @@ export const STATE_DEF: FlavourDef = {
     detail: { kind: "text", doc: "Why, in words." },
     go: { kind: "text", doc: "Where a person goes to let it go on." },
     goWords: { kind: "text", doc: "What the way on is called, as the view's button says it." },
+    runs: { kind: "json", doc: "The version that runs for this generation: { id, at?, words? }." },
+    newest: { kind: "json", doc: "The newest version at its source, as last checked: { id, at?, words? }." },
+    ran: { kind: "json", doc: "The version that ran at each recent generation, by generation: an undo back to one fetches it again." },
   },
 };
+
+/** How many generations `ran` remembers. */
+export const RAN_MAX = 20;
+
+/** A version as a plugin's state may hold it, or nothing: an id that isn't a commit's hash is dropped. */
+export function versionOf(v: unknown): Version | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const o = v as Record<string, unknown>;
+  const id = typeof o.id === "string" ? o.id.toLowerCase() : "";
+  if (!VERSION_ID.test(id)) return undefined;
+  const at = typeof o.at === "string" && !Number.isNaN(Date.parse(o.at)) ? new Date(o.at).toISOString() : undefined;
+  const words = typeof o.words === "string" ? o.words.split("\n")[0]!.trim().slice(0, 120) || undefined : undefined;
+  return { id, ...(at ? { at } : {}), ...(words ? { words } : {}) };
+}
+
+/** The versions said to have run, by generation: only well-formed ones. */
+const ranOf = (v: unknown): Record<string, string> =>
+  v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([k, id]) => /^\d+$/.test(k) && typeof id === "string" && VERSION_ID.test(id))) as Record<string, string> : {};
 
 /** How many plugins a map runs at most, when its config doesn't say. */
 export const MAX_DEFAULT = 8;
@@ -103,6 +125,15 @@ export function sourceOf(raw: string, kinds: readonly Kind[], origins: readonly 
 
 /** An item read as a plugin given, with what was said of its generation (its `plugin-state` item). */
 export function givenOf(item: Item, said?: Item): Given {
+  const generation = typeof item.fields.generation === "number" ? item.fields.generation : 0;
+  const version = typeof item.fields.version === "string" && VERSION_ID.test(item.fields.version) ? item.fields.version : undefined;
+  // What runs it and the newest are said for a generation, but the newest holds across generations: the source's.
+  const sameGen = !!said && said.fields.generation === generation;
+  const runs = sameGen ? versionOf(said!.fields.runs) : undefined;
+  const newest = said ? versionOf(said.fields.newest) : undefined;
+  const want = version ?? (said ? ranOf(said.fields.ran)[String(generation)] : undefined);
+  const now = runs?.id ?? want;
+  const newer = !!newest && item.fields.status !== "superseded" && !!now && newest.id !== now;
   const f: Record<string, Json | undefined> = { ...item.fields, ...(said && said.fields.generation === item.fields.generation ? { state: said.fields.state, detail: said.fields.detail, go: said.fields.go, goWords: said.fields.goWords } : { state: undefined, detail: undefined, go: undefined, goWords: undefined }) };
   const from = String(f.source ?? "");
   return {
@@ -116,6 +147,11 @@ export function givenOf(item: Item, said?: Item): Given {
     ...(STATES.includes(f.state as State) ? { state: f.state as State } : {}),
     ...(typeof f.detail === "string" && f.detail ? { detail: f.detail } : {}),
     ...(typeof f.go === "string" && f.go ? { go: f.go, ...(typeof f.goWords === "string" && f.goWords ? { goWords: f.goWords } : {}) } : {}),
+    ...(version ? { version } : {}),
+    ...(want ? { want } : {}),
+    ...(runs ? { runs } : {}),
+    ...(newest ? { newest } : {}),
+    ...(newer ? { newer } : {}),
   };
 }
 
@@ -161,6 +197,12 @@ const plugins: Plugin<PluginsConfig> = {
       return item ?? refuse("unknown", `No plugin named ${name} was given to this map.`);
     };
     const NAME: JsonSchema = { type: "object", properties: { name: { type: "string" } }, required: ["name"], additionalProperties: false };
+    const VERSION: JsonSchema = {
+      type: "object",
+      properties: { id: { type: "string", description: "A commit's full hash." }, at: { type: "string", description: "When it was made, ISO 8601." }, words: { type: "string", description: "Its first line." } },
+      required: ["id"],
+      additionalProperties: false,
+    };
 
     register.register({
       name: ACTIONS.add,
@@ -190,16 +232,28 @@ const plugins: Plugin<PluginsConfig> = {
       },
     });
 
+    /** What was said of a plugin item: its `plugin-state` item. */
+    const saidOf = async (item: Item): Promise<Item | undefined> => (await all(STATE_FLAVOUR)).find((i) => i.fields.plugin === item.id);
+
     register.register({
       name: ACTIONS.reload,
-      title: "Fetch a plugin given to the map again, and start it again",
+      title: "Update a plugin given to the map to its newest version, and start it again",
+      doc:
+        "From the source it was given from, never another: it takes the newest version what runs it found there (plugins.list's newest), " +
+        "or fetches it again when none was found. Undo goes back to the version before. Agents may, as people may.",
       input: NAME,
       async run(input: { name: string }, call: ActionContext) {
         const item = await named(input.name);
         if (item.fields.status === "superseded") return refuse("off", `${input.name} is taken off: add it again.`);
-        const generation = (typeof item.fields.generation === "number" ? item.fields.generation : 0) + 1;
-        call.write(move(item.id, "generation", item.fields.generation, generation));
-        return givenOf({ ...item, fields: { ...item.fields, generation } }) as unknown as Json;
+        const said = await saidOf(item);
+        const was = givenOf(item, said);
+        const generation = was.generation + 1;
+        const to = was.newest?.id;
+        // Only the version and the generation move: the source, its name and who gave it stay as they are.
+        call.write([...move(item.id, "version", item.fields.version, to ?? item.fields.version), ...move(item.id, "generation", item.fields.generation, generation)]);
+        const fields = { ...item.fields, generation, ...(to ? { version: to } : {}) };
+        const from = was.runs?.id ?? was.want;
+        return { ...givenOf({ ...item, fields }, said), ...(from ? { from: shortVersion(from) } : {}), ...(to ? { to: shortVersion(to) } : {}) } as unknown as Json;
       },
     });
 
@@ -229,6 +283,8 @@ const plugins: Plugin<PluginsConfig> = {
           detail: { type: "string" },
           go: { type: "string" },
           goWords: { type: "string" },
+          runs: VERSION,
+          newest: VERSION,
         },
         required: ["name", "generation", "state"],
         additionalProperties: false,
@@ -240,8 +296,15 @@ const plugins: Plugin<PluginsConfig> = {
         const go = input.go && /^(https?:\/\/|\/)/.test(input.go) ? input.go : undefined;
         const goWords = go && input.goWords ? input.goWords.trim().slice(0, 60) || undefined : undefined;
         // Said on an item of its own, never on the plugin's: an add can be undone after its plugin started.
-        const had = (await all(STATE_FLAVOUR)).find((i) => i.fields.plugin === item.id);
-        const now: Record<string, Json | undefined> = { generation: input.generation, state: input.state, detail, go, goWords };
+        const had = await saidOf(item);
+        const runs = versionOf(input.runs);
+        // The newest is the source's, not the generation's: kept when this word doesn't say it.
+        const newest = input.newest !== undefined ? versionOf(input.newest) : versionOf(had?.fields.newest);
+        // What ran at each generation, the last RAN_MAX of them: an undo back to a generation fetches it again.
+        const ranWas = ranOf(had?.fields.ran);
+        const ranNow = runs ? Object.fromEntries(Object.entries({ ...ranWas, [String(input.generation)]: runs.id }).sort(([a], [b]) => Number(b) - Number(a)).slice(0, RAN_MAX)) : ranWas;
+        const ran = Object.keys(ranNow).length ? ranNow : undefined;
+        const now: Record<string, Json | undefined> = { generation: input.generation, state: input.state, detail, go, goWords, runs: runs as Json | undefined, newest: newest as Json | undefined, ran };
         if (had) call.write(Object.entries(now).flatMap(([k, v]) => move(had.id, k, had.fields[k], v)));
         else {
           const id = newId();

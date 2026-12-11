@@ -6,16 +6,22 @@ an item of the flavour `plugin`, written only by its actions, so every
 change is in history and undo takes it back.
 
 - [index.ts](index.ts), the server side (`plugins`): the flavour and the
-  actions `plugins.add { from }`, `plugins.reload { name }`,
+  actions `plugins.add { from }`, `plugins.reload { name }` (to the
+  newest version found at its source, pinned; undo goes back),
   `plugins.remove { name }`, `plugins.state { name, generation, state,
-  detail?, go? }` and `plugins.list { limit?, after? }` (writes nothing).
+  detail?, go?, runs?, newest? }` and `plugins.list { limit?, after? }`
+  (writes nothing; each with `runs`, `newest`, `newer`, `want`).
   It runs nothing itself: whatever runs the map follows the items, and the
   kinds it takes are this entry's config.
 - [view.ts](view.ts), the page side: a fill of the Plugins view's
   `docs.top`, before the cards. One line to give a repository's address or
   a folder, then each plugin given with how it is going, a link where a
   person must let it go on, and Reload and Remove (Add again, once taken
-  off). The foot says what happened, with Undo. It reads `plugins.list`
+  off). One whose source has a newer version says so, "A newer version is
+  available: 2222222, 3 h ago", is listed first, and its Reload is the
+  view's primary button; the top bar says "Update for <name>" on every
+  view, one click to here. The foot says what happened ("Updating x from
+  1111111 to 2222222"), with Undo. It reads `plugins.list`
   every few seconds while it shows; a map that takes none shows nothing.
   Where the map takes plugins, it also puts an **Add a plugin** tile last
   on Home (the views plugin's `views.add`): one click to this line, the
@@ -50,6 +56,18 @@ This repository has nothing that follows the items: a map of one's own
 still adds a folder with `npm run map -- plugins add <dir>`. The hosted
 server's plugin box follows them, for repositories.
 
+Versions ([spec](../../spec/plugins.md#versions)): what runs the map says
+which commit runs (`runs`) and the newest at the source (`newest`). A
+reload pins the item's `version` to the newest and moves the generation;
+nothing else. What runs it fetches `want`, the pin, else what ran at that
+generation (`ran`, on the state item), so undoing a reload fetches the
+version before. A version is a commit's hash (`VERSION_ID`): anything else
+said is dropped. An agent reloads as a person does, with the rights it was
+lent: the owner's AI clients may, an agent lent nothing doesn't see it.
+
 Tested in `test/plugins.test.ts`, with the schema plugin as on a map: the sources, each action and refusal,
 state for the current generation only, and undo of an add after it
-started, of a remove and of a reload.
+started, of a remove and of a reload; a reload to the newest version and
+its undo back to the one before; no source or version in a reload's input;
+an agent's reload on a shared map (the owner's agent, and one lent
+nothing); the view's words and the `plugins` tool's lines.

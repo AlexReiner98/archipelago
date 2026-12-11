@@ -16,6 +16,13 @@
  * map that takes none (no `kinds`, or no plugins plugin on the server)
  * shows nothing.
  *
+ * When a plugin's source has a newer version than the one that runs (what
+ * runs the map checks now and then and says so, `newest`), its row says it
+ * plainly, "A newer version is available: 2222222, 3 h ago", is listed
+ * first, and its Reload is the view's primary button; the top bar says
+ * "Update for compliance" (or "2 plugin updates") on every view, one click
+ * to here. The view only reads the map: what runs it checks the source.
+ *
  * Where the map takes plugins, Home ends with an "Add a plugin" tile (the
  * views plugin's `views.add`), so the way in is one click from where a
  * person starts, not only under Settings (Alex, 11 Dec 2026: "needs to be
@@ -28,10 +35,11 @@ import type { ActionInvoke, Outcome } from "../../spec/action.ts";
 import type { Json } from "../../spec/common.ts";
 import type { HereSet } from "../../spec/here.ts";
 import { KEYS } from "../../spec/here.ts";
-import { ACTIONS, type Given, type GivenPage, type Kind } from "../../spec/plugins.ts";
+import { ACTIONS, shortVersion, type Given, type GivenPage, type Kind } from "../../spec/plugins.ts";
 import type { SlotFill } from "../../spec/slot.ts";
 import { sheet } from "../../spec/style.ts";
-import { addUi, Button, Row, Status, Toast, type Tone } from "../../sdk/ui.ts";
+import { addUi, Button, Row, Status, Toast, TopItem, type Tone } from "../../sdk/ui.ts";
+import { ago } from "../docs/cards.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 
 const html: (s: TemplateStringsArray, ...v: unknown[]) => any = (htm as unknown as { bind(f: typeof h): any }).bind(h);
@@ -44,6 +52,26 @@ const HOME_ADD = "views.add";
 export const PLUGINS_VIEW = "docs/view";
 /** How often it reads again while it shows, ms. */
 export const EVERY_MS = 3000;
+/** How often the top bar reads whether an update waits, ms: the map's own items, never the source. */
+export const TOP_EVERY_MS = 60_000;
+
+/** What a plugin with a newer version at its source says of it, in a line; nothing when there is none. */
+export function newerWords(g: Given, now: number = Date.now()): string | undefined {
+  if (!g.on || !g.newer || !g.newest) return undefined;
+  return `A newer version is available: ${shortVersion(g.newest.id)}${g.newest.at ? `, ${ago(g.newest.at, now)}` : ""}`;
+}
+
+/** The version that runs, in a line: "Version 1111111, 3 days ago". */
+export function runsWords(g: Given, now: number = Date.now()): string | undefined {
+  return g.on && g.runs ? `Version ${shortVersion(g.runs.id)}${g.runs.at ? `, ${ago(g.runs.at, now)}` : ""}` : undefined;
+}
+
+/** What the top bar says when updates wait: "Update for compliance", "2 plugin updates"; nothing when none. */
+export function updatesWords(given: readonly Given[]): string | undefined {
+  const waiting = given.filter((g) => g.on && g.newer);
+  if (!waiting.length) return undefined;
+  return waiting.length === 1 ? `Update for ${waiting[0]!.name}` : `${waiting.length} plugin updates`;
+}
 
 /** A plugin given, in a word and a tone, as the row's status says it. */
 export function stateOf(g: Given): { tone: Tone; words: string } {
@@ -82,6 +110,10 @@ const SHEET = sheet(`
 .pg-add input { font:inherit; padding:var(--space-3) var(--space-4); border:1px solid var(--control-line); border-radius:var(--radius-control); background:var(--control); color:var(--control-fg); flex:1 1 22rem; min-width:0; box-sizing:border-box; }
 .pg-add input::placeholder { color:var(--dim); }
 .pg-from { font-family:var(--mono); font-size:var(--text-s); color:var(--dim); overflow-wrap:anywhere; }
+.pg-version { font-size:var(--text-s); color:var(--dim); }
+.pg-newer { font-size:var(--text-s); font-weight:var(--bold); }
+.pg-newer span { font-weight:normal; color:var(--dim); }
+a.pg-top { color:inherit; text-decoration:none; }
 .pg-detail { white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--text-s); color:var(--dim); max-height:10em; overflow:auto; }
 .pg-detail.bad { color:var(--failed); }
 .pg-acts { display:inline-flex; flex-wrap:wrap; gap:var(--space-2); align-items:center; }
@@ -164,37 +196,49 @@ const view: Plugin<PluginsViewConfig> = {
         setBusy(true);
         done(await call(action, { name: g.name }, `${verb} ${g.name} in the Plugins view`), text);
       };
+      /** Reload, said as what it did: to which version, from which. */
+      const reload = async (g: Given) => {
+        setBusy(true);
+        const out = await call(ACTIONS.reload, { name: g.name }, `Reload ${g.name} in the Plugins view${g.newer && g.newest ? `, to ${shortVersion(g.newest.id)}` : ""}`);
+        const o = out.ok ? (out.output as unknown as { from?: string; to?: string }) : {};
+        done(out, o.to && o.to !== o.from ? `Updating ${g.name}${o.from ? ` from ${o.from}` : ""} to ${o.to}.` : `Reloading ${g.name}.`);
+      };
       const undo = async (change: string) => {
         const out = await call("history.undo", { change }, "Take back the change just made in the Plugins view");
         setSaid(out.ok ? { text: "Taken back." } : { text: out.refused.message, bad: true });
         again((x) => x + 1);
       };
 
+      /** The one row whose Reload is the screen's primary button: the first with a newer version. */
+      const first = page.items.find((g) => g.on && g.newer)?.id;
       const row = (g: Given) => {
         const st = stateOf(g);
+        const newer = newerWords(g);
+        const runs = runsWords(g);
         const waits = g.on && g.state === "failed" && !!g.go;
         const failed = g.on && g.state === "failed" && !waits;
         return html`<div key=${g.id} data-given=${g.name}><${Row}
           wide
           status=${html`<${Status} tone=${st.tone}>${st.words}</${Status}>`}
           title=${g.name}
-          detail=${html`<span class="pg-from">${g.from}</span>${g.on && g.detail && g.state !== "running" ? html`<div class=${`pg-detail${failed ? " bad" : ""}`}>${g.detail}</div>` : null}`}
+          detail=${html`<span class="pg-from">${g.from}</span>${newer ? html`<div class="pg-newer">${newer}${g.newest?.words ? html`<span> · ${g.newest.words}</span>` : null}</div>` : null}${runs && !newer ? html`<div class="pg-version">${runs}</div>` : null}${g.on && g.detail && g.state !== "running" ? html`<div class=${`pg-detail${failed ? " bad" : ""}`}>${g.detail}</div>` : null}`}
           aside=${html`<span class="pg-acts">
             ${g.on && g.go ? html`<a class="pg-go" href=${g.go} target="_blank" rel="noopener">${goWordsOf(g)}<span aria-hidden="true"> ↗</span></a>` : null}
             ${g.on
-              ? html`<${Button} link disabled=${busy} onClick=${() => act(g, ACTIONS.reload, "Reload", `Reloading ${g.name}.`)}>Reload</${Button}>
+              ? html`<${Button} primary=${g.id === first} link=${g.id !== first} disabled=${busy} onClick=${() => reload(g)}>Reload</${Button}>
                   <${Button} link disabled=${busy} onClick=${() => act(g, ACTIONS.remove, "Take off", `Took ${g.name} off. What it added goes with it.`)}>Remove</${Button}>`
               : html`<${Button} link disabled=${busy} onClick=${() => add(g.from)}>Add again</${Button}>`}
           </span>`}
         /></div>`;
       };
-      const on = page.items.filter((g) => g.on);
+      // What needs the person first: those with a newer version waiting.
+      const on = [...page.items.filter((g) => g.on && g.newer), ...page.items.filter((g) => g.on && !g.newer)];
       const off = page.items.filter((g) => !g.on);
       return html`<section class="pg">
         <h3>Added to this map<span>${on.length ? `${on.length} running or on the way` : addFrom(page.kinds)}</span></h3>
         <div class="pg-add">
           <input ref=${field} aria-label="Add a plugin" placeholder=${askFor(page.kinds)} value=${from} onInput=${(e: any) => setFrom(e.currentTarget.value)} onKeyDown=${(e: KeyboardEvent) => e.key === "Enter" && void add()} />
-          <${Button} primary disabled=${busy} onClick=${() => add()}>Add</${Button}>
+          <${Button} primary=${!first} disabled=${busy} onClick=${() => add()}>Add</${Button}>
           ${page.help ? html`<a href=${page.help}>How to make one</a>` : null}
         </div>
         ${page.items.length > 0 && html`<div class="ui-list">${[...on, ...off].map(row)}</div>`}
@@ -226,7 +270,29 @@ const view: Plugin<PluginsViewConfig> = {
       </button>`;
     };
 
+    /** The top bar, on every view: a mark when a plugin's source has a newer version, one click to the Plugins view. */
+    const Updates = () => {
+      const [words, setWords] = useState<string | undefined>();
+      useEffect(() => {
+        let gone = false;
+        const read = () =>
+          call(ACTIONS.list, {}, "See whether a plugin has a newer version")
+            .then((out) => !gone && setWords(out.ok ? updatesWords((out.output as unknown as GivenPage).items) : undefined))
+            .catch(() => {});
+        void read();
+        const timer = setInterval(() => document.visibilityState === "visible" && void read(), TOP_EVERY_MS);
+        return () => {
+          gone = true;
+          clearInterval(timer);
+        };
+      }, []);
+      if (!words) return null;
+      const open = (e: Event) => (e.preventDefault(), set.set(KEYS.view, PLUGINS_VIEW));
+      return html`<a class="pg-top" href="#plugins" data-plugin-updates onClick=${open}><${TopItem} tone="todo" title="A newer version is ready: open Plugins to reload">${words}</${TopItem}></a>`;
+    };
+
     ctx.get<SlotFill>("slot.fill").fill({ slot: TOP, name: "given", view: Given as any });
+    ctx.get<SlotFill>("slot.fill").fill({ slot: "top", name: "updates", view: Updates as any });
     ctx.get<SlotFill>("slot.fill").fill({ slot: HOME_ADD, name: "add", view: AddTile as any });
   },
 };

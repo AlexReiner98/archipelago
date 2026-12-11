@@ -16,7 +16,7 @@ map (`effects`), and whether it is built in.
 | [origin.ts](origin.ts) | server | `origins(root)`: where each plugin came from, at what commit or version, and when it last changed, read from its folder (git, `package.json`, its files' times), kept 30 s per folder |
 | [files.ts](files.ts) | server | The guide's chapters from the files: `guide(root)` in order, `read(root, path)` one of them |
 | [markdown.ts](markdown.ts) | both | Markdown into blocks (`parse`, `inline`, `chapter`), and where a link points (`resolve`, `slug`) |
-| [tool.ts](tool.ts) | server | The plugin `docs-tool`: the MCP tool `plugins` (`mcp.host`), so agents read the same reference. No input: a line per plugin, naming its irreversible actions; `plugin`: its whole entry, its effects included |
+| [tool.ts](tool.ts) | server | The plugin `docs-tool`: the MCP tool `plugins` (`mcp.host`), so agents read the same reference. No input: a line per plugin, naming its irreversible actions, then the plugins given to the map (`plugins.list`, read as the agent) with the version that runs and a newer one at the source; `plugin`: its whole entry, its effects included |
 | [view.ts](view.ts) | page | The plugin `docs`: the read-only Plugins view (`#docs`) |
 | [page.ts](page.ts) | page | A plugin's own page: its sections, fills of `docs.page` |
 | [cards.ts](cards.ts) | page | What the view shows: one card per folder, its counts, the lists, what uses what, a state in words, an action's input in words |
