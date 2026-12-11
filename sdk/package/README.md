@@ -66,7 +66,9 @@ To run it on the firm's map: push the folder to a GitHub repository with
 the plugin's name. Then, on the firm's map, click **Add a plugin** on Home
 (or **Settings**, then **Plugins**), paste the repository's address and
 press **Add**. A private repository asks for access once: **Give access on
-GitHub** on its card. After each push, press **Reload** on its card.
+GitHub** on its card. After each push it updates by itself within about
+ten minutes (its card says "Updates by itself"); **Reload** takes it at
+once, and **Keep this version** stops it following.
 
 ## Where things go
 

@@ -66,9 +66,22 @@ version before. A version is a commit's hash (`VERSION_ID`): anything else
 said is dropped. An agent reloads as a person does, with the rights it was
 lent: the owner's AI clients may, an agent lent nothing doesn't see it.
 
+Following ([spec](../../spec/plugins.md#following-the-source)): a plugin
+from a repository follows its default branch unless its item says
+`follow: false`. `plugins.list` gives `update` when whatever runs the map
+should reload it now, and that runner calls `plugins.reload` itself. An
+undo of an update is not followed back (`passed`, on the state item);
+the next newer version is. `plugins.follow { name, follow }` keeps it on
+the version that runs (pinned) or has it follow again (taking the newest
+at once). The view's row says "Updates by itself" or "Kept on this
+version", with one link button to switch.
+
 Tested in `test/plugins.test.ts`, with the schema plugin as on a map: the sources, each action and refusal,
 state for the current generation only, and undo of an add after it
 started, of a remove and of a reload; a reload to the newest version and
 its undo back to the one before; no source or version in a reload's input;
 an agent's reload on a shared map (the owner's agent, and one lent
-nothing); the view's words and the `plugins` tool's lines.
+nothing); the view's words and the `plugins` tool's lines; following:
+told to update when main moves, not after an undo (before and after the
+undone version ran), not back to an older newest, kept and followed
+again with undo, refused for a folder, cleared by a new source.

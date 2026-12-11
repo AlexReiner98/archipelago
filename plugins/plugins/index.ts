@@ -2,7 +2,7 @@
  * The plugins plugin, server side: the plugins a map was given from the map
  * itself (spec/plugins.md, edition 21). Each is an item of the flavour
  * `plugin`, written only by its actions: `plugins.add`, `plugins.reload`,
- * `plugins.remove`, and `plugins.state` for whatever runs the map to say how
+ * `plugins.follow`, `plugins.remove`, and `plugins.state` for whatever runs the map to say how
  * each is going. `plugins.list` reads them, a page at a time.
  *
  * It runs nothing itself. Whatever runs the map follows the items (a host's
@@ -30,6 +30,7 @@ export const PLUGIN_DEF: FlavourDef = {
     by: { kind: "text", doc: "Who gave it: an actor id." },
     generation: { kind: "number", doc: "One more at every add and reload." },
     version: { kind: "text", doc: "The version a reload pinned it to: what runs it fetches this one. Absent, the version it ran at this generation, else the newest." },
+    follow: { kind: "boolean", doc: "False: it stays on its version until a person reloads it. Absent, a repository's follows its default branch." },
   },
 };
 
@@ -52,6 +53,7 @@ export const STATE_DEF: FlavourDef = {
     runs: { kind: "json", doc: "The version that runs for this generation: { id, at?, words? }." },
     newest: { kind: "json", doc: "The newest version at its source, as last checked: { id, at?, words? }." },
     ran: { kind: "json", doc: "The version that ran at each recent generation, by generation: an undo back to one fetches it again." },
+    passed: { kind: "text", doc: "The version an undo last went back from: following the source doesn't take it again, a newer one it does." },
   },
 };
 
@@ -142,9 +144,14 @@ export function givenOf(item: Item, said?: Item): Given {
   const sameGen = ofSource && said!.fields.generation === generation;
   const runs = sameGen ? versionOf(said!.fields.runs) : undefined;
   const newest = ofSource ? versionOf(said!.fields.newest) : undefined;
-  const want = version ?? (ofSource ? ranOf(said!.fields.ran)[String(generation)] : undefined);
+  const ran = ofSource ? ranOf(said!.fields.ran) : {};
+  const want = version ?? ran[String(generation)];
   const now = runs?.id ?? want;
-  const newer = !!newest && item.fields.status !== "superseded" && !!now && newest.id !== now;
+  const on = item.fields.status !== "superseded";
+  const newer = !!newest && on && !!now && newest.id !== now;
+  const kind: Kind = /^[a-z][a-z0-9+.-]*:\/\//i.test(String(item.fields.source ?? "")) ? "repository" : "folder";
+  const follow = kind === "repository" ? item.fields.follow !== false : undefined;
+  const update = !!follow && newer && !passedOf(item, said).has(newest!.id) && !olderThan(newest!, runs);
   const f: Record<string, Json | undefined> = { ...item.fields, ...(said && said.fields.generation === item.fields.generation ? { state: said.fields.state, detail: said.fields.detail, go: said.fields.go, goWords: said.fields.goWords } : { state: undefined, detail: undefined, go: undefined, goWords: undefined }) };
   const from = String(f.source ?? "");
   return {
@@ -163,8 +170,30 @@ export function givenOf(item: Item, said?: Item): Given {
     ...(runs ? { runs } : {}),
     ...(newest ? { newest } : {}),
     ...(newer ? { newer } : {}),
+    ...(follow !== undefined ? { follow } : {}),
+    ...(update ? { update } : {}),
   };
 }
+
+/**
+ * The versions an undo went back from, which following the source doesn't take again: the one said when it was
+ * noticed (`passed`), what ran at a generation after this one, and, until what runs it speaks again, the newest
+ * said for a generation after this one. A person may still reload to any of them.
+ */
+function passedOf(item: Item, said?: Item): Set<string> {
+  const out = new Set<string>();
+  if (!said || said.fields.source !== item.fields.source) return out;
+  const generation = typeof item.fields.generation === "number" ? item.fields.generation : 0;
+  if (typeof said.fields.passed === "string" && VERSION_ID.test(said.fields.passed)) out.add(said.fields.passed);
+  for (const [g, id] of Object.entries(ranOf(said.fields.ran))) if (Number(g) > generation) out.add(id);
+  const at = said.fields.generation;
+  const newest = versionOf(said.fields.newest);
+  if (typeof at === "number" && at > generation && newest) out.add(newest.id);
+  return out;
+}
+
+/** The newest is older than what runs, both dated: a check from before a fetch of the head. Never followed back. */
+const olderThan = (newest: Version, runs?: Version): boolean => !!newest.at && !!runs?.at && Date.parse(newest.at) < Date.parse(runs.at);
 
 const newId = () => `i_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 /** A field from one value to another: nothing when it stays. */
@@ -234,10 +263,13 @@ const plugins: Plugin<PluginsConfig> = {
           const f = had.fields;
           const generation = (typeof f.generation === "number" ? f.generation : 0) + 1;
           // From another source, a version pinned of the one before means nothing: it goes.
-          const version = f.source === s.from ? f.version : undefined;
-          call.write([...move(had.id, "status", f.status, "current"), ...move(had.id, "source", f.source, s.from), ...move(had.id, "by", f.by, by), ...move(had.id, "generation", f.generation, generation), ...move(had.id, "version", f.version, version)]);
-          const { version: _v, ...rest } = f;
-          return givenOf({ ...had, fields: { ...rest, status: "current", source: s.from, generation, ...(by ? { by } : {}), ...(version !== undefined ? { version } : {}) } }) as unknown as Json;
+          // From another source, a version pinned of the one before means nothing: it goes, and it follows again.
+          const same = f.source === s.from;
+          const version = same ? f.version : undefined;
+          const follow = same ? f.follow : undefined;
+          call.write([...move(had.id, "status", f.status, "current"), ...move(had.id, "source", f.source, s.from), ...move(had.id, "by", f.by, by), ...move(had.id, "generation", f.generation, generation), ...move(had.id, "version", f.version, version), ...move(had.id, "follow", f.follow, follow)]);
+          const { version: _v, follow: _f, ...rest } = f;
+          return givenOf({ ...had, fields: { ...rest, status: "current", source: s.from, generation, ...(by ? { by } : {}), ...(version !== undefined ? { version } : {}), ...(follow !== undefined ? { follow } : {}) } }) as unknown as Json;
         }
         const id = newId();
         const fields: Record<string, Json> = { type: FLAVOUR, status: "current", title: s.name, name: s.name, source: s.from, generation: 1, ...(by ? { by } : {}) };
@@ -278,6 +310,40 @@ const plugins: Plugin<PluginsConfig> = {
         const fields = { ...item.fields, generation, ...(to ? { version: to } : {}) };
         const from = was.runs?.id ?? was.want;
         return { ...givenOf({ ...item, fields }, said), ...(from ? { from: shortVersion(from) } : {}), ...(to ? { to: shortVersion(to) } : {}) } as unknown as Json;
+      },
+    });
+
+    register.register({
+      name: ACTIONS.follow,
+      title: "Have a plugin follow its repository, or stay on the version that runs",
+      doc:
+        "follow true: what runs the map updates it to each newer version at its source by itself, starting now when one is there. " +
+        "follow false: it stays on the version that runs until someone reloads it. Undo takes it back.",
+      input: { type: "object", properties: { name: { type: "string" }, follow: { type: "boolean" } }, required: ["name", "follow"], additionalProperties: false },
+      async run(input: { name: string; follow: boolean }, call: ActionContext) {
+        const item = await named(input.name);
+        if (item.fields.status === "superseded") return refuse("off", `${input.name} is taken off: add it again.`);
+        const said = await saidOf(item);
+        const was = givenOf(item, said);
+        if (was.kind !== "repository") return refuse("folder", `${input.name} runs what its folder holds: it has no versions to follow.`);
+        const fields: Record<string, Json> = { ...item.fields };
+        if (input.follow) {
+          // Following again takes the newest now, if there is a newer one: what an undo went back from too, since a person asked.
+          delete fields.follow;
+          const to = was.newer ? was.newest?.id : undefined;
+          call.write(move(item.id, "follow", item.fields.follow, undefined));
+          if (to) {
+            const generation = was.generation + 1;
+            call.write([...move(item.id, "version", item.fields.version, to), ...move(item.id, "generation", item.fields.generation, generation)]);
+            Object.assign(fields, { version: to, generation });
+          }
+        } else {
+          // It stays on what runs: pinned, so a restart or an undo elsewhere fetches it again.
+          const at = was.runs?.id ?? was.want ?? (typeof item.fields.version === "string" ? item.fields.version : undefined);
+          call.write([...move(item.id, "follow", item.fields.follow, false), ...move(item.id, "version", item.fields.version, at)]);
+          Object.assign(fields, { follow: false, ...(at ? { version: at } : {}) });
+        }
+        return givenOf({ ...item, fields }, said) as unknown as Json;
       },
     });
 
@@ -328,10 +394,14 @@ const plugins: Plugin<PluginsConfig> = {
         const newest = input.newest !== undefined ? versionOf(input.newest) : same ? versionOf(had?.fields.newest) : undefined;
         // What ran at each generation, the last RAN_MAX of them: an undo back to a generation fetches it again.
         const ranWas = same ? ranOf(had?.fields.ran) : {};
+        // Said for a generation after this one: an undo went back, from the version that generation ran or wanted.
+        const back = same && typeof had?.fields.generation === "number" && had.fields.generation > input.generation;
+        const passedWas = same && typeof had?.fields.passed === "string" && VERSION_ID.test(had.fields.passed) ? had.fields.passed : undefined;
+        const passed = back ? (ranWas[String(had!.fields.generation)] ?? versionOf(had!.fields.newest)?.id ?? passedWas) : passedWas;
         const ranNow = runs ? Object.fromEntries(Object.entries({ ...ranWas, [String(input.generation)]: runs.id }).sort(([a], [b]) => Number(b) - Number(a)).slice(0, RAN_MAX)) : ranWas;
         const ran = Object.keys(ranNow).length ? ranNow : undefined;
         const source = String(item.fields.source ?? "");
-        const now: Record<string, Json | undefined> = { source, generation: input.generation, state: input.state, detail, go, goWords, runs: runs as Json | undefined, newest: newest as Json | undefined, ran };
+        const now: Record<string, Json | undefined> = { source, generation: input.generation, state: input.state, detail, go, goWords, runs: runs as Json | undefined, newest: newest as Json | undefined, ran, passed };
         if (had) call.write(Object.entries(now).flatMap(([k, v]) => move(had.id, k, had.fields[k], v)));
         else {
           const id = stateIdOf(item.id);

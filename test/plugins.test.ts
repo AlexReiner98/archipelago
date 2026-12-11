@@ -320,3 +320,101 @@ test("Home's Add a plugin tile: words by the kinds the map takes, and it opens t
   const [plugin, name] = PLUGINS_VIEW.split("/");
   assert.ok(docs.includes(`id: "${plugin}",`) && docs.includes(`fill.fill({ slot: "center", name: "${name}", title: "Plugins"`), PLUGINS_VIEW);
 });
+
+const THIRD = "3333333ccccccccccccccccccccccccccccccccc";
+
+test("follow: a repository's plugin follows its default branch; what runs it is told to update; an undo isn't followed back", async () => {
+  const { call, one, errors } = await boot(REPO);
+  await call(ACTIONS.add, { from: "https://github.com/example/hello-plugin" });
+  await call(ACTIONS.state, { name: "hello-plugin", generation: 1, state: "running", runs: { id: OLD, at: "2026-12-01T10:00:00Z" }, newest: { id: OLD } });
+  let g = (await one("hello-plugin"))!;
+  assert.deepEqual([g.follow, g.update], [true, undefined], "it follows by default; nothing to do");
+  // Main moves: what runs it is told to update it, as itself.
+  await call(ACTIONS.state, { name: "hello-plugin", generation: 1, state: "running", runs: { id: OLD, at: "2026-12-01T10:00:00Z" }, newest: { id: NEW, at: "2026-12-11T09:00:00Z" } });
+  g = (await one("hello-plugin"))!;
+  assert.deepEqual([g.newer, g.update], [true, true]);
+  const up = await call(ACTIONS.reload, { name: "hello-plugin" });
+  assert.ok(up.ok && up.change);
+  g = (await one("hello-plugin"))!;
+  assert.deepEqual([g.generation, g.version, g.newer, g.update], [2, NEW, undefined, undefined], "updated: nothing more to do");
+
+  // A person undoes it before what runs it has said anything of generation 2: it isn't taken again.
+  await call(ACTIONS.state, { name: "hello-plugin", generation: 2, state: "installing", newest: { id: NEW, at: "2026-12-11T09:00:00Z" } });
+  assert.ok((await call("history.undo", { change: up.change })).ok);
+  g = (await one("hello-plugin"))!;
+  assert.deepEqual([g.generation, g.want, g.newer, g.update], [1, OLD, true, undefined], "back on the version before, and it stays");
+  // What runs it speaks again for generation 1: the version gone back from is kept as passed.
+  await call(ACTIONS.state, { name: "hello-plugin", generation: 1, state: "running", runs: { id: OLD, at: "2026-12-01T10:00:00Z" } });
+  g = (await one("hello-plugin"))!;
+  assert.deepEqual([g.newer, g.update], [true, undefined], "still not followed back; a person may still reload");
+  // A newer one still: followed again.
+  await call(ACTIONS.state, { name: "hello-plugin", generation: 1, state: "running", runs: { id: OLD, at: "2026-12-01T10:00:00Z" }, newest: { id: THIRD, at: "2026-12-11T11:00:00Z" } });
+  assert.equal((await one("hello-plugin"))!.update, true, "main moved again: it updates");
+  assert.deepEqual(errors, []);
+});
+
+test("follow: an undo after the new version ran isn't followed back either", async () => {
+  const { call, one } = await boot(REPO);
+  await call(ACTIONS.add, { from: "https://github.com/example/hello-plugin" });
+  await call(ACTIONS.state, { name: "hello-plugin", generation: 1, state: "running", runs: { id: OLD }, newest: { id: NEW } });
+  const up = await call(ACTIONS.reload, { name: "hello-plugin" });
+  assert.ok(up.ok && up.change);
+  await call(ACTIONS.state, { name: "hello-plugin", generation: 2, state: "running", runs: { id: NEW } });
+  assert.ok((await call("history.undo", { change: up.change })).ok);
+  assert.deepEqual([(await one("hello-plugin"))!.want, (await one("hello-plugin"))!.update], [OLD, undefined]);
+  await call(ACTIONS.state, { name: "hello-plugin", generation: 1, state: "running", runs: { id: OLD } });
+  assert.deepEqual([(await one("hello-plugin"))!.newer, (await one("hello-plugin"))!.update], [true, undefined]);
+});
+
+test("follow: a newest older than what runs (checked before a fetch of the head) isn't followed back", async () => {
+  const { call, one } = await boot(REPO);
+  await call(ACTIONS.add, { from: "https://github.com/example/hello-plugin" });
+  await call(ACTIONS.state, { name: "hello-plugin", generation: 1, state: "running", runs: { id: NEW, at: "2026-12-11T09:00:00Z" }, newest: { id: OLD, at: "2026-12-01T10:00:00Z" } });
+  const g = (await one("hello-plugin"))!;
+  assert.deepEqual([g.newer, g.update], [true, undefined]);
+});
+
+test("plugins.follow: kept on the version that runs, pinned; following again takes the newest now; undo; refusals", async () => {
+  const { call, one, refusal } = await boot({ kinds: ["repository", "folder"] });
+  await call(ACTIONS.add, { from: "https://github.com/example/hello-plugin" });
+  await call(ACTIONS.state, { name: "hello-plugin", generation: 1, state: "running", runs: { id: OLD }, newest: { id: OLD } });
+  const keep = await call(ACTIONS.follow, { name: "hello-plugin", follow: false });
+  assert.ok(keep.ok && keep.committed);
+  assert.deepEqual(keep.committed.facts.map((f) => [f[0], f[2], f[3]]), [["+", "follow", false], ["+", "version", OLD]], "kept, and pinned to what runs");
+  await call(ACTIONS.state, { name: "hello-plugin", generation: 1, state: "running", runs: { id: OLD }, newest: { id: NEW } });
+  let g = (await one("hello-plugin"))!;
+  assert.deepEqual([g.follow, g.version, g.newer, g.update], [false, OLD, true, undefined], "a newer version waits on a person");
+
+  const again = await call(ACTIONS.follow, { name: "hello-plugin", follow: true });
+  assert.ok(again.ok && again.change);
+  g = (await one("hello-plugin"))!;
+  assert.deepEqual([g.follow, g.version, g.generation, g.update], [true, NEW, 2, undefined], "following again takes the newest at once");
+  assert.ok((await call("history.undo", { change: again.change })).ok);
+  g = (await one("hello-plugin"))!;
+  assert.deepEqual([g.follow, g.version, g.generation], [false, OLD, 1], "undo: kept, on the version before");
+
+  assert.match(refusal(await call(ACTIONS.follow, { name: "nope", follow: true })), /^plugins\.unknown/);
+  await call(ACTIONS.add, { from: "/home/me/plugins/notes" });
+  assert.equal((await one("notes"))!.follow, undefined, "a folder's plugin has no versions");
+  assert.match(refusal(await call(ACTIONS.follow, { name: "notes", follow: false })), /^plugins\.folder/);
+  // Given again from another source: it follows again.
+  await call(ACTIONS.remove, { name: "hello-plugin" });
+  await call(ACTIONS.add, { from: "https://github.com/other/hello-plugin" });
+  assert.equal((await one("hello-plugin"))!.follow, true);
+});
+
+test("view and tool: a plugin that updates by itself, and one kept on its version", async () => {
+  const { followWords } = await import("../plugins/plugins/view.ts");
+  const now = Date.parse("2026-12-11T12:00:00Z");
+  const g = (more: Partial<Given>): Given => ({ id: "i", name: "compliance", from: "https://github.com/example/compliance", kind: "repository", on: true, generation: 1, state: "running", ...more });
+  assert.equal(followWords(g({ follow: true })), "Updates by itself");
+  assert.equal(followWords(g({ follow: false })), "Kept on this version");
+  assert.equal(followWords(g({ kind: "folder" })), undefined);
+  const updating = g({ follow: true, newer: true, update: true, newest: { id: NEW, at: "2026-12-11T09:00:00Z" } });
+  assert.equal(newerWords(updating, now), "Updating to 2222222, from 3 h ago");
+  assert.deepEqual(stateOf(updating), { tone: "todo", words: "Updating" });
+  assert.equal(updatesWords([updating]), undefined, "nothing waits on a person");
+  assert.equal(updatesWords([updating, g({ follow: false, newer: true })]), "Update for compliance");
+  assert.match(givenLines([updating]), /updating by itself to 2222222 \(2026-12-11\)$/);
+  assert.match(givenLines([g({ follow: false, runs: { id: OLD }, newest: { id: OLD } })]), /up to date; kept on its version; plugins\.follow \{ "name": "compliance", "follow": true \} has it update by itself$/);
+});

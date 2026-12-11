@@ -33,6 +33,7 @@ action, with its actor and authority.
 |---|---|---|
 | `plugins.add` | `{ from }` | Gives the map a plugin. `from` is a folder or a repository's address, of a kind the map takes. Its name is the folder's or the repository's, made a plugin's name (`PLUGIN_NAME`). Refused in words: a kind the map doesn't take, a name another source has, as many as the map runs. One taken off under that name from the same source comes back, a generation on. |
 | `plugins.reload` | `{ name }` | Updates it to the newest version what runs it found at its source (`newest`), pinned as the item's `version`, a generation on: what runs it fetches that version and starts it again. With no newest found, it fetches it again. Only the version and the generation move: never the source, the name or who gave it, and no other plugin. An agent may, as a person may (see "Versions"). The output adds `from` and `to`, the short versions. |
+| `plugins.follow` | `{ name, follow }` | From a repository only. `true`: it follows its source's default branch (the default), and takes the newest now when one is newer, a generation on. `false`: it is kept on the version that runs, pinned as `version`, until someone reloads it. Undo takes it back. |
 | `plugins.remove` | `{ name }` | Takes it off (`superseded`): it stops, and what it added (types, actions, checks, views) goes with it, as when any plugin unloads. |
 | `plugins.state` | `{ name, generation, state, detail?, go?, goWords?, runs?, newest? }` | Whatever runs it says how it is going: `installing`, `running`, `failed` or `stopped`, with why in words; the version that runs (`runs`), and the newest at its source (`newest`, kept until said again). Refused for an older generation. |
 | `plugins.list` | `{ limit?, after? }` | Writes nothing: `{ kinds, help?, items, next? }`, the plugins given a page at a time (`LIMIT_MAX`), each as `Given`. `help` is where to read how to make a plugin for this map, when what runs it gives one (the Add line links it). |
@@ -79,11 +80,42 @@ what was said of the old one (`newest`, `ran`) and its pinned `version`
 are dropped. An agent reads the newest's hash and date, never the commit's
 words: those are the repository author's, not the map's.
 
+## Following the source
+
+A plugin from a repository **follows** its source's default branch unless
+a person keeps it on its version: the item's `follow` is absent (follows)
+or `false` (kept). `plugins.list` gives `follow` for each from a
+repository, and `update` when whatever runs the map should reload it now:
+it follows, it is on, the newest isn't the version that runs or is
+wanted, that newest isn't older than what runs (both dated: a check from
+before a fetch of the head is never followed back), and no undo went back
+from it. Whatever runs the map then calls `plugins.reload` itself, as
+itself, so the update is a change set in history like a person's, with
+its actor, and undo takes it back. The hosted box does this on the first
+pass after it sees the new commit, so a push reaches the map within about
+ten minutes (its check of the source).
+
+An undo of an update (or of any reload) **stays**: following doesn't take
+the version gone back from again (`passed` on the state item, written
+when whatever runs it next speaks for the earlier generation; until then,
+what was said for a later generation). The next newer version is followed
+again. A person may still reload to it, and turning `follow` on again
+takes the newest at once.
+
+Kept on its version (`follow: false`), a newer one waits on a person, as
+before: "A newer version is available", Reload. Following runs new code
+that nobody looked at, from whoever may push to the default branch; that
+is the trust already given when the repository was added (its head was
+fetched then), and the box runs it sandboxed. A team that wants to look
+first keeps the plugin on its version, or protects the branch on GitHub.
+
 ## Undo
 
 Undo takes a change back as any other: the item moves back, and what runs
 the map follows it. Undoing an add takes the plugin off, undoing a remove
-gives it back, undoing a reload starts it once more, at the version before. `plugins.state` writes
+gives it back, undoing a reload starts it once more, at the version before, and a plugin
+that follows its source doesn't take that version again (see "Following
+the source"). `plugins.state` writes
 on the `plugin-state` item, never the plugin's, so an add can be undone
 after the plugin started: what was said of it stays, of an item now gone. What a plugin did outside the
 map while it ran is not undone ([trust](../guide/trust.md)).

@@ -89,7 +89,7 @@ A member needs only Node 22.18 or later: the SDK package (`archipelago-sdk`,
    repository as the folder.
 6. On the firm's map, **Add a plugin** on Home: paste the repository's
    address, **Add** (a private one asks once for **Give access on GitHub**).
-   **Reload** on its card after each push. Agents: `plugins.add { from }`.
+   A push reaches it by itself within 10 minutes. Agents: `plugins.add`.
 
 With a clone of this repository instead, `npm run map -- plugins new <dir>
 --shared` and `plugins try <dir> --shared` do the same, and the folder's

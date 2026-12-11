@@ -50,7 +50,8 @@ Then it goes on the map in one of two ways:
   exactly that.
 - **You, if you are connected to the map** (its tools `recall` and `do`):
   `do` the action `plugins.add` with `{ "from": "https://github.com/<owner>/my-plugin" }`,
-  after asking them. After a push, `plugins.reload` with `{ "name": "my-plugin" }`.
+  after asking them. After a push it updates by itself within about ten
+  minutes; `plugins.reload` with `{ "name": "my-plugin" }` takes it at once.
 
 A private repository's card then says "Waiting on you": only the person can
 press **Give access on GitHub**, once. Its card says how it is going

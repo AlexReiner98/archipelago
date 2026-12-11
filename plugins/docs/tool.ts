@@ -53,8 +53,10 @@ export function givenLines(given: readonly Given[]): string {
     const parts = [`${g.name} from ${g.from}`, g.state ?? "not started yet"];
     if (g.runs) parts.push(`runs ${v(g.runs)}`);
     // The commit's own words stay out: they are the repository author's, not the map's, and an agent reads this.
-    if (g.newer && g.newest) parts.push(`newer at its source: ${v(g.newest)}; ${ACTIONS.reload} { "name": "${g.name}" } takes it, undo goes back`);
+    if (g.update && g.newest) parts.push(`updating by itself to ${v(g.newest)}`);
+    else if (g.newer && g.newest) parts.push(`newer at its source: ${v(g.newest)}; ${ACTIONS.reload} { "name": "${g.name}" } takes it, undo goes back`);
     else if (g.newest) parts.push("up to date");
+    if (g.follow === false) parts.push(`kept on its version; ${ACTIONS.follow} { "name": "${g.name}", "follow": true } has it update by itself`);
     return parts.join("; ");
   });
   return `Given to this map from the map itself (${ACTIONS.list}):\n${lines.join("\n")}`;
