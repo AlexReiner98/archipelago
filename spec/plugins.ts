@@ -27,7 +27,11 @@ export const PLUGIN_NAME = /^[a-z][a-z0-9-]{1,39}$/;
 export const ACTIONS = {
   /** `{ from }` → `Given`: gives the map a plugin from a folder or a repository. */
   add: "plugins.add",
-  /** `{ name }` → `Given`: fetches or reads it again and starts it again. */
+  /**
+   * `{ name }` → `Given`: fetches it again from the source it was given from and starts it again, at the newest
+   * version what runs it reported (`newest`), pinned as `version`. It never changes the source. Undo goes back to the
+   * version before. An agent may do it as a person may: whoever may change the plugin's item.
+   */
   reload: "plugins.reload",
   /** `{ name }` → `Given`: takes it off; what it added goes with it. */
   remove: "plugins.remove",
@@ -36,6 +40,22 @@ export const ACTIONS = {
   /** `{ limit?, after? }` → `GivenPage`: the plugins given, a page at a time. Writes nothing. */
   list: "plugins.list",
 } as const;
+
+/**
+ * One version of a plugin's code, as what runs it says: a repository's commit. `id` is the commit's full hash
+ * (`VERSION_ID`); `at`, when it was made (ISO 8601); `words`, its first line, for a person (at most 120 characters).
+ */
+export interface Version {
+  id: string;
+  at?: string;
+  words?: string;
+}
+
+/** A version's id: a commit's hash, 7 to 64 hexadecimal digits, lowercase. */
+export const VERSION_ID = /^[0-9a-f]{7,64}$/;
+
+/** A version as a person reads it: its first 7 digits. */
+export const shortVersion = (id: string): string => id.slice(0, 7);
 
 /** A plugin given to the map, as `plugins.list` reads it. */
 export interface Given {
@@ -59,6 +79,19 @@ export interface Given {
   go?: string;
   /** What the way on is called, short, as its button says it (such as "Give access on GitHub"); absent, "Let it go on". Only with `go`. */
   goWords?: string;
+  /** The version a reload pinned it to (the item's `version`); absent, never reloaded at a known version. */
+  version?: string;
+  /**
+   * The version what runs it should fetch for this generation: `version`, else the one it said ran at this generation
+   * (an undo back to a generation before any pin). Absent: the source's newest.
+   */
+  want?: string;
+  /** The version that runs, as what runs it said for this generation. */
+  runs?: Version;
+  /** The newest version at its source, as what runs it last checked. */
+  newest?: Version;
+  /** The source has a newer version than the one that runs (or is wanted): a reload fetches it. */
+  newer?: boolean;
 }
 
 /** `plugins.state`'s input: for one generation; a word for an older one is refused. */
@@ -69,6 +102,10 @@ export interface StateInput {
   detail?: string;
   go?: string;
   goWords?: string;
+  /** The version that runs for this generation. */
+  runs?: Version;
+  /** The newest version at its source, as last checked. */
+  newest?: Version;
 }
 
 /** `plugins.list`'s output: what the map takes plugins from (none: it can't be given any), and a page of them. */
@@ -83,4 +120,5 @@ export interface GivenPage {
 /** The plugins vocabulary, edition 21. */
 export const terms: Term[] = [
   { term: "plugin given", doc: "A plugin the map was given from the map itself, from a folder or a repository: an item of the flavour plugin, which whatever runs the map follows.", since: 21 },
+  { term: "plugin version", doc: "One version of a plugin given's code, a repository's commit: the one that runs, the newest at its source, and the one a reload pinned it to.", since: 21 },
 ];
