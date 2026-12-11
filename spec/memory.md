@@ -127,7 +127,8 @@ no such item, a link, an item already gone.
 
 Runs one declared action by name, as the session's agent, through the
 run's own `action.invoke`: the change set's actor is the agent, its
-authority the agent's, asked for in the run. Every check a person's call
+authority the agent's, asked for in the run (but in an app's session:
+"An app that acts as its person", below). Every check a person's call
 passes, this one passes too: the input against the action's schema, the
 guards (roles' grants, [share](share.md)), the types, the rules and what
 the agent may see and change. Nothing is skipped because an agent asked,
@@ -145,6 +146,30 @@ refusal is the tool's error, in words: `Not done (<code>): <message>`. For
 an input that doesn't fit, it ends with the input fixed (`Send instead:
 …`); for an action not declared now, it says to recall what you want to
 do. No run known: nothing is done.
+
+## An app that acts as its person
+
+Edition 29, proposed. Every tool's call is the session's agent's, on its
+own judgement, with one exception: an app a person drives (a design
+tool's add-in, say), which they linked to the host in front of the map
+saying it acts as them. That host names the app on each request it passes
+on (the Claude Code adapter's `appHeader`), with the person (`personHeader`).
+Then each call of the session (`do`, `remember`, `forget`, and what they
+read) is the person's:
+
+- authority `of: "human"`, basis `<person> used <app>, which they linked to
+  act as them`;
+- for the person (`for`): their sight and rights apply, and the change set
+  names them, with the session's agent as its actor;
+- the run has the fact `app`, the app's name as the person approved it, and
+  its calls are recorded `by: "person"`.
+
+A request with the header `x-archipelago-authority: agent` marks its calls
+an agent's (an agent working through the app): they are the session's
+agent's, as in any other session. Any other value is refused (400): the
+header only ever lowers. A session opened as an app's is bound to it: a
+request without the app, or naming another, finds no such session, so a
+token that isn't the app's never takes up its say-so.
 
 ## Hints, and code mode
 

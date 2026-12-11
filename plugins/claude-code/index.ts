@@ -95,7 +95,34 @@ export interface ClaudeCodeConfig extends LocalAccess {
    * on the map in place of one made from their id. Without it, a host's opaque id is all the map has to call them by.
    */
   nameHeader?: string;
+  /**
+   * With `personHeader`: the header a host in front sets when the request comes from an app the person drives, which
+   * they approved as acting as them (a hosted site's device link of kind `app`): the app's name as they approved it,
+   * URI-encoded. Never taken from the caller: the host sets it or drops it. A session opened through it is that app's:
+   * its calls carry the person's authority (`of: "human"`) and are for them (`META.for`), so their sight and rights
+   * apply and its change sets name them, with the session's agent as actor. A request may mark its calls an agent's
+   * (`AUTHORITY_HEADER`), and then they are the agent's, as any session's. The session is bound to the app: a request
+   * without the header, or naming another app, finds no such session.
+   */
+  appHeader?: string;
 }
+
+/**
+ * What a client may say of the calls in one request: `agent`, they are an agent's own judgement, whoever's token it
+ * is. Only ever lowers: in an app's session (`appHeader`) the call is then the session's agent's, as in any other
+ * session; elsewhere it changes nothing. Any other value is refused (400), so a client never reads it as a way up.
+ */
+export const AUTHORITY_HEADER = "x-archipelago-authority";
+
+/** Whether a request marks its calls an agent's (`AUTHORITY_HEADER`): true, false, or undefined for a value it can't take. */
+export function agentMarked(req: IncomingMessage): boolean | undefined {
+  const raw = req.headers[AUTHORITY_HEADER];
+  if (raw === undefined) return false;
+  return raw === "agent" ? true : undefined;
+}
+
+/** The person a host in front names, as an actor: what an app's calls are for. */
+const personActor = (person: string): Actor => ({ id: `person:${person}`, kind: "person" });
 
 /** A person's id as a host in front names them (as the bridge's): letters, digits and . _ @ -, at most 128 long. */
 const PERSON_ID = /^[A-Za-z0-9][\w.@-]{0,127}$/;
@@ -165,6 +192,8 @@ interface Session {
   person?: string;
   /** What that host calls them (`nameHeader`), for their node on the map. */
   name?: string;
+  /** The app the session is, as the host in front named it (`appHeader`): its calls are the person's unless marked an agent's. */
+  app?: string;
   /** The run the relay read from this session's transcript, which carries its tokens (intake.ts): the run's fact `transcript`. */
   transcript?: string;
   /** When it was last heard from (ms): quiet past `idleMinutes`, it is ended. */
@@ -178,6 +207,8 @@ interface RunState {
   begun: boolean;
   /** `action.invoke` from the run's context. */
   invoke: ActionInvoke;
+  /** In an app's session: `action.invoke` from the run's context for its person (`META.for`). */
+  asPerson?: ActionInvoke;
   /** The run's calls are recorded one at a time, in the order they came. */
   queue: Promise<unknown>;
 }
@@ -225,7 +256,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
      * Only reaching and recording go through `step`, not the tool itself, so
      * a slow tool never holds up the run's other calls.
      */
-    const recordedCall = async (c: { st: RunState; run: string; tool: string; args: Args; step: Step; check?(): void; call(): Promise<ToolResult> }): Promise<{ out?: ToolResult; said?: string }> => {
+    const recordedCall = async (c: { st: RunState; run: string; tool: string; args: Args; step: Step; by: "agent" | "person"; check?(): void; call(): Promise<ToolResult> }): Promise<{ out?: ToolResult; said?: string }> => {
       const { agent } = c.st;
       const place = `tool:${prefix}${c.tool}`;
       const after = `tool_result:${prefix}${c.tool}`;
@@ -235,7 +266,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
         const answer = await agent.reach({ run: c.run, places: [place], time: now(), input });
         if (answer.refused) {
           const { node, text, code } = answer.refused;
-          await agent.act({ run: c.run, place, time: now(), kind: "tool", by: "agent", input, output: { refused: node, text, ...(code ? { code } : {}) }, ok: false });
+          await agent.act({ run: c.run, place, time: now(), kind: "tool", by: c.by, input, output: { refused: node, text, ...(code ? { code } : {}) }, ok: false });
         }
         return answer;
       });
@@ -248,7 +279,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
       }
       const output = trim(out.text) ?? null;
       const then = await c.step(async () => {
-        await agent.act({ run: c.run, place, time: now(), kind: "tool", by: "agent", input, output, ok: !out.isError });
+        await agent.act({ run: c.run, place, time: now(), kind: "tool", by: c.by, input, output, ok: !out.isError });
         return agent.reach({ run: c.run, places: [after], time: now(), input: output });
       });
       const said = [spoken(before, speakers, [place], budget), spoken(then, speakers, [after], budget)].filter(Boolean).join("\n\n");
@@ -267,8 +298,8 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
         if (over || unloaded) throw new Error("the call it was made in is over");
         if (!st.begun) throw new Error("its run is over");
       };
-      // No `call`: an inner call can't make calls.
-      const own: ToolRun = { run: run.run, actor: run.actor, agent: run.agent, invoke: run.invoke };
+      // No `call`: an inner call can't make calls. Its say-so is the outer call's.
+      const { call: _outer, ...own } = run;
       const inner = async (name: string, input: Args): Promise<InnerResult> => {
         const { out, said } = await recordedCall({
           st,
@@ -276,6 +307,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
           tool: name,
           args: input,
           step,
+          by: run.for ? "person" : "agent",
           check,
           // Found only now: a tool can go while its places are reached.
           call: async () => (await tools.get(name)?.call(input, own)) ?? { text: `No tool ${name} is served now.`, isError: true },
@@ -308,7 +340,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
      * narrowed or took back since stands. A map without share, or one that refuses it, leaves the agent acting for no one.
      */
     const lendOnce = async (s: Session) => {
-      const person: Actor = { id: `person:${s.person}`, kind: "person" };
+      const person = personActor(s.person!);
       const invoke = ctx.intercept({ [META.actor]: person }).get<ActionInvoke>("action.invoke");
       await invoke
         .invoke({
@@ -321,16 +353,16 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
     };
     /** A session's run as it begins: its person and, once the relay linked it, its transcript's run. */
     const startOf = (s: Session): RunStart => {
-      const facts = { ...(s.person ? { person: s.person } : {}), ...(s.transcript ? { transcript: s.transcript } : {}) };
+      const facts = { ...(s.person ? { person: s.person } : {}), ...(s.app ? { app: s.app } : {}), ...(s.transcript ? { transcript: s.transcript } : {}) };
       return { run: s.run, agent: s.actor, harness: s.client, reaches: MCP_REACHES, title: s.client, ...(Object.keys(facts).length ? { facts } : {}) };
     };
     /**
      * The relay's transcript run for an open session (issue #146): the session is told which run carries its tokens,
      * in its first begin, or in a later one if it began already. Only a session open here and the same person's.
      */
-    const link: Link = async (id, transcript, person) => {
+    const linkFor = (app: string | undefined): Link => async (id, transcript, person) => {
       const s = sessions.get(id);
-      if (!s || (s.person ?? "") !== (person ?? "")) return undefined;
+      if (!s || (s.person ?? "") !== (person ?? "") || (s.app ?? "") !== (app ?? "")) return undefined;
       if (s.transcript !== transcript) {
         s.transcript = transcript;
         if (s.state.begun) await queued(s.state)(() => s.state.agent.begin(startOf(s)));
@@ -349,7 +381,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
           start.push(HOOKLESS);
           start.push(spoken(await st.agent.reach({ run: s.run, places: ["session_start"], time: now() }), speakers, ["session_start"], budget));
         }
-        const { out, said } = await recordedCall({ st, run: s.run, tool: tool.name, args, step: held, call: () => withCalls(st, tool, args, run, held) });
+        const { out, said } = await recordedCall({ st, run: s.run, tool: tool.name, args, step: held, by: run.for ? "person" : "agent", call: () => withCalls(st, tool, args, run, held) });
         if (!out) return { text: [said, ...start].filter(Boolean).join("\n\n"), isError: true };
         const words = [...start, said].filter(Boolean);
         return words.length ? { ...out, text: `${out.text}\n\n${words.join("\n\n")}` } : out;
@@ -365,35 +397,38 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
     const standing = new Map<string, string>();
     /** What each person's client gave as its name at `initialize`, by person and User-Agent; the latest 500. */
     const named = new Map<string, unknown>();
-    const standingKey = (person: string, req: IncomingMessage) => `${person}\n${req.headers["user-agent"] ?? ""}`;
-    const standingFor = (req: IncomingMessage, person: string, local: boolean, name?: string): Session => {
-      const key = standingKey(person, req);
+    const standingKey = (person: string, app: string | undefined, req: IncomingMessage) => `${person}\n${app ?? ""}\n${req.headers["user-agent"] ?? ""}`;
+    const standingFor = (req: IncomingMessage, person: string, local: boolean, name?: string, app?: string): Session => {
+      const key = standingKey(person, app, req);
       const known = standing.get(key);
       const s = known ? sessions.get(known) : undefined;
       if (s) return s;
-      const id = open(named.get(key), person, local, name);
+      const id = open(named.get(key), person, local, name, app);
       standing.set(key, id);
       return sessions.get(id)!;
     };
     /** A client opens a session at `initialize`. */
-    const sessionOf = (msg: JsonRpc, req: IncomingMessage, person: string | undefined, local: boolean, name?: string): string | undefined => {
+    const sessionOf = (msg: JsonRpc, req: IncomingMessage, person: string | undefined, local: boolean, name?: string, app?: string): string | undefined => {
       if (msg.method !== "initialize") return undefined;
       const client = msg.params?.clientInfo?.name;
       if (person) {
-        const key = standingKey(person, req);
+        const key = standingKey(person, app, req);
         named.delete(key);
         named.set(key, client);
         if (named.size > 500) named.delete(named.keys().next().value!);
       }
-      return open(client, person, local, name);
+      return open(client, person, local, name, app);
     };
-    const open = (client: unknown, person: string | undefined, local: boolean, name?: string): string => {
+    /** A session's run: its agent and run, and in an app's session the invoke that acts for its person too. Only with a person named. */
+    const open = (client: unknown, person: string | undefined, local: boolean, name?: string, app?: string): string => {
       const id = randomUUID();
       const agent = sessionActor(client, person, local);
       const run = `mcp-${id}`;
       const runCtx = ctx.intercept({ [META.actor]: agent, [META.run]: run });
       const state: RunState = { agent: runCtx.get<AgentRun>("agent.run"), invoke: runCtx.get<ActionInvoke>("action.invoke"), begun: false, queue: Promise.resolve() };
-      sessions.set(id, { run, actor: agent, client: clientActor(client).id, state, last: Date.now(), ...(person ? { person, ...(name ? { name } : {}) } : {}) });
+      const isApp = person && app ? app : undefined;
+      if (isApp) state.asPerson = ctx.intercept({ [META.actor]: agent, [META.for]: personActor(person!), [META.run]: run }).get<ActionInvoke>("action.invoke");
+      sessions.set(id, { run, actor: agent, client: clientActor(client).id, state, last: Date.now(), ...(person ? { person, ...(name ? { name } : {}) } : {}), ...(isApp ? { app: isApp } : {}) });
       return id;
     };
     const endSession = async (id: string) => {
@@ -423,8 +458,18 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
       return () => clearInterval(sweep);
     });
 
-    const sessionMcp = (msg: JsonRpc, s: Session) => {
-      const run: ToolRun = { run: s.run, actor: s.actor, agent: s.state.agent, invoke: s.state.invoke };
+    /**
+     * A call's run. In an app's session, unless the request marks it an agent's, it is the person's: their authority,
+     * for them, through the invoke that acts for them. Otherwise the session's agent's, as always.
+     */
+    const runOf = (s: Session, agentCall: boolean): ToolRun => {
+      const own: ToolRun = { run: s.run, actor: s.actor, agent: s.state.agent, invoke: s.state.invoke };
+      if (!s.app || !s.person || !s.state.asPerson || agentCall) return own;
+      const who = s.name ?? s.person;
+      return { ...own, invoke: s.state.asPerson, for: personActor(s.person), authority: { of: "human", basis: `${who} used ${s.app}, which they linked to act as them` } };
+    };
+    const sessionMcp = (msg: JsonRpc, s: Session, agentCall: boolean) => {
+      const run = runOf(s, agentCall);
       return rpc(msg, { runFor: () => run, tools: () => [...tools.values()], call: (tool, args, r) => sessionCall(s, tool, args, r ?? run), instructions: HOOKLESS });
     };
 
@@ -454,9 +499,12 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
           const header = req.headers["mcp-session-id"];
           const id = typeof header === "string" ? header : undefined;
           const person = personOf(req, config.personHeader);
+          // An app the host in front names, only with a person it names: never the caller's own word.
+          const app = person ? nameOf(req, config.appHeader) : undefined;
           const known = id ? sessions.get(id) : undefined;
-          // Another person's session is not found: whoever read its id can neither drive it nor end it.
-          const session = known && (!config.personHeader || known.person === person) ? known : undefined;
+          // Another person's session, or another app's (or an app's, without it), is not found: whoever read its id can
+          // neither drive it nor end it. So a token that isn't the app never takes up an app's session and its say-so.
+          const session = known && (!config.personHeader || (known.person === person && (known.app ?? "") === (app ?? ""))) ? known : undefined;
           // A session this server doesn't know (it restarted): the client starts a new one.
           if (id && !session) return send(res, 404, { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Session not found" } });
           if (req.method === "DELETE" && id) {
@@ -464,23 +512,25 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
             return send(res, 204);
           }
           if (req.method !== "POST") return send(res, 405);
+          const agentCall = agentMarked(req);
+          if (agentCall === undefined) return send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: `${AUTHORITY_HEADER}: only "agent", to mark the calls an agent's` } });
           const parsed = JSON.parse(await body(req)) as JsonRpc | JsonRpc[];
           // The relay's runs, read from transcripts on the person's computer and filtered there (intake.ts).
           if (!Array.isArray(parsed) && parsed?.method === RUNS_METHOD) {
             const batches = checkBatches(parsed.params);
             if (typeof batches === "string") return send(res, 200, { jsonrpc: "2.0", id: parsed.id ?? null, error: { code: -32602, message: batches } });
-            return send(res, 200, { jsonrpc: "2.0", id: parsed.id ?? null, result: await record(batches, { append: (e) => append.append(e), read }, person, link) });
+            return send(res, 200, { jsonrpc: "2.0", id: parsed.id ?? null, result: await record(batches, { append: (e) => append.append(e), read }, person, linkFor(app)) });
           }
-          const opened = session || Array.isArray(parsed) ? undefined : sessionOf(parsed, req, person, fromHere(req), nameOf(req, config.nameHeader));
+          const opened = session || Array.isArray(parsed) ? undefined : sessionOf(parsed, req, person, fromHere(req), nameOf(req, config.nameHeader), app);
           if (opened) res.setHeader("mcp-session-id", opened);
           // A session's own answers, `initialize` included: it is told what is recorded. A named person's call outside
           // any session is their standing session's.
           const mine =
             session ??
             (opened ? sessions.get(opened) : undefined) ??
-            (config.personHeader && person && !Array.isArray(parsed) ? standingFor(req, person, fromHere(req), nameOf(req, config.nameHeader)) : undefined);
+            (config.personHeader && person && !Array.isArray(parsed) ? standingFor(req, person, fromHere(req), nameOf(req, config.nameHeader), app) : undefined);
           if (mine) mine.last = Date.now();
-          const answer = (m: JsonRpc) => (mine ? sessionMcp(m, mine) : noSession(m));
+          const answer = (m: JsonRpc) => (mine ? sessionMcp(m, mine, agentCall) : noSession(m));
           if (Array.isArray(parsed)) {
             const out = (await Promise.all(parsed.map(answer))).filter(Boolean);
             return out.length ? send(res, 200, out) : send(res, 202);

@@ -41,6 +41,15 @@ Edition 3 adds the place `compact` and the person's acts, `decision` and
 `notice` ([agent](agent.md)). Edition 4 says a node's same words once per
 context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 ([agent](agent.md)), and the read side of profiles ([profile](profile.md)).
+Edition 29, proposed and not accepted yet (decided 10 Dec 2026), lets an
+app a person drives act as them over MCP ([action](action.md) "Who is
+calling", [memory](memory.md) "An app that acts as its person"): where a
+host in front says a request comes from an app its person linked to act as
+them, the session's calls carry the person's authority (`of: "human"`) and
+are for them (`for`), with the session's agent as actor and the app named
+in the basis and the run's fact `app`. A request may mark its calls an
+agent's (`x-archipelago-authority: agent`), and then they are. Nothing
+else changes, and nothing lets an agent's own token act as a person.
 Edition 28, proposed and not accepted yet (#171), drops the field kind
 `id` ([types](types.md) "Fields refer to nothing"): an item refers to
 another only by a link. The broker refuses a base, flavour or kind of link

@@ -162,6 +162,33 @@ naming another person's `Mcp-Session-Id` gets MCP's "Session not found", as
 if there were none, so it can't call in that run or end it. Tested in
 `test/claude-code.test.ts`.
 
+### An app that acts as its person
+
+`config.appHeader` names a header the same host sets when the request
+comes from an app the person drives and linked to act as them (an add-in
+in a design tool): the app's name as they approved it, URI-encoded. The
+host sets it or drops it; it never passes on the caller's. It counts only
+with a person named. A session opened through it is the app's: its calls
+carry the person's authority (`of: "human"`, basis `<person> used <app>,
+which they linked to act as them`), and are made for them (`META.for`), so
+they read and act with the person's sight and rights and a people-only
+action takes them. The change set's actor is still the session's agent
+(`<client>:<person>`), so history says which app; the run has the fact
+`app`, and its calls are recorded `by: "person"`.
+
+An agent working through the app marks its calls with the request header
+`x-archipelago-authority: agent`: they are then the session's agent's,
+with the rights lent to it (`share.agent`, as for any session). The header
+only lowers: any value but `agent` is refused 400, and on a session that
+isn't an app's it changes nothing.
+
+The session is bound to its app as to its person: a request without the
+app header, or naming another app, gets "Session not found", so the same
+person's other token can't take up the app's session and its say-so; and a
+standing session is per person, app and client. Spec
+[memory](../../spec/memory.md), "An app that acts as its person". Tested in
+`test/claude-code.test.ts`.
+
 ### A tool that calls other tools
 
 A client sees only the call the agent makes, not the calls a tool makes
@@ -307,6 +334,7 @@ claude --mcp-config plugins/claude-code/mcp.json
 | `contextMax` | 9000 | What the map says with a result, and a refusal, at most, in characters ("A budget"). Past it, nodes are listed a line each |
 | `personHeader` | none | On a shared map: the header a host in front sets to the signed-in person ("A shared map") |
 | `nameHeader` | none | With `personHeader`: the header the host sets to what it calls that person, URI-encoded; names their node ("A shared map") |
+| `appHeader` | none | With `personHeader`: the header the host sets to the app a person linked to act as them; that session's calls are the person's ("An app that acts as its person") |
 | `hosts`, `origins` | none | Added to what the guard answers |
 
 The adapter answers only `127.0.0.1:<port>` and `localhost:<port>` as its
