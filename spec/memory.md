@@ -169,7 +169,9 @@ an agent's (an agent working through the app): they are the session's
 agent's, as in any other session. Any other value is refused (400): the
 header only ever lowers. A session opened as an app's is bound to it: a
 request without the app, or naming another, finds no such session, so a
-token that isn't the app's never takes up its say-so.
+token that isn't the app's never takes up its say-so. The mark is the app's
+honesty, not a lock: whoever holds the app's token acts as its person, so
+an app keeps it where only it reads it.
 
 ## Hints, and code mode
 
