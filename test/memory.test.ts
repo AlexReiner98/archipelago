@@ -549,7 +549,7 @@ test("through the relay, the memory tools, their hints and the note reach a clie
       const r = relay({ send: () => {}, folder: join(dir, "outside-git"), home, pid: 900_000 + client.length });
       try {
         const init = (await r.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: client } } })) as any;
-        assert.equal(init.result.instructions, MEMORY_INSTRUCTIONS, `${client} is told the note`);
+        assert.equal(init.result.instructions, `${MEMORY_INSTRUCTIONS}\n\nOther maps: any tool takes \`map\` to send one call to another map by name; the maps tool lists them.`, `${client} is told the note, and the relay's line on other maps after it`);
         await r.handle({ jsonrpc: "2.0", method: "notifications/initialized" });
         const list = (await r.handle({ jsonrpc: "2.0", id: 2, method: "tools/list" })) as any;
         const hints = Object.fromEntries(list.result.tools.map((t: any) => [t.name, t.annotations]));
