@@ -81,7 +81,8 @@ const boxes = (v: unknown, where: string, dir: string): BoxDef[] => {
     if (b.when !== undefined && (!b.when || typeof b.when !== "object" || Array.isArray(b.when))) throw new Error(`${where}[${i}]: when is an object`);
     if (b.wasm !== undefined && typeof b.wasm !== "boolean") throw new Error(`${where}[${i}]: wasm is true or false`);
     if (b.download !== undefined && typeof b.download !== "boolean") throw new Error(`${where}[${i}]: download is true or false`);
-    return { name: b.name, slot: b.slot, src: b.src.replaceAll("\\", "/"), ...(b.title !== undefined ? { title: b.title } : {}), ...(b.when ? { when: b.when } : {}), ...(b.wasm ? { wasm: true } : {}), ...(b.download ? { download: true } : {}) };
+    if (b.links !== undefined && typeof b.links !== "boolean") throw new Error(`${where}[${i}]: links is true or false`);
+    return { name: b.name, slot: b.slot, src: b.src.replaceAll("\\", "/"), ...(b.title !== undefined ? { title: b.title } : {}), ...(b.when ? { when: b.when } : {}), ...(b.wasm ? { wasm: true } : {}), ...(b.download ? { download: true } : {}), ...(b.links ? { links: true } : {}) };
   });
 };
 
@@ -280,7 +281,10 @@ export const wasmBoxes = (folders: Folder[]): Record<string, string[]> => boxesT
 /** The box server's pages that give the person files: each folder with such boxes, its name to their `src` (spec/box.md, edition 27). */
 export const downloadBoxes = (folders: Folder[]): Record<string, string[]> => boxesThat(folders, "download");
 
-const boxesThat = (folders: Folder[], flag: "wasm" | "download"): Record<string, string[]> =>
+/** The box server's pages that open web links in a new tab: each folder with such boxes, its name to their `src` (spec/box.md, edition 30). */
+export const linkBoxes = (folders: Folder[]): Record<string, string[]> => boxesThat(folders, "links");
+
+const boxesThat = (folders: Folder[], flag: "wasm" | "download" | "links"):Record<string, string[]> =>
   Object.fromEntries(folders.map((f) => [f.name, (f.box ?? []).filter((b) => b[flag]).map((b) => b.src)] as const).filter(([, srcs]) => srcs.length));
 
 /**

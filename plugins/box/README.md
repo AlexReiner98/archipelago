@@ -10,7 +10,8 @@ shows each person what they may see, and changes only what they may.
 - [host.ts](host.ts), the page side (`box`): fills each box's slot with
   `<iframe sandbox="allow-scripts">` from the box server's origin
   (`allow-scripts allow-downloads` for a box that declares `download`,
-  `boxSandbox`), and
+  `allow-popups allow-popups-to-escape-sandbox` added for one that
+  declares `links`: `boxSandbox`), and
   answers the frame's messages. A message is the box's by the window it
   came from. Only `BOX_CALLS` pass (`graph.read` `get`, `of`, `links`;
   `action.invoke`), to the bridge's `/call` naming the actor
@@ -48,7 +49,11 @@ shows each person what they may see, and changes only what they may.
   [spec/box.md](../../spec/box.md) "WebAssembly"). One that declares
   `"download": true` has its page served with `{ download: true }`,
   `allow-downloads` in its `sandbox` (`download` in its config,
-  `downloadBoxes` in runtime/folders.ts; "Saving a file"). Nothing outside a folder. A folder with boxes and no
+  `downloadBoxes` in runtime/folders.ts; "Saving a file"). One that
+  declares `"links": true` has its page served with `{ links: true }`,
+  `allow-popups allow-popups-to-escape-sandbox` in its `sandbox` (`links`
+  in its config, `linkBoxes` in runtime/folders.ts; "Opening a link").
+  Nothing outside a folder. A folder with boxes and no
   `page` entries isn't served on the page's origin at all.
 - [frame.ts](frame.ts), the box's side, at `/@box/frame.js`: `call`,
   `invoke`, `state.get` and `state.set` (the view's state, with
@@ -89,5 +94,6 @@ and a version that isn't there leaves it) and
 `test/box-browser.test.ts` (in headless Chrome or Edge: the box draws in
 its slot, gets the tokens, reads and acts as the plugin, and reaches none
 of the page's DOM, cookies, storage or network; only the box that declares
-`wasm` compiles WebAssembly, and only the one that declares `download`
-gets a file saved).
+`wasm` compiles WebAssembly, only the one that declares `download`
+gets a file saved, and only the one that declares `links` opens a web
+link in a new tab).

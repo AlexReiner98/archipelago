@@ -41,6 +41,13 @@ Edition 3 adds the place `compact` and the person's acts, `decision` and
 `notice` ([agent](agent.md)). Edition 4 says a node's same words once per
 context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 ([agent](agent.md)), and the read side of profiles ([profile](profile.md)).
+Edition 30, proposed and not accepted yet (#200), lets a box opt in to
+opening a link in a new tab ([box](box.md) "Opening a link"): a box that
+says `"links": true` has `allow-popups allow-popups-to-escape-sandbox` in
+its frame's `sandbox` and its page's, so a link it shows with
+`target="_blank"` opens an ordinary page in a new tab; never
+`allow-top-navigation` or `allow-same-origin`, and `connect-src` stays
+`'none'`. The views menu says the view can open web pages in a new tab.
 Edition 29, proposed and not accepted yet (decided 10 Dec 2026), lets an
 app a person drives act as them over MCP ([action](action.md) "Who is
 calling", [memory](memory.md) "An app that acts as its person"): where a

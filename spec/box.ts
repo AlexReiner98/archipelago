@@ -1,7 +1,7 @@
 /**
  * box: a plugin's page code the map doesn't trust, in a sandboxed frame.
  * Edition 14, proposed; `wasm` edition 25 (#164); a view's state edition 26
- * (#172); `download` edition 27 (#170). See box.md.
+ * (#172); `download` edition 27 (#170); `links` edition 30 (#200). See box.md.
  *
  * A box is not a capability: nothing is injected. It is a format, like a
  * frame or a change set: what a page host puts around a box, and the
@@ -20,12 +20,19 @@ import type { Actor, Json, Term } from "./common.ts";
  */
 export const SANDBOX = "allow-scripts";
 
+/** What a box that declares `links` adds to its sandbox (edition 30): a link may open a new tab, and the page there is not sandboxed. */
+export const LINKS = "allow-popups allow-popups-to-escape-sandbox";
+
 /**
  * A box's frame's `sandbox`, and its page's `sandbox` directive: `SANDBOX`,
- * and `allow-downloads` for a box that declares `download` (edition 27,
- * #170), so a file it makes can be saved. Nothing else is ever added.
+ * `allow-downloads` for a box that declares `download` (edition 27, #170),
+ * so a file it makes can be saved, and `LINKS` for one that declares
+ * `links` (edition 30, #200), so a web link it shows opens in a new tab. Nothing
+ * else is ever added: never `allow-same-origin`, never
+ * `allow-top-navigation`.
  */
-export const boxSandbox = (opts: { download?: boolean } = {}): string => (opts.download ? `${SANDBOX} allow-downloads` : SANDBOX);
+export const boxSandbox = (opts: { download?: boolean; links?: boolean } = {}): string =>
+  [SANDBOX, ...(opts.download ? ["allow-downloads"] : []), ...(opts.links ? [LINKS] : [])].join(" ");
 
 /**
  * The Content-Security-Policy a box's files are served with, for the
@@ -44,8 +51,13 @@ export const boxSandbox = (opts: { download?: boolean } = {}): string => (opts.d
  * may give the person a file it made (`<a download>` to a `blob:` or
  * `data:` URL): `allow-downloads` in its `sandbox`, as in its frame's
  * (`boxSandbox`). It still has no network and opens no window.
+ *
+ * `links` (edition 30, #200): a box that declares it (`BoxDef.links`) may open a
+ * web link in a new tab (`<a target="_blank">`): `LINKS` in its `sandbox`,
+ * as in its frame's. The tab is the person's browser's, not the box's: the
+ * box still has no network, and navigates nothing above it.
  */
-export function boxPolicy(ancestors: readonly string[], opts: { wasm?: boolean; download?: boolean } = {}): string {
+export function boxPolicy(ancestors: readonly string[], opts: { wasm?: boolean; download?: boolean; links?: boolean } = {}): string {
   return [
     `sandbox ${boxSandbox(opts)}`,
     "default-src 'none'",
@@ -83,6 +95,12 @@ export interface BoxDef {
    * The views menu says so.
    */
   download?: boolean;
+  /**
+   * It opens web links in a new tab (edition 30, #200): its frame and its page are
+   * sandboxed with `allow-popups allow-popups-to-escape-sandbox` (`LINKS`,
+   * `boxSandbox`, `boxPolicy`). The views menu says so.
+   */
+  links?: boolean;
 }
 
 /** Who a box acts as: the plugin (its folder's name), an agent, never the person at the page. */
@@ -171,11 +189,12 @@ export interface BoxStateNow {
 
 export type ToBox = BoxAnswer | BoxTokens | BoxStateNow;
 
-/** The box vocabulary, edition 14; seen by both, edition 23; for the person at the page, edition 24; view state, edition 26; saving a file, edition 27. */
+/** The box vocabulary, edition 14; seen by both, edition 23; for the person at the page, edition 24; view state, edition 26; saving a file, edition 27; opening a link, edition 30. */
 export const terms: Term[] = [
   { term: "box", doc: "A plugin's page code the map doesn't trust, in a sandboxed frame from another origin; it reaches the map only through messages, as the plugin.", since: 14 },
   { term: "seen by both", doc: "What a box's read gave in edition 23: what the plugin sees that the person at the page sees too. Replaced in edition 24 by a call for the person at the page.", since: 23 },
   { term: "for the person at the page", doc: "How a box's call is made: as the plugin, for the person at the page, so their sight and rights apply, and a change set names them as for beside the plugin as actor. An action asked of a plugin at a distance for a person is for them while the plugin answers it.", since: 24 },
   { term: "view state", doc: "What a person had in progress in a box view, kept by the page for that view while it is open, so the view's next version takes it up; never written to the map.", since: 26 },
   { term: "saving a file", doc: "What a box that declares download may do: give the person a file it made, which their browser saves; its frame is sandboxed with allow-downloads, and nothing else about it changes.", since: 27 },
+  { term: "opening a link", doc: "What a box that declares links may do: open a web link in a new tab of the person's browser, where the page opens as it would anywhere; its frame is sandboxed with allow-popups and allow-popups-to-escape-sandbox, and nothing else about it changes.", since: 30 },
 ];

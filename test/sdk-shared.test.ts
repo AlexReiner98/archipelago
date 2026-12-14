@@ -395,6 +395,16 @@ test("check takes a box that gives files, and refuses a download that isn't true
   await assert.rejects(checkFolder(folder(files("yes")), core), /download is true or false/);
 });
 
+test("check takes a box that opens links, and refuses a links that isn't true or false", async () => {
+  const files = (links: unknown) => ({
+    "archipelago.json": JSON.stringify({ name: "refs", box: [{ name: "guide", slot: "center", title: "Guide", src: "box/guide.html", links }] }),
+    "box/guide.html": "<script type=module src=guide.js></script>",
+    "box/guide.js": `import { call } from "/@box/frame.js";`,
+  });
+  assert.deepEqual(await checkFolder(folder(files(true)), core), []);
+  await assert.rejects(checkFolder(folder(files("yes")), core), /links is true or false/);
+});
+
 test("check notes a colour or a typeface of a plugin's own, in a sheet, a page or a string, and leaves tokens, comments and tests alone", async () => {
   const dir = folder({
     "archipelago.json": JSON.stringify({ name: "ferns", box: [{ name: "ferns", slot: "center", title: "Ferns", src: "box/ferns.html" }] }),

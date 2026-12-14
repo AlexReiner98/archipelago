@@ -203,6 +203,9 @@ test("sources: a folder's plugin is that folder's, a box is its plugin's with th
   // One that declares `download` (edition 27): its view says it can save files.
   const pdf = sources([{ id: "box-pdf", plugin: "plugins/box/host.ts", config: { plugin: "pdf", boxes: [{ name: "doc", slot: "center", src: "box/doc.html", wasm: true, download: true }] } }], [{ id: "box-pdf", plugin: "box" }]);
   assert.deepEqual(pdf({ plugin: "box", name: "doc" }), { name: "pdf", box: true, wasm: true, download: true });
+  // One that declares `links` (edition 30): its view says it can open web pages in a new tab.
+  const refs = sources([{ id: "box-refs", plugin: "plugins/box/host.ts", config: { plugin: "refs", boxes: [{ name: "guide", slot: "center", src: "box/guide.html", links: true }] } }], [{ id: "box-refs", plugin: "box" }]);
+  assert.deepEqual(refs({ plugin: "box", name: "guide" }), { name: "refs", box: true, links: true });
   assert.deepEqual(typst({ plugin: "box", name: "list" }), { name: "typst", box: true });
 });
 
