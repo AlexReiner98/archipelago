@@ -431,13 +431,14 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
       sessions.set(id, { run, actor: agent, client: clientActor(client).id, state, last: Date.now(), ...(person ? { person, ...(name ? { name } : {}) } : {}), ...(isApp ? { app: isApp } : {}) });
       return id;
     };
-    const endSession = async (id: string) => {
+    /** Ends a session: its client said so (DELETE), or `quiet`, past `idleMinutes` with no call. */
+    const endSession = async (id: string, how?: "quiet") => {
       const s = sessions.get(id);
       sessions.delete(id);
       for (const [key, standingId] of standing) if (standingId === id) standing.delete(key);
       if (!s) return;
       s.state.queue = s.state.queue.then(async () => {
-        if (s.state.begun) await s.state.agent.end(s.run, now());
+        if (s.state.begun) await s.state.agent.end(s.run, now(), how);
       }).catch(() => {});
       await s.state.queue;
     };
@@ -452,7 +453,7 @@ const claudeCode: Plugin<ClaudeCodeConfig> = {
     ctx.effect(() => {
       const sweep = setInterval(() => {
         const cut = Date.now() - idle;
-        for (const [id, s] of sessions) if (s.last < cut) void endSession(id);
+        for (const [id, s] of sessions) if (s.last < cut) void endSession(id, "quiet");
       }, Math.min(60_000, idle));
       sweep.unref?.();
       return () => clearInterval(sweep);

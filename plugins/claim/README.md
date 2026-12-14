@@ -25,8 +25,8 @@ what two agents both changed, at merge.
 | File | Runs | What it is |
 |---|---|---|
 | [plan.ts](plan.ts) | both | The plan as plain data: holds, intents, plans, rounds, paths, the words an agent hears |
-| [store.ts](store.ts) | server | What is not on the map, in the schema `claim` of the map's database: runs heard, claims turned away, runs waiting |
-| [index.ts](index.ts) | server | The flavours `plan` and `intent`, three actions, `claim.read`. Injects `action.register`, `action.invoke`, `exchange.watch`, `graph.read`, `graph.watch`, `types.define` |
+| [store.ts](store.ts) | server | What is not on the map, in the schema `claim` of the map's database: runs heard, each claim's lease, claims turned away, runs waiting |
+| [index.ts](index.ts) | server | The flavours `plan` and `intent`, four actions, `claim.read`. Injects `action.register`, `action.invoke`, `exchange.watch`, `graph.read`, `graph.watch`, `types.define` |
 
 ## Actions
 
@@ -36,9 +36,10 @@ back as `do`'s error, in words.
 
 | Action | Input | Does |
 |---|---|---|
-| `claim.take` | `files` (≤ 50, relative to the repository's top; a folder ends in `/`), `intent`, `repo?`, `branch?`, `wait_s?` (≤ 25) | Puts an intent on the plan (the session's open intent with the same words grows instead). When another live session holds any of the files: with `wait_s`, waits that long for them, queued, then claims and `depends_on` what it waited for, answering `merge: [branch]` when that was on another branch; else, or still held, refused (`claim.held`), writing nothing. Its answer says how long the files are held, and what others hold on the plan |
-| `claim.drop` | `files?`, `gave_up?` | Lets go of those, or of all. An intent left with no files is done, or dropped with `gave_up`. A session the server has not heard from since it restarted still drops its own |
-| `claim.release` | `run` | Marks a session's open intents done. The plugin calls it when a session ends, goes quiet or stays unheard; a session may call it for itself, and for another only when that one is not live (unheard or quiet), else `claim.not_yours` |
+| `claim.take` | `files` (≤ 50, relative to the repository's top; a folder ends in `/`), `intent`, `repo?`, `branch?`, `wait_s?` (≤ 25), `hold_min?` (≤ 480), `key?` | Puts an intent on the plan (the session's open intent with the same words grows instead). When another agent holds any of the files: with `wait_s`, waits that long for them, queued, then claims and `depends_on` what it waited for, answering `merge: [branch]` when that was on another branch; else, or still held, refused (`claim.held`), writing nothing. Its answer gives the claim's `key` (once), when it `expires`, how long the files are held, what others hold on the plan, and, given a key, `lapsed`: the agent's claims that lapsed since, and who claimed their files |
+| `claim.renew` | `key`, `hold_min?` | Renews the claims the key proves, from the calling session (one that reconnected is a new session), for `hold_min` from now on. A claim that lapsed is said so, with who claimed its files since; one nobody claimed since is the agent's again. Nothing held: `claim.lapsed` (it lapsed, and others took the files) or `claim.ended` |
+| `claim.drop` | `files?`, `gave_up?`, `key?` | Lets go of those, or of all; with the key, the agent's claims from before it reconnected too. An intent left with no files is done, or dropped with `gave_up`. A session the server has not heard from since it restarted still drops its own |
+| `claim.release` | `run`, `intents?`, `why?` | Marks a session's open intents done (`why: "lapsed"` marks them lapsed). The plugin calls it when a session ends or a claim lapses; a session may call it for itself, and for another only when that one is not live, and then only for claims whose lease has ended, else `claim.not_yours` |
 
 Only a call from a session can claim (`claim.no_run` otherwise).
 
@@ -61,7 +62,7 @@ the file is still held.
 | Type | Is | Fields |
 |---|---|---|
 | `plan` | a flavour of `work`, one per repository (or folder, or the map: `map:`) | `scope`: `repo:host/owner/name`, a folder, or `map:` |
-| `intent` | a flavour of `work`, one per claim, `part_of` its plan | `run`, `agent`, `files`, `scope`, `branch`, `folder`, `since`, `ended`, `asked` (when it waited first), `note` |
+| `intent` | a flavour of `work`, one per claim, `part_of` its plan | `run` (the session holding it now), `agent`, `files`, `scope`, `branch`, `folder`, `since`, `ended`, `lapsed` (when, if it lapsed), `asked` (when it waited first), `note` |
 
 An intent's `note` says who holds which files on which branch, so `recall`
 finds it by a file's path, and `recall "type:intent is:open"` lists what is
@@ -76,11 +77,12 @@ The map is the truth. The holds are the open intents, followed through
 
 What is not on the map is in the map's database, not in the server's
 memory (`config.store`: `{ dir }` or `{ url }`, the schema `claim`,
-[store.ts](store.ts); none, in memory): the runs heard and when, the claims
-turned away (the latest 50, and how many in all) and the sessions waiting
-in `claim.take`. So two servers serving one map hold agents to one plan: a
-session heard on one is live on the other, and a quiet one lets go once,
-from whichever server expires it first. Each row has `item`, the item its
+[store.ts](store.ts); none, in memory): the runs heard and when, each
+claim's lease, the claims turned away (the latest 50, and how many in all)
+and the sessions waiting in `claim.take`. So two servers serving one map
+hold agents to one plan: a session heard on one is live on the other, a
+file is leased to one claim whichever server is asked, and a claim lapses
+once, on whichever server finds it first. Each row has `item`, the item its
 run took on (its `task`), for row-level security. `claim.read.plan()`
 answers a promise.
 
@@ -89,12 +91,48 @@ Kept in the server: the open intents and plans as last read from the map
 `claim.take` (a wait also looks again every 5 s, so it sees a hold let go
 on another server).
 
+## One holder
+
+A file has at most one holder. A claim is a lease in the map's database,
+and `claim.take` checks the holds and writes the lease in one transaction,
+one claim at a time on a server, so two takes can't both get a file: not
+two made at once, not several agents woken together when a holder lets go
+(before, each checked the map before any of them wrote, and all were given
+the file), and not two servers asked at once.
+
 ## How long a hold lasts
 
-Until the session drops it (`claim.drop`), the session ends, or the map
-hears nothing from it for `quiet_min` minutes (60). Any call the session
-makes to the map counts: an agent that keeps working keeps its claims. The
-intent stays on the map, done or dropped, as the plan's record.
+Until the agent drops it (`claim.drop`), its session ends (its client says
+so), or the map hears nothing from it for the claim's hold time:
+`hold_min`, given to `claim.take` or `claim.renew` (default `quiet_min`,
+60; at most 480). Any call the session makes to the map renews it: an
+agent that keeps working keeps its claims. An agent that will be quiet
+longer, such as during a long run in another program, renews first with
+`claim.renew {key, hold_min}`. The intent stays on the map, done or
+dropped, as the plan's record.
+
+A session that goes quiet is not an agent that finished. The MCP endpoint
+ends a session idle for `idleMinutes` (10, plugins/claude-code), and the
+relay opens a new one at the agent's next call: a new run. That end is
+marked `quiet`, and a claim outlives it. Until 13 Dec 2026 it ended the
+claim at once and silently, so an agent waiting ten minutes on Revit lost
+its claim, and another agent took the same file while the first still
+believed it held it.
+
+The new session shows a claim is its own with the claim's **key**:
+`claim.take` gives it once, the map keeps only its hash, and the agent
+passes it to `claim.renew`, `claim.take` and `claim.drop`. A take refused
+for a claim the agent's old session holds says to renew with the key.
+
+### When a claim lapses
+
+A claim not renewed within its hold time lapses: its files are let go, and
+the intent is closed on the map with `lapsed` (when) and a note saying why.
+Its holder is told at its next `claim.renew`, or `claim.take` with its key:
+when, and who claimed the files since (and whether they still hold them),
+since what it left there may have changed. A lapsed claim nobody has
+claimed since is the agent's again when it renews. Each lapse is told
+once; ended leases are kept a week.
 
 An agent should drop its claims once its change is committed: until then
 there is nothing for a waiting agent on another branch to merge.
@@ -128,7 +166,7 @@ the calls made to it. What depended on them went too:
   claim. Nothing reports a write now, so only a claim holds a file.
 - **Release at reply end** (node `claim/turn`): a hold lasted one turn. The
   map doesn't hear a reply end, so a hold lasts until `claim.drop`, the
-  session's end or an hour's quiet.
+  session's end or its hold time's quiet (an hour, unless asked).
 - **The plan at session start and each prompt** (node `claim/plan`), and
   how to claim, said once when a second agent started: the plan is recalled
   now, and `claim.take`'s answer says what others hold.
@@ -173,7 +211,7 @@ claim isn't stopped.
 | Key | Default | |
 |---|---|---|
 | `by` | `repo` | What two sessions share: their repository (`repo` in `claim.take`, else the `remote` fact), so worktrees and clones of one repository share one plan; without one, the folder, else the map. `folder`: never the repository |
-| `quiet_min` | 60 | Minutes quiet before a session's holds go |
+| `quiet_min` | 60 | Minutes quiet before a session's holds go: a claim's hold time when `claim.take` names none |
 | `unheard_s` | 120 | Seconds a session this server has not heard from (since a restart) keeps its holds |
 
 ## Files outside the repository
@@ -193,4 +231,7 @@ what both changed, at merge.
 Tests: [test/claim.test.ts](../../test/claim.test.ts): two agents claiming
 through `do` with the memory tools, a refusal in words, intents found by
 `recall`, waiting and merging across branches, the plan on the map, the
-holds following the map, restarts, and two servers on one map.
+holds following the map, restarts, two servers on one map, one holder for
+takes at once and for waiters woken together, a quiet session's claim kept
+and renewed with its key from a new session, lapses told to their holder,
+and `hold_min`.

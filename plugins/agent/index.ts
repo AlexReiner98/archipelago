@@ -328,10 +328,10 @@ ${familyOf(place)}`;
         await record({ run, place, time, direction: "from_agent", kind: "act", act: rest });
       },
 
-      async end(run: RunId, time: Time) {
+      async end(run: RunId, time: Time, how?: "quiet") {
         const info = await runOf(run, caller, time);
         info.ended = time;
-        await record({ run, time, direction: "from_agent", kind: "end" });
+        await record({ run, time, direction: "from_agent", kind: "end", ...(how === "quiet" ? { detail: { quiet: true } } : {}) });
         runs.delete(run);
         sayings.delete(run);
         given.delete(run);

@@ -85,8 +85,44 @@ export interface IntentView {
   asked?: string;
   since: string;
   ended?: string;
+  /** When it lapsed, and why: its holder was not heard for its hold time. */
+  lapsed?: string;
   /** The intents it waited for and built on (depends_on). */
   after: Id[];
+}
+
+/**
+ * A claim's lease, in the map's database (store.ts): the files of one
+ * intent, held by one run until it ends. It lasts `hold_ms` after it was
+ * last renewed: by any call of its run, by claim.renew, or by claim.take
+ * with its key, which also moves it to the calling run (a session that
+ * reconnected is a new run). A file is in at most one open lease.
+ */
+export interface Lease {
+  /** The intent on the map: the lease's id. */
+  intent: Id;
+  /** The run that holds it now. */
+  run: string;
+  scope: string;
+  files: string[];
+  /** The run's name, as people see it. */
+  title: string;
+  /** What it is for: the intent's title. */
+  intent_title: string;
+  since: string;
+  branch?: string;
+  where?: string;
+  hold_ms: number;
+  /** When it was last renewed (ms). */
+  renewed: number;
+  /** When it ended (ms), and why: `lapsed`, or how it was let go. */
+  ended?: number;
+  why?: string;
+}
+
+/** A lease's holds, one per file. */
+export function leaseHolds(l: Lease): Hold[] {
+  return l.files.map((file) => ({ scope: l.scope, file, run: l.run, title: l.title, intent: l.intent_title, how: "claimed" as const, since: l.since, ...(l.branch ? { branch: l.branch } : {}), ...(l.where ? { where: l.where } : {}), item: l.intent }));
 }
 
 /** A plan: the intents of the agents on one repository or folder, the latest last. */
@@ -214,6 +250,7 @@ export function intentOf(item: Item | null | undefined, after: Id[] = [], plan?:
     ...(str(f.asked) ? { asked: str(f.asked) } : {}),
     since: str(f.since) ?? "",
     ...(str(f.ended) ? { ended: str(f.ended) } : {}),
+    ...(str(f.lapsed) ? { lapsed: str(f.lapsed) } : {}),
     after,
   };
 }
