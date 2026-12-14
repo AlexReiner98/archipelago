@@ -29,7 +29,7 @@ import schema from "../plugins/schema/index.ts";
 import types from "../plugins/types/index.ts";
 import work from "../plugins/work/index.ts";
 import { ClaimStore } from "../plugins/claim/store.ts";
-import claim, { absOf, covers, HERE, noteOf, norm, planWords, repoKey, rounds, type ClaimRead, type Hold, type IntentView } from "../plugins/claim/index.ts";
+import claim, { absOf, covers, HERE, leaseHolds, noteOf, norm, planWords, repoKey, rounds, type ClaimRead, type Hold, type IntentView, type Lease } from "../plugins/claim/index.ts";
 
 const BASE = "mem:/plugins/";
 const REPO = "github.com/me/shop";
@@ -111,6 +111,8 @@ function session(env: Env, run: string, title: string, facts?: { [k: string]: st
     run,
     begin: () => tr().agent.begin({ run, agent: actor, harness: "test", reaches: [], title, ...(facts ? { facts } : {}) }),
     end: () => tr().agent.end(run, new Date().toISOString()),
+    /** Its MCP session ended for being idle (plugins/claude-code `idleMinutes`): the agent may still be at work. */
+    endQuiet: () => tr().agent.end(run, new Date().toISOString(), "quiet"),
     /** A call the session's adapter records on the exchange, as each MCP call is: the map hears the session. */
     step: () => tr().agent.act({ run, kind: "tool", by: "agent", place: "tool:mcp__archipelago__recall", time: new Date().toISOString(), input: {}, output: "ok", ok: true }),
     call,
@@ -136,12 +138,13 @@ test("claims go through do: the second agent's claim is refused in words, naming
     const took = await a.take(["src/greet.ts", "src/app.ts"], "rename greet to hello", { branch: "rename" });
     assert.equal(took.isError, undefined, took.text);
     assert.deepEqual(took.json.output.holding, ["src/greet.ts", "src/app.ts"]);
-    assert.match(took.json.output.until, /^Held until you do claim\.drop .* quiet 60 minutes\. Nothing stops an edit/);
+    assert.match(took.json.output.until, /^Held until you do claim\.drop .*, or 60 minutes after your last call to the map: any call renews it\..* Keep the key \(ck_[\w-]+\)/);
+    assert.match(took.json.output.key, /^ck_[\w-]{20,}$/);
     const clash = await b.take(["src/app.ts"], "add farewell", { branch: "farewell" });
     assert.equal(clash.isError, true);
     assert.equal(
       clash.text,
-      "Not done (claim.held): Rename greet holds src/app.ts (rename greet to hello) on branch rename. Don't edit it while they hold it. Do claim.take again with wait_s (up to 25) to wait for it, then re-read it, since it changed; or claim other files. They work on branch rename: their change reaches yours only by merge. Once they let go, run `git merge rename` before you edit, so your work builds on theirs.",
+      "Not done (claim.held): Rename greet holds src/app.ts (rename greet to hello) on branch rename. Don't edit it while they hold it. Do claim.take again with wait_s (up to 25) to wait for it, then re-read it, since it changed; or claim other files. They work on branch rename: their change reaches yours only by merge. Once they let go, run `git merge rename` before you edit, so your work builds on theirs. If that claim is yours, from before your session reconnected, do claim.renew with the key claim.take gave you.",
     );
     // Turned away: nothing held for B, and the count goes up.
     const plan = await env.plan();
@@ -377,6 +380,171 @@ test("any session can end the claims of one that is not live, never of a live on
     const ended = await b.do("claim.release", { run: "run-a" });
     assert.equal(ended.isError, undefined, ended.text);
     assert.deepEqual((await env.plan()).holds, []);
+    assert.deepEqual(env.errors, []);
+  } finally {
+    await env.close();
+  }
+});
+
+const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+
+test("one holder: of takes made at once, one gets the file; of agents waiting for it, one gets it when it is let go", async () => {
+  const env = await boot();
+  try {
+    const all = [0, 1, 2, 3, 4].map((n) => session(env, `run-${n}`, `Agent ${n}`));
+    for (const s of all) await s.begin();
+    const at = await Promise.all(all.map((s, n) => s.take(["addin/.revit-2027"], `use Revit ${n}`)));
+    assert.equal(at.filter((o) => !o.isError).length, 1, at.map((o) => o.text).join("\n"));
+    const holder = all[at.findIndex((o) => !o.isError)]!;
+    const waiting = all.filter((s) => s !== holder);
+    // Every waiter is woken by the drop at once: before, each checked the map before any wrote, and all were given it.
+    const waits = Promise.all(waiting.map((s, n) => s.take(["addin/.revit-2027"], `wait for Revit ${n}`, { wait_s: 1.5 })));
+    await sleep(200);
+    await holder.drop();
+    const got = await waits;
+    assert.equal(got.filter((o) => !o.isError).length, 1, got.map((o) => o.text).join("\n"));
+    assert.equal((await env.plan()).holds.length, 1);
+    assert.deepEqual(env.errors, []);
+  } finally {
+    await env.close();
+  }
+});
+
+test("two servers on one map: a file's lease is granted once, whichever server asks", async () => {
+  const at = map();
+  const one = await ClaimStore.open(await at("claim"));
+  const two = await ClaimStore.open(await at("claim"));
+  try {
+    const lease = (intent: string, run: string): Lease => ({ intent, run, scope: `repo:${REPO}`, files: ["addin/.revit-2027"], title: run, intent_title: "use Revit", since: new Date().toISOString(), hold_ms: 60_000, renewed: Date.now() });
+    const clash = (run: string) => (open: Lease[]) => open.flatMap(leaseHolds).find((h) => h.run !== run && covers(h.file, "addin/.revit-2027"));
+    const got = await Promise.all([one.grant(lease("i_1", "run-a"), "k1", clash("run-a")), two.grant(lease("i_2", "run-b"), "k2", clash("run-b"))]);
+    assert.equal(got.filter((c) => c === undefined).length, 1, "one granted, one told who holds it");
+    assert.equal((await one.leases()).filter((l) => l.ended === undefined).length, 1);
+    // A lease not renewed in its time lapses once, on whichever server finds it first.
+    const [held] = (await two.leases()).filter((l) => l.ended === undefined);
+    assert.deepEqual((await one.lapse(held!.renewed + held!.hold_ms + 1)).map((l) => l.intent), [held!.intent]);
+    assert.deepEqual(await two.lapse(held!.renewed + held!.hold_ms + 1), []);
+  } finally {
+    await one.close();
+    await two.close();
+  }
+});
+
+test("a session that goes quiet keeps its claim; reconnected as a new session, its key shows the claim is its own", async () => {
+  const env = await boot();
+  try {
+    const a = session(env, "run-a", "Revit tests");
+    const b = session(env, "run-b", "Firm rehearsal");
+    await a.begin();
+    await b.begin();
+    const took = await a.take(["addin/.revit-2027"], "deploy and run Revit");
+    const key = took.json.output.key as string;
+    // The MCP session idles out while the agent waits on Revit: before, its claims went with it, without a word.
+    await a.endQuiet();
+    await settle();
+    const refused = await b.take(["addin/.revit-2027"], "rehearse");
+    assert.match(refused.text, /^Not done \(claim\.held\): Revit tests holds addin\/\.revit-2027/);
+    // Its client opens a new session: a new run. Without the key it is told the claim may be its own.
+    const a2 = session(env, "run-a2", "Revit tests");
+    await a2.begin();
+    assert.match((await a2.take(["addin/.revit-2027"], "deploy and run Revit")).text, /If that claim is yours, from before your session reconnected, do claim\.renew with the key/);
+    const renewed = await a2.do("claim.renew", { key, hold_min: 240 });
+    assert.equal(renewed.isError, undefined, renewed.text);
+    assert.deepEqual(renewed.json.output.holding, ["addin/.revit-2027"]);
+    assert.ok(Date.parse(renewed.json.output.expires) > Date.now() + 239 * 60_000);
+    assert.deepEqual((await env.plan()).holds.map((h) => [h.run, h.file]), [["run-a2", "addin/.revit-2027"]]);
+    await settle();
+    const [intent] = await env.graph().get([took.json.output.intent]);
+    assert.equal(intent!.fields.run, "run-a2", "the intent on the map names the session holding it now");
+    // A take with the key grows its claims, and the answer gives no new key: the one it has still holds.
+    const more = await a2.take(["addin/obc.addin"], "deploy and run Revit", { key });
+    assert.equal(more.isError, undefined, more.text);
+    assert.equal(more.json.output.key, undefined);
+    assert.deepEqual(more.json.output.holding, ["addin/.revit-2027", "addin/obc.addin"]);
+    assert.equal((await a2.drop()).json.output.dropped, 2);
+    assert.equal((await b.take(["addin/.revit-2027"], "rehearse")).isError, undefined);
+    assert.deepEqual(env.errors, []);
+  } finally {
+    await env.close();
+  }
+});
+
+test("a claim not renewed in its hold time lapses: the map says when and why, and its holder is told who claimed the files since", async () => {
+  const env = await boot();
+  await env.restart({ quiet_min: 0.005 });
+  try {
+    const a = session(env, "run-a", "Revit tests");
+    const b = session(env, "run-b", "Firm rehearsal");
+    const c = session(env, "run-c", "Docs");
+    await a.begin();
+    await b.begin();
+    await c.begin();
+    const took = await a.take(["addin/.revit-2027"], "deploy and run Revit");
+    const key = took.json.output.key as string;
+    // C keeps calling the map: any call renews its claim.
+    const kept = await c.take(["README.md"], "docs");
+    for (let n = 0; n < 4; n++) (await sleep(150), await c.step());
+    const next = await b.take(["addin/.revit-2027", "README.md"], "rehearse");
+    assert.match(next.text, /^Not done \(claim\.held\): Docs holds README\.md/, "a claim renewed by its run's calls holds");
+    assert.equal((await b.take(["addin/.revit-2027"], "rehearse")).isError, undefined, "A was not heard for its hold time: its claim lapsed");
+    await settle();
+    const [intent] = await env.graph().get([took.json.output.intent]);
+    assert.equal(intent!.fields.status, "done");
+    assert.ok(typeof intent!.fields.lapsed === "string", "the map says when it lapsed");
+    assert.match(String(intent!.fields.note), /^Lapsed at .*: Revit tests was not heard for 0 minutes\. Nobody holds addin\/\.revit-2027 for it now\./);
+    // A comes back: it is told its claim lapsed, and who claimed the file since. It holds nothing.
+    const back = await a.do("claim.renew", { key });
+    assert.match(back.text, /^Not done \(claim\.lapsed\): Your claim on addin\/\.revit-2027 \(deploy and run Revit\) lapsed at .*Since then: Firm rehearsal claimed addin\/\.revit-2027 \(rehearse\) at .*, and holds it now\..*You hold nothing now/);
+    assert.match((await a.do("claim.renew", { key })).text, /^Not done \(claim\.ended\)/, "told once");
+    assert.ok(kept.json.output.key);
+    assert.deepEqual(env.errors, []);
+  } finally {
+    await env.close();
+  }
+});
+
+test("a lapsed claim nobody claimed since is the holder's again when it renews, and it is told it lapsed", async () => {
+  const env = await boot();
+  await env.restart({ quiet_min: 0.005 });
+  try {
+    const a = session(env, "run-a", "Revit tests");
+    await a.begin();
+    const took = await a.take(["addin/.revit-2027"], "deploy and run Revit");
+    await sleep(400);
+    await env.plan();
+    await settle();
+    assert.deepEqual((await env.plan()).holds, []);
+    const back = await a.do("claim.renew", { key: took.json.output.key, hold_min: 30 });
+    assert.equal(back.isError, undefined, back.text);
+    assert.deepEqual(back.json.output.holding, ["addin/.revit-2027"]);
+    assert.match(back.json.output.lapsed[0], /lapsed at .*Nobody has claimed its files since\. It is yours again\./);
+    await settle();
+    const [intent] = await env.graph().get([took.json.output.intent]);
+    assert.equal(intent!.fields.status, "doing");
+    assert.deepEqual((await env.plan()).holds.map((h) => h.file), ["addin/.revit-2027"]);
+    assert.deepEqual(env.errors, []);
+  } finally {
+    await env.close();
+  }
+});
+
+test("hold_min: a claim lasts the time asked though its session is quiet, and no other session can end it", async () => {
+  const env = await boot();
+  await env.restart({ quiet_min: 0.005 });
+  try {
+    const a = session(env, "run-a", "Revit tests");
+    const b = session(env, "run-b", "Firm rehearsal");
+    await a.begin();
+    await b.begin();
+    const took = await a.take(["addin/.revit-2027"], "a long Revit run", { hold_min: 120 });
+    assert.ok(Date.parse(took.json.output.expires) > Date.now() + 119 * 60_000);
+    assert.match(took.json.output.until, /or 120 minutes after your last call/);
+    await sleep(400);
+    assert.match((await b.take(["addin/.revit-2027"], "rehearse")).text, /^Not done \(claim\.held\)/);
+    assert.match((await b.do("claim.release", { run: "run-a" })).text, /^Not done \(claim\.not_yours\): Its claims hold until they lapse/);
+    assert.deepEqual((await env.plan()).holds.map((h) => h.run), ["run-a"]);
+    const long = await a.do("claim.take", { files: ["x"], intent: "y", hold_min: 10_000 });
+    assert.ok(Date.parse(long.json.output.expires) <= Date.now() + 480 * 60_000, "at most HOLD_MAX_MIN: a longer one renews");
     assert.deepEqual(env.errors, []);
   } finally {
     await env.close();
