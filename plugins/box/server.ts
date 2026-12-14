@@ -21,7 +21,9 @@
  * served with `boxPolicy(ancestors, { wasm: true })`: a document's policy is
  * what its scripts run under. One that declares `download` (edition 27) has
  * its page served with `{ download: true }`, `allow-downloads` in its
- * `sandbox`; one that declares both, with both.
+ * `sandbox`; one that declares `links` (edition 30), with `{ links: true }`,
+ * `allow-popups allow-popups-to-escape-sandbox` in its `sandbox`; one that
+ * declares more than one, with each.
  */
 import { readFile, stat } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -45,6 +47,8 @@ export interface BoxServerConfig {
   wasm?: Record<string, string[]>;
   /** The boxes that give the person files: a folder's name to their `src` (runtime/folders.ts `downloadBoxes`). */
   download?: Record<string, string[]>;
+  /** The boxes that open web links in a new tab: a folder's name to their `src` (runtime/folders.ts `linkBoxes`). */
+  links?: Record<string, string[]>;
   /** More Host values answered (runtime/guard.ts). */
   hosts?: string[];
   onListen?: (port: number) => void;
@@ -90,9 +94,12 @@ const boxServer: Plugin<BoxServerConfig> = {
     const pages = (by?: Record<string, string[]>) => new Set(Object.entries(by ?? {}).flatMap(([name, srcs]) => srcs.map((src) => `/${name}/${src.replaceAll("\\", "/")}`)));
     const wasm = pages(config.wasm);
     const download = pages(config.download);
+    const links = pages(config.links);
     /** A page's own policy, when it asks for more than the plain one. */
     const own = (path: string): string | undefined =>
-      wasm.has(path) || download.has(path) ? boxPolicy(config.ancestors ?? [], { wasm: wasm.has(path), download: download.has(path) }) : undefined;
+      wasm.has(path) || download.has(path) || links.has(path)
+        ? boxPolicy(config.ancestors ?? [], { wasm: wasm.has(path), download: download.has(path), links: links.has(path) })
+        : undefined;
     const access = { hosts: config.hosts, origins: ["null", ...(config.ancestors ?? [])] };
     const server = createServer(async (req, res) => {
       if (refuse(req, res, access)) return;

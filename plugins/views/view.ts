@@ -299,9 +299,12 @@ const views_: Plugin<Config> = {
       </${Page}>`;
     };
 
-    /** What a view's source says in a tooltip, and what more its box may do: run WebAssembly (spec/box.md, edition 25), save files to the person's computer (edition 27). */
-    const said = (from: From, wasm = !!from.wasm, download = !!from.download) =>
-      `Added by the plugin ${from.name}${from.repo ? `, from ${from.repo}` : ""}${wasm ? ". It runs WebAssembly" : ""}${download ? ". It can save files to your computer" : ""}`;
+    /**
+     * What a view's source says in a tooltip, and what more its box may do: run WebAssembly (spec/box.md, edition 25),
+     * save files to the person's computer (edition 27), open web pages in a new tab (edition 30).
+     */
+    const said = (from: From, wasm = !!from.wasm, download = !!from.download, links = !!from.links) =>
+      `Added by the plugin ${from.name}${from.repo ? `, from ${from.repo}` : ""}${wasm ? ". It runs WebAssembly" : ""}${download ? ". It can save files to your computer" : ""}${links ? ". It can open web pages in a new tab" : ""}`;
     ctx.effect(() => {
       const style = document.createElement("style");
       style.textContent = STYLE;

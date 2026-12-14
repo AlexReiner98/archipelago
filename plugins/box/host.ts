@@ -411,7 +411,7 @@ const host: Plugin<BoxHostConfig> = {
       const key = `${config.plugin}/${box.name}`;
       const url = new URL(`${encodeURIComponent(config.plugin)}/${box.src.replaceAll("\\", "/")}`, config.origin).href + version;
       ctx.effect(() => {
-        wanted.set(key, { url, title: box.title ?? box.name, plugin: config.plugin, sandbox: boxSandbox({ download: box.download === true }) });
+        wanted.set(key, { url, title: box.title ?? box.name, plugin: config.plugin, sandbox: boxSandbox({ download: box.download === true, links: box.links === true }) });
         // Kept while the entry reloads, as its view is; gone with it.
         return () => {
           if (ctx.fiber.target === null && wanted.get(key)?.url === url) wanted.delete(key);

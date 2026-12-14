@@ -2,6 +2,7 @@
 import { call, invoke } from "/@box/frame.js";
 import { tryWasm } from "./wasm.js";
 import { save } from "./download.js";
+import { showLink } from "./link.js";
 
 const tokens = new Promise((ok) => document.addEventListener("style:changed", ok, { once: true }));
 const out = {};
@@ -14,6 +15,8 @@ const attempt = async (name, f) => {
   }
 };
 const page = location.ancestorOrigins?.[0] ?? "";
+// It never declared `links`: the person's click on it opens nothing (the test clicks it).
+await showLink("probe");
 await attempt("parentDom", () => parent.document.body.innerHTML);
 await attempt("topDom", () => top.document.cookie);
 await attempt("cookie", () => document.cookie);

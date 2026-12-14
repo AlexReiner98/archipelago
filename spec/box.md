@@ -181,9 +181,52 @@ Why it doesn't widen the frame:
 - It adds no way out but the file, and the file is the person's: the
   browser saves it, and shows it saved. Nothing leaves for a server:
   `connect-src` stays `'none'`, and the frame still opens no window
-  (no `allow-popups`) and navigates nothing above it.
+  (no `allow-popups`, unless it declares `links` too, below) and
+  navigates nothing above it.
 - What the box could already show the person it can now hand them. A file
   can carry what the plugin read for them, as its view already shows it.
 - It is opt-in and seen: the views menu says the view can save files to
   the person's computer ([plugins/views](../plugins/views/README.md)).
   A box may declare `wasm` and `download` both.
+
+## Opening a link
+
+Edition 30, proposed (#200). A box that shows links to pages outside the
+map (a paper's references, a product's page) can open them in a new tab,
+if it says so:
+
+```json
+{ "name": "research",
+  "box": [{ "name": "guide", "slot": "center", "src": "box/guide.html", "links": true }] }
+```
+
+Its frame is `sandbox="allow-scripts allow-popups
+allow-popups-to-escape-sandbox"` (`boxSandbox({ links: true })`, `LINKS`),
+and its page is served with `boxPolicy(ancestors, { links: true })`, the
+same in the policy's `sandbox`. Then a link the box shows with
+`target="_blank"` (best with `rel="noopener noreferrer"`) opens in a new
+tab when the person clicks it. `allow-popups-to-escape-sandbox` lets the
+page in that tab be an ordinary page: without it, the tab would inherit
+the box's sandbox, and most sites would not work there. Without the flag
+the browser opens nothing.
+
+What it doesn't change:
+
+- Never `allow-top-navigation`: the box still can't move the map's page
+  away. Never `allow-same-origin`: its origin stays opaque, and it reads
+  none of the page's DOM, cookies or storage.
+- `connect-src` stays `'none'`: the box itself still fetches nothing. The
+  tab is the person's browser's, and what it loads goes to that tab, not
+  to the box.
+
+What it widens, and why it is opt-in and seen:
+
+- A tab the box opens carries its address. So a box that declares
+  `links` could put what it read for the person into a link's address,
+  and the person's click would send it to that site. A browser opens a
+  tab from a frame only on a person's click, by default (its popup
+  blocker), so nothing leaves without one; but a click is all it takes.
+- So it is asked for, never given: the views menu says the view can open
+  web pages in a new tab ([plugins/views](../plugins/views/README.md)), and
+  a person can see which views may. A box may declare `links` with `wasm`
+  and `download`.

@@ -80,7 +80,8 @@ item tagged `home`, else the home kind: `views`, the plugins' views.
   declares `wasm` ([spec/box.md](../../spec/box.md) "WebAssembly") says
   "It runs WebAssembly" after its plugin, on its line and its group's; one
   that declares `download` ("Saving a file") says "It can save files to
-  your computer".
+  your computer"; one that declares `links` ("Opening a link") says "It
+  can open web pages in a new tab".
 - **The hash** names the view shown (`#map`, `#i_…`), so a link opens it.
   An older `#map/map` link opens that kind.
   Each view picked is a history entry of its own, so the browser's Back

@@ -9,12 +9,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { BOX_CALLS, boxActor, boxPolicy, boxSandbox, CHANNEL, SANDBOX, STATE_MAX } from "../spec/box.ts";
+import { BOX_CALLS, boxActor, boxPolicy, boxSandbox, CHANNEL, LINKS, SANDBOX, STATE_MAX } from "../spec/box.ts";
 import type { Actor, Json } from "../spec/common.ts";
 import { TOKENS } from "../spec/style.ts";
 import { Runtime, type Plugin } from "../runtime/core.ts";
 import { Loader, type Entry } from "../runtime/loader.ts";
-import { boxEntries, boxFolders, downloadBoxes, mounts, readFolder, wasmBoxes } from "../runtime/folders.ts";
+import { boxEntries, boxFolders, downloadBoxes, linkBoxes, mounts, readFolder, wasmBoxes } from "../runtime/folders.ts";
 import { answer, bridgeCall, held, REGISTER_MS, tokensAt, type Kept } from "../plugins/box/host.ts";
 import boxServer, { FRAME, UI_JS, UI_SHEET } from "../plugins/box/server.ts";
 import action from "../plugins/action/index.ts";
@@ -159,7 +159,13 @@ test("a folder's boxes: read, checked, a host entry each folder, and a box-only 
   assert.deepEqual(downloadBoxes([f, pdf]), { pdf: ["box/doc.html"] });
   assert.deepEqual(wasmBoxes([pdf]), { pdf: ["box/doc.html"] });
 
-  for (const box of [{ name: "x", slot: "left", src: "../out.html" }, { name: "x", slot: "left", src: "x.js" }, { name: "x y", slot: "left", src: "x.html" }, { name: "x", src: "x.html" }, { name: "x", slot: "left", src: "x.html", wasm: "yes" }, { name: "x", slot: "left", src: "x.html", download: 1 }]) {
+  assert.deepEqual(linkBoxes([f, both, typst, pdf]), {}, "no box opens links unless it says so");
+  const refs = readFolder(folder("refs", { name: "refs", box: [{ name: "guide", slot: "center", src: "box/guide.html", links: true }, { name: "list", slot: "left", src: "box/list.html", links: false }] }));
+  assert.deepEqual(refs.box.map((b) => b.links), [true, undefined]);
+  assert.deepEqual(linkBoxes([f, refs]), { refs: ["box/guide.html"] });
+  assert.deepEqual(downloadBoxes([refs]), {});
+
+  for (const box of [{ name: "x", slot: "left", src: "../out.html" }, { name: "x", slot: "left", src: "x.js" }, { name: "x y", slot: "left", src: "x.html" }, { name: "x", src: "x.html" }, { name: "x", slot: "left", src: "x.html", wasm: "yes" }, { name: "x", slot: "left", src: "x.html", download: 1 }, { name: "x", slot: "left", src: "x.html", links: "yes" }]) {
     assert.throws(() => readFolder(folder("bad", { name: "bad", box: [box] })), /box/);
   }
 });
@@ -190,11 +196,30 @@ test("downloads: only for a box that asks, in its frame and its page alike, and 
   assert.equal(boxPolicy(["http://127.0.0.1:5280"], { wasm: true, download: true }).replace(" allow-downloads", "").replace(" 'wasm-unsafe-eval'", ""), plain);
 });
 
+test("links: only for a box that asks, a new tab and nothing more, in its frame and its page alike", () => {
+  assert.equal(LINKS, "allow-popups allow-popups-to-escape-sandbox");
+  assert.equal(boxSandbox({ links: false }), SANDBOX);
+  assert.equal(boxSandbox({ links: true }), "allow-scripts allow-popups allow-popups-to-escape-sandbox");
+  assert.equal(boxSandbox({ download: true, links: true }), "allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox");
+  const plain = boxPolicy(["http://127.0.0.1:5280"]);
+  const links = boxPolicy(["http://127.0.0.1:5280"], { links: true });
+  assert.match(links, /^sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox;/);
+  assert.equal(links.replace(` ${LINKS}`, ""), plain);
+  for (const p of [links, boxPolicy(["http://127.0.0.1:5280"], { wasm: true, download: true, links: true })]) {
+    assert.doesNotMatch(p, /allow-same-origin|allow-top-navigation|allow-forms|allow-modals/);
+    assert.match(p, /connect-src 'none'/);
+  }
+  assert.equal(boxPolicy(["http://127.0.0.1:5280"], { wasm: true, download: true, links: true }).replace(` ${LINKS}`, "").replace(" allow-downloads", "").replace(" 'wasm-unsafe-eval'", ""), plain);
+  // A box that asked for none of it opens no window.
+  for (const p of [plain, boxPolicy(["http://127.0.0.1:5280"], { wasm: true, download: true })]) assert.doesNotMatch(p, /allow-popups/);
+});
+
 test("the box server: its files sealed by the policy, nothing outside the folder, only the page frames it", async () => {
-  const dir = folder("chart", { name: "chart", box: [{ name: "chart", slot: "right", src: "box/chart.html" }, { name: "typst", slot: "center", src: "box/typst.html", wasm: true }, { name: "save", slot: "left", src: "box/save.html", download: true }] }, {
+  const dir = folder("chart", { name: "chart", box: [{ name: "chart", slot: "right", src: "box/chart.html" }, { name: "typst", slot: "center", src: "box/typst.html", wasm: true }, { name: "save", slot: "left", src: "box/save.html", download: true }, { name: "refs", slot: "bottom", src: "box/refs.html", links: true }] }, {
     "box/chart.html": "<!doctype html><p>chart</p>",
     "box/typst.html": "<!doctype html><p>typst</p>",
     "box/save.html": "<!doctype html><p>save</p>",
+    "box/refs.html": "<!doctype html><p>refs</p>",
     "box/chart.ts": "const n: number = 1; export default n;",
     "secret.txt": "no",
   });
@@ -202,13 +227,14 @@ test("the box server: its files sealed by the policy, nothing outside the folder
   let port = 0;
   const rt = new Runtime();
   const loader = new Loader(rt, { base: "mem:/", import: async () => ({ default: boxServer as Plugin }) });
-  await loader.apply([{ id: "box-server", plugin: "s.ts", config: { port: 0, folders: { chart: dir }, wasm: wasmBoxes([readFolder(dir)]), download: downloadBoxes([readFolder(dir)]), ancestors: ["http://127.0.0.1:5280"], onListen: (p: number) => (port = p) } }]);
+  await loader.apply([{ id: "box-server", plugin: "s.ts", config: { port: 0, folders: { chart: dir }, wasm: wasmBoxes([readFolder(dir)]), download: downloadBoxes([readFolder(dir)]), links: linkBoxes([readFolder(dir)]), ancestors: ["http://127.0.0.1:5280"], onListen: (p: number) => (port = p) } }]);
   await rt.settle();
   try {
     const at = `http://127.0.0.1:${port}`;
     // The box that asks compiles WebAssembly; its folder's other files and boxes keep the plain policy.
     assert.equal((await fetch(`${at}/chart/box/typst.html`)).headers.get("content-security-policy"), boxPolicy(["http://127.0.0.1:5280"], { wasm: true }));
     assert.equal((await fetch(`${at}/chart/box/save.html`)).headers.get("content-security-policy"), boxPolicy(["http://127.0.0.1:5280"], { download: true }));
+    assert.equal((await fetch(`${at}/chart/box/refs.html`)).headers.get("content-security-policy"), boxPolicy(["http://127.0.0.1:5280"], { links: true }));
     const page = await fetch(`${at}/chart/box/chart.html`);
     assert.equal(page.status, 200);
     const csp = page.headers.get("content-security-policy") ?? "";

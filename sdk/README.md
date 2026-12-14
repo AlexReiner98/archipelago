@@ -193,6 +193,9 @@ one that way here.
   module's bytes in its own JS ([box](../spec/box.md) "WebAssembly").
   One that gives the person a file it made says `"download": true`, and
   saves it with a link to a `blob:` URL ([box](../spec/box.md) "Saving a file").
+  One that shows links to web pages says `"links": true`, and gives each
+  `target="_blank" rel="noopener noreferrer"`: it opens in a new tab
+  ([box](../spec/box.md) "Opening a link").
 - **A box's look**: link `/@box/ui.css` (the parts' sheet and the map's
   typeface) and build from `/@box/ui.js` (`page`, `head`, `field`,
   `button`, `status`, `list`, `row`, `notice`, `progress`, `foot`: the
