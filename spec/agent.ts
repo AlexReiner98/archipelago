@@ -266,13 +266,8 @@ export interface AgentRun {
   reach(moment: Moment): Promise<Answer>;
   /** The agent did something. */
   act(act: Act): Promise<void>;
-  /**
-   * A run ends. `quiet`: its adapter ended it because the client went quiet
-   * (an MCP session idle past its time), not because the client said it was
-   * done: the agent may still be working, and come back as a new run. The end
-   * event's detail says so (`{ quiet: true }`).
-   */
-  end(run: RunId, time: Time, how?: "quiet"): Promise<void>;
+  /** A run ends. */
+  end(run: RunId, time: Time): Promise<void>;
 }
 
 export interface Capabilities {

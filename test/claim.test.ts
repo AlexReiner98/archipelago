@@ -110,9 +110,8 @@ function session(env: Env, run: string, title: string, facts?: { [k: string]: st
   return {
     run,
     begin: () => tr().agent.begin({ run, agent: actor, harness: "test", reaches: [], title, ...(facts ? { facts } : {}) }),
+    /** Its session ends: as the MCP endpoint ends one idle past `idleMinutes` (plugins/claude-code); the agent may still be at work. */
     end: () => tr().agent.end(run, new Date().toISOString()),
-    /** Its MCP session ended for being idle (plugins/claude-code `idleMinutes`): the agent may still be at work. */
-    endQuiet: () => tr().agent.end(run, new Date().toISOString(), "quiet"),
     /** A call the session's adapter records on the exchange, as each MCP call is: the map hears the session. */
     step: () => tr().agent.act({ run, kind: "tool", by: "agent", place: "tool:mcp__archipelago__recall", time: new Date().toISOString(), input: {}, output: "ok", ok: true }),
     call,
@@ -218,7 +217,7 @@ test("an agent that waits gets the files once the holder drops them, builds on i
   }
 });
 
-test("the plan is on the map: one per repository, an intent per claim with a note, done when its session ends", async () => {
+test("the plan is on the map: one per repository, an intent per claim with a note, held past its session's end until it lapses", async () => {
   const env = await boot();
   try {
     const a = session(env, "run-a", "Rename greet");
@@ -240,13 +239,12 @@ test("the plan is on the map: one per repository, an intent per claim with a not
     const part = await env.graph().links(intent!.id, { type: "part_of", dir: "out" });
     assert.deepEqual(part.items.map((l) => l.to), [plan!.id]);
     assert.deepEqual((await env.plan()).plans.map((p) => [p.title, p.intents.map((i) => [i.title, i.status])]), [["Shared plan: me/shop", [["rename greet to hello", "doing"]]]]);
-    // The session ends: its claims are done.
+    // The session ends (an idle MCP session is ended so): its claim holds on, to lapse after its hold time.
     await a.end();
     await settle();
     const [after] = await env.graph().get([intent!.id]);
-    assert.equal(after!.fields.status, "done");
-    assert.ok(typeof after!.fields.ended === "string");
-    assert.deepEqual((await env.plan()).holds, []);
+    assert.equal(after!.fields.status, "doing");
+    assert.deepEqual((await env.plan()).holds.map((h) => h.file), ["src/greet.ts", "src/app.ts", "src/receipt.ts"]);
     assert.deepEqual(env.errors, []);
   } finally {
     await env.close();
@@ -440,7 +438,7 @@ test("a session that goes quiet keeps its claim; reconnected as a new session, i
     const took = await a.take(["addin/.revit-2027"], "deploy and run Revit");
     const key = took.json.output.key as string;
     // The MCP session idles out while the agent waits on Revit: before, its claims went with it, without a word.
-    await a.endQuiet();
+    await a.end();
     await settle();
     const refused = await b.take(["addin/.revit-2027"], "rehearse");
     assert.match(refused.text, /^Not done \(claim\.held\): Revit tests holds addin\/\.revit-2027/);

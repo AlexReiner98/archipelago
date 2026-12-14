@@ -375,12 +375,16 @@ const claim: Plugin<ClaimConfig> = {
     };
     ctx.effect(() =>
       ctx.get<ExchangeWatch>("exchange.watch").watch({}, (e) => {
-        // A session ended because it went quiet (its MCP session idle) is not an agent that finished: it may be waiting
-        // on a long run and come back as a new session. Its claims last their hold time, then lapse.
-        const quiet = !!e.detail && typeof e.detail === "object" && (e.detail as { quiet?: unknown }).quiet === true;
-        if (e.kind === "end" && quiet) return;
+        // A session's end is not an agent that finished: the MCP endpoint ends a session idle 10 minutes (idleMinutes),
+        // and the relay opens a new one at the agent's next call, while it waits on a long run. A leased claim lasts its
+        // hold time, then lapses, and its holder is told; only an intent with no lease (from before leases) ends here.
         if (e.kind === "end") {
-          inTurn(async () => (await store.ended(e.run), await release(e.run, undefined, "the session ended")));
+          inTurn(async () => {
+            const leased = new Set((await store.leases()).filter((l) => l.ended === undefined).map((l) => l.intent));
+            const legacy = [...intents.values()].filter((i) => i.run === e.run && i.status === "doing" && !leased.has(i.id)).map((i) => i.id);
+            await store.ended(e.run);
+            if (legacy.length) await release(e.run, legacy, "the session ended");
+          });
         } else if (e.kind === "begin" && e.detail && typeof e.detail === "object") inTurn(() => seen(e.detail as unknown as RunInfo));
         else inTurn(() => store.heard(e.run));
       }),

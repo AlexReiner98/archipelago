@@ -368,7 +368,6 @@ test("an MCP client gets a session, and the session is its own recorded run", as
         ["end", "-", "-"],
       ],
     );
-    assert.equal(events.at(-1)?.detail, undefined, "a session its client ended is not a quiet one");
   } finally {
     await loader.apply([]);
   }
@@ -402,7 +401,6 @@ test("an MCP session quiet past idleMinutes is ended: its run ends, and its id a
     const read = loader.fiber("probe")!.ctx.get<ExchangeRead>("exchange.read");
     const events = (await read.events(`mcp-${session}`)).items;
     assert.equal(events.at(-1)?.kind, "end", "and its run is over");
-    assert.deepEqual(events.at(-1)?.detail, { quiet: true }, "ended for going quiet, not by its client: a claim outlives it (plugins/claim)");
   } finally {
     await loader.apply([]);
   }
