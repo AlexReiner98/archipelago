@@ -484,6 +484,9 @@ test("a claim not renewed in its hold time lapses: the map says when and why, an
     // C keeps calling the map: any call renews its claim.
     const kept = await c.take(["README.md"], "docs");
     for (let n = 0; n < 4; n++) (await sleep(150), await c.step());
+    // B's call is heard first, as the MCP adapter records each call: B was quiet past quiet_min, and a session the map
+    // forgot for being quiet is known again by its next call.
+    await b.step();
     const next = await b.take(["addin/.revit-2027", "README.md"], "rehearse");
     assert.match(next.text, /^Not done \(claim\.held\): Docs holds README\.md/, "a claim renewed by its run's calls holds");
     assert.equal((await b.take(["addin/.revit-2027"], "rehearse")).isError, undefined, "A was not heard for its hold time: its claim lapsed");
@@ -540,6 +543,7 @@ test("hold_min: a claim lasts the time asked though its session is quiet, and no
     assert.ok(Date.parse(took.json.output.expires) > Date.now() + 119 * 60_000);
     assert.match(took.json.output.until, /or 120 minutes after your last call/);
     await sleep(400);
+    await b.step();
     assert.match((await b.take(["addin/.revit-2027"], "rehearse")).text, /^Not done \(claim\.held\)/);
     assert.match((await b.do("claim.release", { run: "run-a" })).text, /^Not done \(claim\.not_yours\): Its claims hold until they lapse/);
     assert.deepEqual((await env.plan()).holds.map((h) => h.run), ["run-a"]);
