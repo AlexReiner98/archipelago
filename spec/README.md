@@ -114,7 +114,7 @@ undo takes it back; whatever runs the map follows the items and says how
 each is going with `plugins.state`. The Plugins view gives a map a plugin
 from a repository or a folder, when it takes any. Each runs a version
 (a commit): whatever runs it says which runs and the newest at the source,
-a reload pins the newest, and undo goes back to the version before
+a reload takes the source as it is now, and undo goes back to the version before
 ([plugins](plugins.md), "Versions"). A plugin from a repository follows
 its default branch: whatever runs it reloads it to each newer version by
 itself, unless a person keeps it on its version (`plugins.follow`).

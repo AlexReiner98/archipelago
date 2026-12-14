@@ -148,7 +148,8 @@ export function givenOf(item: Item, said?: Item): Given {
   const want = version ?? ran[String(generation)];
   const now = runs?.id ?? want;
   const on = item.fields.status !== "superseded";
-  const newer = !!newest && on && !!now && newest.id !== now;
+  // A check from before a fetch of the head (newest older than what runs, both dated) says nothing newer.
+  const newer = !!newest && on && !!now && newest.id !== now && !olderThan(newest, runs);
   const kind: Kind = /^[a-z][a-z0-9+.-]*:\/\//i.test(String(item.fields.source ?? "")) ? "repository" : "folder";
   const follow = kind === "repository" ? item.fields.follow !== false : undefined;
   const update = !!follow && newer && !passedOf(item, said).has(newest!.id) && !olderThan(newest!, runs);
@@ -295,8 +296,8 @@ const plugins: Plugin<PluginsConfig> = {
       name: ACTIONS.reload,
       title: "Update a plugin given to the map to its newest version, and start it again",
       doc:
-        "From the source it was given from, never another: it takes the newest version what runs it found there (plugins.list's newest), " +
-        "or fetches it again when none was found. Undo goes back to the version before. Agents may, as people may.",
+        "From the source it was given from, never another: what runs it fetches the source's default branch as it is now, " +
+        "whatever was last checked, and starts it again. Undo goes back to the version before. Agents may, as people may.",
       input: NAME,
       async run(input: { name: string }, call: ActionContext) {
         const item = await named(input.name);
@@ -304,12 +305,14 @@ const plugins: Plugin<PluginsConfig> = {
         const said = await saidOf(item);
         const was = givenOf(item, said);
         const generation = was.generation + 1;
-        const to = was.newest?.id;
+        // The newest now, whatever was last checked: the pin goes, and what runs it fetches its source's default branch
+        // as it is, then says which version that was (`runs`, `ran`), so an undo still goes back to the version before.
         // Only the version and the generation move: the source, its name and who gave it stay as they are.
-        call.write([...move(item.id, "version", item.fields.version, to ?? item.fields.version), ...move(item.id, "generation", item.fields.generation, generation)]);
-        const fields = { ...item.fields, generation, ...(to ? { version: to } : {}) };
+        call.write([...move(item.id, "version", item.fields.version, undefined), ...move(item.id, "generation", item.fields.generation, generation)]);
+        const { version: _pin, ...rest } = item.fields;
+        const fields = { ...rest, generation };
         const from = was.runs?.id ?? was.want;
-        return { ...givenOf({ ...item, fields }, said), ...(from ? { from: shortVersion(from) } : {}), ...(to ? { to: shortVersion(to) } : {}) } as unknown as Json;
+        return { ...givenOf({ ...item, fields }, said), ...(from ? { from: shortVersion(from) } : {}) } as unknown as Json;
       },
     });
 
@@ -328,14 +331,15 @@ const plugins: Plugin<PluginsConfig> = {
         if (was.kind !== "repository") return refuse("folder", `${input.name} runs what its folder holds: it has no versions to follow.`);
         const fields: Record<string, Json> = { ...item.fields };
         if (input.follow) {
-          // Following again takes the newest now, if there is a newer one: what an undo went back from too, since a person asked.
+          // Following again takes the newest now, if there is a newer one: what an undo went back from too, since a person
+          // asked. The pin goes; a generation on, what runs it fetches the default branch as it is now.
           delete fields.follow;
-          const to = was.newer ? was.newest?.id : undefined;
-          call.write(move(item.id, "follow", item.fields.follow, undefined));
-          if (to) {
+          delete fields.version;
+          call.write([...move(item.id, "follow", item.fields.follow, undefined), ...move(item.id, "version", item.fields.version, undefined)]);
+          if (was.newer) {
             const generation = was.generation + 1;
-            call.write([...move(item.id, "version", item.fields.version, to), ...move(item.id, "generation", item.fields.generation, generation)]);
-            Object.assign(fields, { version: to, generation });
+            call.write(move(item.id, "generation", item.fields.generation, generation));
+            Object.assign(fields, { generation });
           }
         } else {
           // It stays on what runs: pinned, so a restart or an undo elsewhere fetches it again.
