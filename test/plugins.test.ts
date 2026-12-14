@@ -146,7 +146,7 @@ test("undo: an add after the plugin started, a remove, a reload", async () => {
 const OLD = "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const NEW = "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-test("plugins.reload: to the newest version what runs it found, pinned; from which to which; undo goes back to the version before", async () => {
+test("plugins.reload: the source as it is now, whatever was last checked, unpinned; from which; undo goes back to the version before", async () => {
   const { call, one, errors } = await boot(REPO);
   await call(ACTIONS.add, { from: "https://github.com/example/hello-plugin" });
   // What runs it says which version runs, and what the source has newest.
@@ -159,10 +159,10 @@ test("plugins.reload: to the newest version what runs it found, pinned; from whi
 
   const out = await call(ACTIONS.reload, { name: "hello-plugin" });
   assert.ok(out.ok && out.change && out.committed);
-  const o = out.output as unknown as Given & { from: string; to: string };
-  assert.deepEqual([o.from, o.to, o.version, o.want, o.generation], ["1111111", "2222222", NEW, NEW, 2], "from which to which");
-  // Only the version and the generation move: never the source, the name or who gave it.
-  assert.deepEqual(out.committed.facts.map((f) => f[2]).sort(), ["generation", "generation", "version"]);
+  const o = out.output as unknown as Given & { from: string; to?: string };
+  assert.deepEqual([o.from, o.to, o.version, o.want, o.generation, o.newer], ["1111111", undefined, undefined, undefined, 2, undefined], "from which; what runs it fetches the head");
+  // Only the generation moves: never the source, the name or who gave it.
+  assert.deepEqual(out.committed.facts.map((f) => f[2]).sort(), ["generation", "generation"]);
   assert.equal((await one("hello-plugin"))!.from, "https://github.com/example/hello-plugin");
   await call(ACTIONS.state, { name: "hello-plugin", generation: 2, state: "running", runs: { id: NEW } });
   g = (await one("hello-plugin"))!;
@@ -173,6 +173,20 @@ test("plugins.reload: to the newest version what runs it found, pinned; from whi
   g = (await one("hello-plugin"))!;
   assert.deepEqual([g.generation, g.version, g.want, g.newer], [1, undefined, OLD, true], "back to the version that ran then");
   assert.deepEqual(errors, []);
+});
+
+test("plugins.reload: a newest checked before a push is never what it takes: the head is, and the old check says nothing newer", async () => {
+  const { call, one } = await boot(REPO);
+  await call(ACTIONS.add, { from: "https://github.com/example/hello-plugin" });
+  // What runs it last checked the source before the push: running the newest, it thinks.
+  await call(ACTIONS.state, { name: "hello-plugin", generation: 1, state: "running", runs: { id: OLD, at: "2026-12-01T10:00:00Z" }, newest: { id: OLD, at: "2026-12-01T10:00:00Z" } });
+  const out = await call(ACTIONS.reload, { name: "hello-plugin" });
+  assert.ok(out.ok);
+  let g = (await one("hello-plugin"))!;
+  assert.deepEqual([g.generation, g.version, g.want], [2, undefined, undefined], "no pin to the old check: the head");
+  await call(ACTIONS.state, { name: "hello-plugin", generation: 2, state: "running", runs: { id: NEW, at: "2026-12-11T09:00:00Z" } });
+  g = (await one("hello-plugin"))!;
+  assert.deepEqual([g.runs?.id, g.newest?.id, g.newer, g.update], [NEW, OLD, undefined, undefined], "runs the push; the old check isn't a newer version");
 });
 
 test("plugins.reload: no source of its own, only a name; a version that isn't a commit's hash is dropped", async () => {
@@ -227,7 +241,7 @@ test("an agent's reload on a shared map: the owner's agent may, recorded as its 
   assert.ok(out.ok && out.committed, JSON.stringify(out));
   const c = out.committed as Committed;
   assert.deepEqual([c.header.actor.id, c.header.actor.kind, c.header.authority.of, c.header.action], [MINE, "agent", "agent", ACTIONS.reload], "in history as the agent's own");
-  assert.deepEqual(c.facts.filter((f) => f[2] === "version"), [["+", c.facts[0]![1], "version", NEW]], "to which version");
+  assert.deepEqual(c.facts.map((f) => [f[0], f[2], f[3]]), [["-", "generation", 1], ["+", "generation", 2]], "a generation on: the head");
   // The agent may undo it, as any change it made.
   assert.ok((await call(MINE, "history.undo", { change: out.change })).ok);
   const [item] = (await as(OLIVE).get<GraphRead>("graph.read").of("plugin", { limit: 5 })).items;
@@ -253,18 +267,18 @@ test("what runs the plugins: only it says how one is going, so only it chooses w
   assert.ok((await call(BOX, ACTIONS.state, { name: "hello-plugin", generation: 1, state: "running", runs: { id: OLD }, newest: { id: NEW } })).ok);
   const g = await one();
   assert.deepEqual([g.runs?.id, g.newest?.id, g.newer], [OLD, NEW, true]);
-  // The reload takes what the runner said; the owner, or their agent, only asks for it.
+  // The owner, or their agent, only asks for a reload: it pins nothing anyone said, and what runs it fetches the head.
   const out = await call(OWNER, ACTIONS.reload, { name: "hello-plugin" });
   assert.ok(out.ok);
-  assert.equal((out.output as unknown as Given).version, NEW);
+  assert.equal((out.output as unknown as Given).version, undefined);
 });
 
 test("given again from another source: what was said of the old one, and its pinned version, go", async () => {
   const { call, one } = await boot(REPO);
   await call(ACTIONS.add, { from: "https://github.com/example/hello-plugin" });
   await call(ACTIONS.state, { name: "hello-plugin", generation: 1, state: "running", runs: { id: OLD }, newest: { id: NEW } });
-  assert.ok((await call(ACTIONS.reload, { name: "hello-plugin" })).ok);
-  assert.equal((await one("hello-plugin"))!.version, NEW);
+  assert.ok((await call(ACTIONS.follow, { name: "hello-plugin", follow: false })).ok);
+  assert.equal((await one("hello-plugin"))!.version, OLD);
   assert.ok((await call(ACTIONS.remove, { name: "hello-plugin" })).ok);
   assert.ok((await call(ACTIONS.add, { from: "https://github.com/other/hello-plugin" })).ok);
   const g = (await one("hello-plugin"))!;
@@ -336,7 +350,7 @@ test("follow: a repository's plugin follows its default branch; what runs it is 
   const up = await call(ACTIONS.reload, { name: "hello-plugin" });
   assert.ok(up.ok && up.change);
   g = (await one("hello-plugin"))!;
-  assert.deepEqual([g.generation, g.version, g.newer, g.update], [2, NEW, undefined, undefined], "updated: nothing more to do");
+  assert.deepEqual([g.generation, g.version, g.newer, g.update], [2, undefined, undefined, undefined], "updated: nothing more to do");
 
   // A person undoes it before what runs it has said anything of generation 2: it isn't taken again.
   await call(ACTIONS.state, { name: "hello-plugin", generation: 2, state: "installing", newest: { id: NEW, at: "2026-12-11T09:00:00Z" } });
@@ -371,7 +385,7 @@ test("follow: a newest older than what runs (checked before a fetch of the head)
   await call(ACTIONS.add, { from: "https://github.com/example/hello-plugin" });
   await call(ACTIONS.state, { name: "hello-plugin", generation: 1, state: "running", runs: { id: NEW, at: "2026-12-11T09:00:00Z" }, newest: { id: OLD, at: "2026-12-01T10:00:00Z" } });
   const g = (await one("hello-plugin"))!;
-  assert.deepEqual([g.newer, g.update], [true, undefined]);
+  assert.deepEqual([g.newer, g.update], [undefined, undefined], "nothing newer: an old check");
 });
 
 test("plugins.follow: kept on the version that runs, pinned; following again takes the newest now; undo; refusals", async () => {
@@ -388,7 +402,7 @@ test("plugins.follow: kept on the version that runs, pinned; following again tak
   const again = await call(ACTIONS.follow, { name: "hello-plugin", follow: true });
   assert.ok(again.ok && again.change);
   g = (await one("hello-plugin"))!;
-  assert.deepEqual([g.follow, g.version, g.generation, g.update], [true, NEW, 2, undefined], "following again takes the newest at once");
+  assert.deepEqual([g.follow, g.version, g.generation, g.update], [true, undefined, 2, undefined], "following again takes the newest at once: the head, unpinned");
   assert.ok((await call("history.undo", { change: again.change })).ok);
   g = (await one("hello-plugin"))!;
   assert.deepEqual([g.follow, g.version, g.generation], [false, OLD, 1], "undo: kept, on the version before");

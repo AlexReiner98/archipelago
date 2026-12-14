@@ -6,8 +6,8 @@ an item of the flavour `plugin`, written only by its actions, so every
 change is in history and undo takes it back.
 
 - [index.ts](index.ts), the server side (`plugins`): the flavour and the
-  actions `plugins.add { from }`, `plugins.reload { name }` (to the
-  newest version found at its source, pinned; undo goes back),
+  actions `plugins.add { from }`, `plugins.reload { name }` (to its
+  source as it is now, whatever was last checked; undo goes back),
   `plugins.remove { name }`, `plugins.state { name, generation, state,
   detail?, go?, runs?, newest? }` and `plugins.list { limit?, after? }`
   (writes nothing; each with `runs`, `newest`, `newer`, `want`).
@@ -38,7 +38,7 @@ change is in history and undo takes it back.
 | `max` | At most this many given and not taken off. Default 8. |
 | `origins` | The repositories' hosts it takes. Default `https://github.com`. |
 | `help` | Where to read how to make a plugin for this map: a path or an https address. The Add line links it. |
-| `runner` | The actor that runs the map's plugins (the hosted box: `agent:box`). Set, only it may call `plugins.state`, since what it says is what a reload pins. |
+| `runner` | The actor that runs the map's plugins (the hosted box: `agent:box`). Set, only it may call `plugins.state`, since what it says of versions is what following and undo act on. |
 
 A plugin's name is the repository's or the folder's, lowercased, with
 anything but letters, digits and `-` made `-`. One name is one source:
@@ -59,10 +59,12 @@ server's plugin box follows them, for repositories.
 
 Versions ([spec](../../spec/plugins.md#versions)): what runs the map says
 which commit runs (`runs`) and the newest at the source (`newest`). A
-reload pins the item's `version` to the newest and moves the generation;
-nothing else. What runs it fetches `want`, the pin, else what ran at that
-generation (`ran`, on the state item), so undoing a reload fetches the
-version before. A version is a commit's hash (`VERSION_ID`): anything else
+reload moves the generation and takes the pin off, nothing else: what runs
+it fetches the default branch as it is now, so a push is taken at once
+even when the last check of the source was before it. What runs it
+fetches `want`, the pin, else what ran at that generation (`ran`, on the
+state item), so undoing a reload fetches the version before. A newest
+older than what runs (both dated) isn't a newer version. A version is a commit's hash (`VERSION_ID`): anything else
 said is dropped. An agent reloads as a person does, with the rights it was
 lent: the owner's AI clients may, an agent lent nothing doesn't see it.
 
@@ -72,14 +74,14 @@ from a repository follows its default branch unless its item says
 should reload it now, and that runner calls `plugins.reload` itself. An
 undo of an update is not followed back (`passed`, on the state item);
 the next newer version is. `plugins.follow { name, follow }` keeps it on
-the version that runs (pinned) or has it follow again (taking the newest
-at once). The view's row says "Updates by itself" or "Kept on this
+the version that runs (pinned) or has it follow again (unpinned, taking the
+newest at once). The view's row says "Updates by itself" or "Kept on this
 version", with one link button to switch.
 
 Tested in `test/plugins.test.ts`, with the schema plugin as on a map: the sources, each action and refusal,
 state for the current generation only, and undo of an add after it
-started, of a remove and of a reload; a reload to the newest version and
-its undo back to the one before; no source or version in a reload's input;
+started, of a remove and of a reload; a reload to the head, not to a
+check from before a push, and its undo back to the one before; no source or version in a reload's input;
 an agent's reload on a shared map (the owner's agent, and one lent
 nothing); the view's words and the `plugins` tool's lines; following:
 told to update when main moves, not after an undo (before and after the

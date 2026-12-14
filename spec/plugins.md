@@ -32,8 +32,8 @@ action, with its actor and authority.
 | Action | Input | What it does |
 |---|---|---|
 | `plugins.add` | `{ from }` | Gives the map a plugin. `from` is a folder or a repository's address, of a kind the map takes. Its name is the folder's or the repository's, made a plugin's name (`PLUGIN_NAME`). Refused in words: a kind the map doesn't take, a name another source has, as many as the map runs. One taken off under that name from the same source comes back, a generation on. |
-| `plugins.reload` | `{ name }` | Updates it to the newest version what runs it found at its source (`newest`), pinned as the item's `version`, a generation on: what runs it fetches that version and starts it again. With no newest found, it fetches it again. Only the version and the generation move: never the source, the name or who gave it, and no other plugin. An agent may, as a person may (see "Versions"). The output adds `from` and `to`, the short versions. |
-| `plugins.follow` | `{ name, follow }` | From a repository only. `true`: it follows its source's default branch (the default), and takes the newest now when one is newer, a generation on. `false`: it is kept on the version that runs, pinned as `version`, until someone reloads it. Undo takes it back. |
+| `plugins.reload` | `{ name }` | Updates it to its source as it is now, a generation on, whatever was last checked: the item's pinned `version` goes, and what runs it fetches the source's default branch and starts it again, then says which version runs. Only the version and the generation move: never the source, the name or who gave it, and no other plugin. An agent may, as a person may (see "Versions"). The output adds `from`, the short version that ran. |
+| `plugins.follow` | `{ name, follow }` | From a repository only. `true`: it follows its source's default branch (the default), unpinned, and takes the newest now when one is newer, a generation on. `false`: it is kept on the version that runs, pinned as `version`, until someone reloads it. Undo takes it back. |
 | `plugins.remove` | `{ name }` | Takes it off (`superseded`): it stops, and what it added (types, actions, checks, views) goes with it, as when any plugin unloads. |
 | `plugins.state` | `{ name, generation, state, detail?, go?, goWords?, runs?, newest? }` | Whatever runs it says how it is going: `installing`, `running`, `failed` or `stopped`, with why in words; the version that runs (`runs`), and the newest at its source (`newest`, kept until said again). Refused for an older generation. |
 | `plugins.list` | `{ limit?, after? }` | Writes nothing: `{ kinds, help?, items, next? }`, the plugins given a page at a time (`LIMIT_MAX`), each as `Given`. `help` is where to read how to make a plugin for this map, when what runs it gives one (the Add line links it). |
@@ -50,15 +50,19 @@ minutes at most, with the source's cache headers), never because a page
 was opened: views and agents read only the map.
 
 `plugins.list` gives each plugin `runs`, `newest`, and `newer` when the
-newest isn't the version that runs (or that a reload asked for). The
+newest isn't the version that runs (or that is wanted), and isn't older
+than what runs (both dated: a check from before a fetch of the head). The
 Plugins view says it on the plugin's row ("A newer version is available:
 2222222, 3 h ago"), with Reload as the view's primary button, and the top
 bar says it on every view; an agent reads it in `plugins.list` and in the
 `plugins` tool.
 
-A reload pins the item's `version` to the newest. Whatever runs it fetches
-`want`: the pinned `version`, else the version it said ran at that
-generation (`ran`, on the state item, for the last 20), else the newest.
+A reload takes the item's pin off, a generation on: whatever runs it
+fetches the source's default branch as it is now, so a push is taken at
+once even when its last check of the source came before it. Whatever runs
+it fetches `want`: the pinned `version` (`plugins.follow` false pins what
+runs), else the version it said ran at that generation (`ran`, on the
+state item, for the last 20), else the head.
 So undoing a reload goes back to the version before, even the first time,
 when nothing was pinned yet. A version is only ever a commit of the
 source's default branch as fetched: whatever runs it checks out only what
@@ -70,8 +74,8 @@ rights to (`share.self`, `acts_for`); a plugin given by a member, that
 member and their agents. Nothing more: a reload can't change the source,
 so it can't bring code from anywhere new.
 
-What a reload pins is what was said with `plugins.state`, so only whatever
-runs the map may say it: a map that names its `runner` (the hosted box,
+What following and undo act on is what was said with `plugins.state`, so
+only whatever runs the map may say it: a map that names its `runner` (the hosted box,
 `agent:box`) refuses `plugins.state` from anyone else (`plugins.runner`).
 Each plugin has one state item, its id fixed by the plugin's
 (`<plugin>_state`): an item written by hand can't pass for it. The state
@@ -92,8 +96,10 @@ before a fetch of the head is never followed back), and no undo went back
 from it. Whatever runs the map then calls `plugins.reload` itself, as
 itself, so the update is a change set in history like a person's, with
 its actor, and undo takes it back. The hosted box does this on the first
-pass after it sees the new commit, so a push reaches the map within about
-ten minutes (its check of the source).
+pass after it sees the new commit: it checks a plugin's source every few
+seconds for a while after the plugin was added, reloaded or updated (and
+every 10 minutes otherwise), so a push while someone works on it reaches
+the map within seconds.
 
 An undo of an update (or of any reload) **stays**: following doesn't take
 the version gone back from again (`passed` on the state item, written
