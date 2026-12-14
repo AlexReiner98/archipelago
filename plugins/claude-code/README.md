@@ -92,9 +92,7 @@ of its own, `mcp-<id>`, with the client as harness. The adapter begins the
 run at the first call, reaches `session_start`, reaches each call's `tool:`
 place before it and `tool_result:` after it, records the call as an act,
 and hands back what was said with the result. `DELETE /mcp` ends the run,
-and so does a session quiet past `idleMinutes`, an end marked `quiet` (its
-detail `{ quiet: true }`): the agent may still be at work, and a claim it
-holds outlives it (plugins/claim). A session the server
+and so does a session quiet past `idleMinutes`; a session the server
 doesn't know (it restarted, or it ended) is a 404, and the client starts a
 new one. A call outside any session has no run: its tool runs, and nothing
 it does is recorded in a run. On a shared map, a named person's call outside
@@ -332,7 +330,7 @@ claude --mcp-config plugins/claude-code/mcp.json
 |---|---|---|
 | `port` | 5181 | Where it listens, on 127.0.0.1; 0 picks a free one |
 | `name` | `archipelago` | The name the MCP server is added under: its tools are `mcp__<name>__<tool>` |
-| `idleMinutes` | 10 | How long a session may be quiet before it is ended, and its run with it (a `quiet` end) |
+| `idleMinutes` | 10 | How long a session may be quiet before it is ended, and its run with it |
 | `contextMax` | 9000 | What the map says with a result, and a refusal, at most, in characters ("A budget"). Past it, nodes are listed a line each |
 | `personHeader` | none | On a shared map: the header a host in front sets to the signed-in person ("A shared map") |
 | `nameHeader` | none | With `personHeader`: the header the host sets to what it calls that person, URI-encoded; names their node ("A shared map") |

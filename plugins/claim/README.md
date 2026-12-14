@@ -39,7 +39,7 @@ back as `do`'s error, in words.
 | `claim.take` | `files` (≤ 50, relative to the repository's top; a folder ends in `/`), `intent`, `repo?`, `branch?`, `wait_s?` (≤ 25), `hold_min?` (≤ 480), `key?` | Puts an intent on the plan (the session's open intent with the same words grows instead). When another agent holds any of the files: with `wait_s`, waits that long for them, queued, then claims and `depends_on` what it waited for, answering `merge: [branch]` when that was on another branch; else, or still held, refused (`claim.held`), writing nothing. Its answer gives the claim's `key` (once), when it `expires`, how long the files are held, what others hold on the plan, and, given a key, `lapsed`: the agent's claims that lapsed since, and who claimed their files |
 | `claim.renew` | `key`, `hold_min?` | Renews the claims the key proves, from the calling session (one that reconnected is a new session), for `hold_min` from now on. A claim that lapsed is said so, with who claimed its files since; one nobody claimed since is the agent's again. Nothing held: `claim.lapsed` (it lapsed, and others took the files) or `claim.ended` |
 | `claim.drop` | `files?`, `gave_up?`, `key?` | Lets go of those, or of all; with the key, the agent's claims from before it reconnected too. An intent left with no files is done, or dropped with `gave_up`. A session the server has not heard from since it restarted still drops its own |
-| `claim.release` | `run`, `intents?`, `why?` | Marks a session's open intents done (`why: "lapsed"` marks them lapsed). The plugin calls it when a session ends or a claim lapses; a session may call it for itself, and for another only when that one is not live, and then only for claims whose lease has ended, else `claim.not_yours` |
+| `claim.release` | `run`, `intents?`, `why?` | Marks a session's open intents done (`why: "lapsed"` marks them lapsed). The plugin calls it when a claim lapses (or a session with a claim from before leases ends); a session may call it for itself, and for another only when that one is not live, and then only for claims whose lease has ended, else `claim.not_yours` |
 
 Only a call from a session can claim (`claim.no_run` otherwise).
 
@@ -102,8 +102,8 @@ the file), and not two servers asked at once.
 
 ## How long a hold lasts
 
-Until the agent drops it (`claim.drop`), its session ends (its client says
-so), or the map hears nothing from it for the claim's hold time:
+Until the agent drops it (`claim.drop`), or the map hears nothing from it
+for the claim's hold time:
 `hold_min`, given to `claim.take` or `claim.renew` (default `quiet_min`,
 60; at most 480). Any call the session makes to the map renews it: an
 agent that keeps working keeps its claims. An agent that will be quiet
@@ -111,11 +111,13 @@ longer, such as during a long run in another program, renews first with
 `claim.renew {key, hold_min}`. The intent stays on the map, done or
 dropped, as the plan's record.
 
-A session that goes quiet is not an agent that finished. The MCP endpoint
-ends a session idle for `idleMinutes` (10, plugins/claude-code), and the
-relay opens a new one at the agent's next call: a new run. That end is
-marked `quiet`, and a claim outlives it. Until 13 Dec 2026 it ended the
-claim at once and silently, so an agent waiting ten minutes on Revit lost
+A session's end is not an agent that finished. The MCP endpoint ends a
+session idle for `idleMinutes` (10, plugins/claude-code), and the relay
+opens a new one at the agent's next call: a new run. The map can't tell
+that end from a client that quit, so a claim outlives any session's end and
+lapses after its hold time (an intent from before leases still ends with
+its session). Until 13 Dec 2026 a session's end ended its claims at once
+and silently, so an agent waiting ten minutes on Revit lost
 its claim, and another agent took the same file while the first still
 believed it held it.
 
