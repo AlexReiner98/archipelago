@@ -10,6 +10,12 @@
  * that isn't the stream, such as a proxy's 502 while the server restarts
  * behind it. The page would then stay on its old copy of the map.
  *
+ * A copy refreshed while the server can't answer (it restarts, or a proxy
+ * answers 502 meanwhile) is read again, later each time, and the old copy
+ * kept meanwhile: never an unhandled failure, which would end a plugin at a
+ * distance's process. The first read, as it starts, is tried a few times
+ * before the plugin fails.
+ *
  * `bridge.link` says whether the stream is up now: `state()` is `open` or
  * `down`, and `watch(on)` calls `on` when it changes.
  *
@@ -40,6 +46,9 @@ export interface BridgeLink {
   /** When it changes; returns the disposer. */
   watch(on: (state: "open" | "down") => void): Dispose;
 }
+
+/** How many times a copy's first read is tried as the client starts, before it fails. */
+const FIRST_TRIES = 5;
 
 interface Watch {
   key: string;
@@ -82,10 +91,37 @@ const client: Plugin<BridgeClientConfig> = {
     const copies = new Map<string, unknown>();
     const local = new Map<string, Set<() => void>>();
 
-    const subscribe = (id: number, w: Watch) => stream && post("watch", { stream, id, key: w.key, method: w.method, args: w.args });
+    // Made again on the next stream when the server can't take it now: never an unhandled failure.
+    const subscribe = (id: number, w: Watch) => stream && post("watch", { stream, id, key: w.key, method: w.method, args: w.args }).catch(() => {});
     const refresh = async (key: string) => {
       copies.set(key, await call(key, caps.sync[key]!, []));
       for (const on of [...(local.get(key) ?? [])]) on();
+    };
+    const first = config.retry ?? 1000;
+    /** A refusal is the server's answer, not its absence: never tried again. */
+    const refused = (err: unknown) => !!(err as { refusal?: unknown }).refusal;
+    // Copies refreshed behind a watch or a new stream: tried again until read, one wait at a time per key.
+    const again = new Map<string, ReturnType<typeof setTimeout>>();
+    let done = false;
+    const refreshLater = (key: string, wait = first) => {
+      clearTimeout(again.get(key));
+      again.delete(key);
+      refresh(key).catch((err) => {
+        if (done) return;
+        if (refused(err)) return ctx.runtime.report(ctx.fiber, err);
+        again.set(key, setTimeout(() => refreshLater(key, Math.min(wait * 2, 30000)), wait));
+      });
+    };
+    /** The first read of a copy, as it starts: tried FIRST_TRIES times, waiting longer each time. */
+    const refreshFirst = async (key: string) => {
+      for (let n = 1, wait = first; ; n++, wait = Math.min(wait * 2, 30000)) {
+        try {
+          return await refresh(key);
+        } catch (err) {
+          if (n >= FIRST_TRIES || refused(err) || done) throw err;
+          await new Promise((ok) => setTimeout(ok, wait));
+        }
+      }
     };
 
     let opened!: () => void;
@@ -104,10 +140,10 @@ const client: Plugin<BridgeClientConfig> = {
       const m = JSON.parse(e.data);
       if (m.stream) {
         setLink("open");
-        const again = stream !== undefined;
+        const reopened = stream !== undefined;
         stream = m.stream;
         for (const [id, w] of watches) void subscribe(id, w);
-        if (again) for (const key of Object.keys(caps.sync)) void refresh(key);
+        if (reopened) for (const key of Object.keys(caps.sync)) refreshLater(key);
         opened();
         return;
       }
@@ -121,7 +157,6 @@ const client: Plugin<BridgeClientConfig> = {
     };
     // The stream, and opening it again when the browser has given up on it.
     let reopen: ReturnType<typeof setTimeout> | undefined;
-    let done = false;
     const open = () => {
       reopen = undefined;
       if (done) return;
@@ -138,6 +173,7 @@ const client: Plugin<BridgeClientConfig> = {
     ctx.effect(() => () => {
       done = true;
       clearTimeout(reopen);
+      for (const t of again.values()) clearTimeout(t);
       events?.close();
     });
     open();
@@ -147,9 +183,9 @@ const client: Plugin<BridgeClientConfig> = {
     for (const key of Object.keys(caps.sync)) {
       local.set(key, new Set());
       const id = ++n;
-      watches.set(id, { key, method: "watch", args: [], on: () => void refresh(key) });
+      watches.set(id, { key, method: "watch", args: [], on: () => refreshLater(key) });
       void subscribe(id, watches.get(id)!);
-      await refresh(key);
+      await refreshFirst(key);
     }
 
     ctx.provide("bridge.link", (_caller, from): BridgeLink => ({

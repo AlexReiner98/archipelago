@@ -85,6 +85,11 @@ on a map's keys and as itself ([sdk/shared.ts](../../sdk/shared.ts)).
 - A stream the browser closes for good (an answer that isn't the stream,
   such as a proxy's 502 while the server behind it restarts) is opened
   again, after `config.retry` ms (1000), doubling to 30 s.
+- A copy the server can't read now (it restarts; the hosted door answers
+  "the map isn't answering") keeps its old value and is read again, on
+  the same wait, until it is: never an unhandled failure, which would end
+  a plugin at a distance's process. Its first read, as the client starts,
+  is tried 5 times before the client fails.
 - The client also provides `bridge.link`, its own key: `state()` is
   `open` while the stream is up and `down` once it errs, and `watch(on)`
   hears each change. The status region shows it (plugins/activity).

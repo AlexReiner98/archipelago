@@ -101,6 +101,65 @@ test("a stream the browser closes for good is opened again, and the watches made
   }
 });
 
+test("a copy read while the map isn't answering is read again: at the start a few times, behind a new stream until read; never an unhandled failure", async () => {
+  const g = globalThis as Record<string, unknown>;
+  const was = { EventSource: g.EventSource, fetch: g.fetch };
+  FakeSource.all = [];
+  g.EventSource = FakeSource;
+  let down = 2;
+  let reads = 0;
+  let value = ["t1"];
+  g.fetch = async (url: string) => {
+    const path = url.replace("http://bridge/", "");
+    if (path === "caps") return { json: async () => ({ keys: ["types.read"], sync: { "types.read": "all" } }) } as Response;
+    if (path === "call") {
+      reads++;
+      // The door's answer while the map restarts behind it.
+      if (down > 0) return down--, { json: async () => ({ error: "the map isn't answering" }) } as Response;
+      return { json: async () => ({ value }) } as Response;
+    }
+    if (path === "watch") throw new TypeError("fetch failed");
+    return { json: async () => ({ ok: true }) } as Response;
+  };
+  const unhandled: unknown[] = [];
+  const onUnhandled = (e: unknown) => unhandled.push(e);
+  process.on("unhandledRejection", onUnhandled);
+  let types: { all(): unknown } | undefined;
+  const consumer: Plugin = { id: "consumer", inject: ["types.read"], apply: (ctx: Context) => void (types = ctx.get<{ all(): unknown }>("types.read")) };
+  const rt = new Runtime();
+  const errors: unknown[] = [];
+  rt.onError = (_f, e) => errors.push(e);
+  const modules: Record<string, Plugin> = { bridge: client as Plugin, consumer };
+  const loader = new Loader(rt, { base: "mem:/", import: async (u) => ({ default: modules[u.slice("mem:/".length, -3)] }) });
+  try {
+    const applied = loader.apply([
+      { id: "bridge", plugin: "bridge.ts", config: { url: "http://bridge/", retry: 5 } },
+      { id: "consumer", plugin: "consumer.ts" },
+    ]);
+    await until(() => FakeSource.all.length === 1);
+    FakeSource.all[0]!.send({ stream: "s1" });
+    await applied;
+    await rt.settle();
+    assert.deepEqual([reads, types?.all(), errors], [3, ["t1"], []], "started on the third read");
+
+    // The map restarts: a new stream, and its first reads fail. The old copy stays; it is read again until it is.
+    down = 3;
+    value = ["t2"];
+    FakeSource.all[0]!.fail();
+    await until(() => FakeSource.all.length === 2);
+    FakeSource.all[1]!.send({ stream: "s2" });
+    await until(() => (types?.all() as string[])[0] === "t2");
+    assert.equal(reads, 7);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual([unhandled, errors], [[], []], "nothing unhandled: a plugin at a distance keeps running");
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+    await loader.apply([]);
+    g.EventSource = was.EventSource;
+    g.fetch = was.fetch;
+  }
+});
+
 test("a caller through the bridge may say it is an agent, and acts as that agent; never as another person", async () => {
   // Every key a stand-in; action.invoke answers with who called it.
   const stub: Plugin = {
