@@ -432,3 +432,67 @@ test("view and tool: a plugin that updates by itself, and one kept on its versio
   assert.match(givenLines([updating]), /updating by itself to 2222222 \(2026-12-11\)$/);
   assert.match(givenLines([g({ follow: false, runs: { id: OLD }, newest: { id: OLD } })]), /up to date; kept on its version; plugins\.follow \{ "name": "compliance", "follow": true \} has it update by itself$/);
 });
+
+const WORKSPACE = { kinds: ["repository", "workspace"] } satisfies PluginsConfig;
+
+test("sourceOf: workspace:<name> where the map takes workspaces", () => {
+  assert.deepEqual(sourceOf("workspace:Live-Building", ["workspace"]), { kind: "workspace", from: "workspace:live-building", name: "live-building" });
+  assert.match((sourceOf("workspace:live", ["repository"]) as { error: string }).error, /doesn't take workspaces/);
+  assert.match((sourceOf("workspace:9x", ["workspace"]) as { error: string }).error, /isn't a plugin's name/);
+});
+
+test("a workspace's files are written, read, removed and undone on the map, each write on its own, its fingerprint with them", async () => {
+  const { call, refusal, errors } = await boot(WORKSPACE);
+  const add = await call(ACTIONS.add, { from: "workspace:live" });
+  assert.ok(add.ok, refusal(add));
+  assert.equal((add.output as unknown as Given).kind, "workspace");
+  type Files = { fingerprint: string; items: { path: string; size: number; hash: string; text?: string }[] };
+  const filesOf = async (text = true) => {
+    const out = await call(ACTIONS.files, { name: "live", text });
+    assert.ok(out.ok, refusal(out));
+    return out.output as unknown as Files;
+  };
+  const empty = (await filesOf()).fingerprint;
+
+  const w = await call(ACTIONS.write, { name: "live", files: [{ path: "archipelago.json", text: '{"name":"live","server":[]}' }, { path: "src/a.ts", text: "export default 1;\n" }] });
+  assert.ok(w.ok, refusal(w));
+  const one = await filesOf();
+  assert.deepEqual(w.output, { name: "live", fingerprint: one.fingerprint, written: ["archipelago.json", "src/a.ts"], removed: [] });
+  assert.notEqual(one.fingerprint, empty);
+  assert.deepEqual(one.items.map((f) => [f.path, f.size, f.text]), [["archipelago.json", 27, '{"name":"live","server":[]}'], ["src/a.ts", 18, "export default 1;\n"]]);
+  const bare = await filesOf(false);
+  assert.deepEqual([bare.fingerprint, bare.items.map((f) => [f.path, f.hash, f.text])], [one.fingerprint, one.items.map((f) => [f.path, f.hash, undefined])], "without text: paths and hashes, the same fingerprint");
+
+  // The same text again changes nothing: no change set, and the fingerprint stays.
+  const same = await call(ACTIONS.write, { name: "live", files: [{ path: "src/a.ts", text: "export default 1;\n" }] });
+  assert.ok(same.ok);
+  assert.equal(same.change, undefined);
+  assert.deepEqual((same.output as unknown as { written: string[]; fingerprint: string }), { name: "live", fingerprint: one.fingerprint, written: [], removed: [] });
+
+  const edit = await call(ACTIONS.write, { name: "live", files: [{ path: "src/a.ts", text: "export default 2;\n" }] });
+  const drop = await call(ACTIONS.write, { name: "live", files: [{ path: "archipelago.json", text: null }] });
+  assert.ok(edit.ok && drop.ok, refusal(edit) + refusal(drop));
+  assert.deepEqual((drop.output as unknown as { removed: string[] }).removed, ["archipelago.json"]);
+  assert.deepEqual((await filesOf()).items.map((f) => [f.path, f.text]), [["src/a.ts", "export default 2;\n"]]);
+
+  // Each write is undone on its own: the edit first, though the remove came after it.
+  assert.ok(edit.change && drop.change);
+  const undid = await call("history.undo", { change: edit.change });
+  assert.ok(undid.ok, refusal(undid));
+  assert.deepEqual((await filesOf()).items.map((f) => [f.path, f.text]), [["src/a.ts", "export default 1;\n"]]);
+  assert.ok((await call("history.undo", { change: drop.change })).ok);
+  const back = await filesOf();
+  assert.deepEqual([back.fingerprint, back.items.map((f) => f.path)], [one.fingerprint, ["archipelago.json", "src/a.ts"]], "both undone: as after the first write");
+  assert.deepEqual(errors, []);
+});
+
+test("plugins.write refuses what isn't a workspace's file, and a plugin from a repository", async () => {
+  const { call, refusal } = await boot(WORKSPACE);
+  assert.ok((await call(ACTIONS.add, { from: "workspace:live" })).ok);
+  assert.ok((await call(ACTIONS.add, { from: "https://github.com/example/chart" })).ok);
+  for (const path of ["../x.ts", "/abs.ts", ".env", "a/.hidden", "node_modules/x/index.js", "a//b"])
+    assert.match(refusal(await call(ACTIONS.write, { name: "live", files: [{ path, text: "x" }] })), /^plugins\.file:/, path);
+  assert.match(refusal(await call(ACTIONS.write, { name: "live", files: [{ path: "a.ts", text: "1" }, { path: "a.ts", text: "2" }] })), /given twice/);
+  assert.match(refusal(await call(ACTIONS.write, { name: "chart", files: [{ path: "a.ts", text: "1" }] })), /^plugins\.not_workspace:/);
+  assert.match(refusal(await call(ACTIONS.follow, { name: "live", follow: false })), /no versions to follow/);
+});

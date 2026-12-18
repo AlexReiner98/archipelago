@@ -9,13 +9,19 @@
  * box fetches and starts a repository); the kinds it takes are this entry's
  * config, `kinds`. With none, every add is refused, and the Plugins view
  * offers no way to add one.
+ *
+ * A workspace (edition 31) keeps its files on the map: `plugins.write`
+ * writes and removes them as one change set, items of the flavour
+ * `plugin-file` part_of the plugin's item; `plugins.files` reads them, with
+ * a fingerprint over them all. Whatever runs the map loads each write.
  */
+import { createHash } from "node:crypto";
 import type { ActionContext, ActionRegister, JsonSchema } from "../../spec/action.ts";
 import type { Fact } from "../../spec/changeset.ts";
 import type { Json } from "../../spec/common.ts";
 import { Refused } from "../../spec/common.ts";
 import { LIMIT_MAX, type GraphRead, type Item } from "../../spec/graph.ts";
-import { ACTIONS, FLAVOUR, PLUGIN_NAME, shortVersion, STATES, VERSION_ID, type Given, type GivenPage, type Kind, type State, type StateInput, type Version } from "../../spec/plugins.ts";
+import { ACTIONS, FILE_FLAVOUR, FILE_PATH, FILE_PATH_MAX, FILE_TEXT_MAX, FLAVOUR, PLUGIN_NAME, shortVersion, STATES, VERSION_ID, WORKSPACE_FILES_MAX, WORKSPACE_PREFIX, WRITE_FILES_MAX, type FilesInput, type FilesPage, type Given, type GivenPage, type Kind, type State, type StateInput, type Version, type WorkspaceFile, type WriteInput, type Written } from "../../spec/plugins.ts";
 import type { FlavourDef, TypesDefine } from "../../spec/types.ts";
 import type { Context, Plugin } from "../../runtime/core.ts";
 
@@ -33,6 +39,46 @@ export const PLUGIN_DEF: FlavourDef = {
     follow: { kind: "boolean", doc: "False: it stays on its version until a person reloads it. Absent, a repository's follows its default branch." },
   },
 };
+
+/** One file of a workspace: its path and text, part_of the plugin's item (edition 31). */
+export const FILE_DEF: FlavourDef = {
+  name: FILE_FLAVOUR,
+  base: "record",
+  doc: "One file of a workspace plugin: written and removed only by plugins.write, part_of the plugin's item.",
+  trial: false,
+  fields: {
+    path: { kind: "text", doc: "Its path in the workspace, relative, with / between parts." },
+    text: { kind: "text", doc: "What the file holds." },
+  },
+};
+
+/** A file's text's hash (spec HASH). */
+export const hashOf = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
+
+/** A workspace's fingerprint: over every file's path and hash, in path order. Empty, the hash of nothing. */
+export const fingerprintOf = (files: readonly { path: string; hash: string }[]): string =>
+  hashOf([...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)).map((f) => `${f.path}\0${f.hash}`).join("\n"));
+
+/** A workspace file's item id, fixed by its plugin's and its path: one item per path. */
+export const fileIdOf = (plugin: string, path: string): string => `${plugin}_f_${createHash("sha256").update(path).digest("hex").slice(0, 20)}`;
+/** The id of the part_of link from a file to its plugin. */
+export const fileLinkIdOf = (file: string): string => `${file}_in`;
+
+/** What kind of source a plugin item's `source` is. */
+export function kindOf(source: unknown): Kind {
+  const s = String(source ?? "");
+  if (s.startsWith(WORKSPACE_PREFIX)) return "workspace";
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? "repository" : "folder";
+}
+
+/** Why a file to write can't be, or nothing. */
+export function badFile(path: unknown, text: unknown): string | undefined {
+  if (typeof path !== "string" || path.length > FILE_PATH_MAX || !FILE_PATH.test(path))
+    return `"${String(path).slice(0, 80)}" isn't a workspace file's path: relative, / between parts, each starting with a letter, digit or _, and not in node_modules.`;
+  if (text !== null && typeof text !== "string") return `${path}: give its text, or null to remove it.`;
+  if (typeof text === "string" && text.length > FILE_TEXT_MAX) return `${path} is ${text.length} characters: a file holds at most ${FILE_TEXT_MAX}.`;
+  return undefined;
+}
 
 /** The flavour of how a plugin given is going: an item of its own, so undoing an add never meets what was said of it since. */
 export const STATE_FLAVOUR = "plugin-state";
@@ -102,6 +148,12 @@ export function sourceOf(raw: string, kinds: readonly Kind[], origins: readonly 
   const from = raw.trim();
   if (!kinds.length) return { error: "This map can't be given plugins: nothing here runs them." };
   if (!from) return { error: "Give a repository's address or a folder." };
+  if (from.toLowerCase().startsWith(WORKSPACE_PREFIX)) {
+    if (!kinds.includes("workspace")) return { error: "This map doesn't take workspaces: give a repository's address or a folder." };
+    const name = from.slice(WORKSPACE_PREFIX.length).trim().toLowerCase();
+    if (!PLUGIN_NAME.test(name)) return { error: `"${name}" isn't a plugin's name: lowercase letters, digits and -, 2 to 40 long, starting with a letter.` };
+    return { kind: "workspace", from: `${WORKSPACE_PREFIX}${name}`, name };
+  }
   const named = (n: string) =>
     n
       .toLowerCase()
@@ -150,7 +202,7 @@ export function givenOf(item: Item, said?: Item): Given {
   const on = item.fields.status !== "superseded";
   // A check from before a fetch of the head (newest older than what runs, both dated) says nothing newer.
   const newer = !!newest && on && !!now && newest.id !== now && !olderThan(newest, runs);
-  const kind: Kind = /^[a-z][a-z0-9+.-]*:\/\//i.test(String(item.fields.source ?? "")) ? "repository" : "folder";
+  const kind = kindOf(item.fields.source);
   const follow = kind === "repository" ? item.fields.follow !== false : undefined;
   const update = !!follow && newer && !passedOf(item, said).has(newest!.id) && !olderThan(newest!, runs);
   const f: Record<string, Json | undefined> = { ...item.fields, ...(said && said.fields.generation === item.fields.generation ? { state: said.fields.state, detail: said.fields.detail, go: said.fields.go, goWords: said.fields.goWords } : { state: undefined, detail: undefined, go: undefined, goWords: undefined }) };
@@ -159,7 +211,7 @@ export function givenOf(item: Item, said?: Item): Given {
     id: item.id,
     name: String(f.name ?? ""),
     from,
-    kind: /^[a-z][a-z0-9+.-]*:\/\//i.test(from) ? "repository" : "folder",
+    kind,
     ...(typeof f.by === "string" ? { by: f.by } : {}),
     on: f.status !== "superseded",
     generation: typeof f.generation === "number" ? f.generation : 0,
@@ -214,9 +266,10 @@ const plugins: Plugin<PluginsConfig> = {
     const define = ctx.get<TypesDefine>("types.define");
     define.flavour(PLUGIN_DEF);
     define.flavour(STATE_DEF);
+    define.flavour(FILE_DEF);
     const graph = ctx.get<GraphRead>("graph.read");
     const register = ctx.get<ActionRegister>("action.register");
-    const kinds = (config.kinds ?? []).filter((k): k is Kind => k === "folder" || k === "repository");
+    const kinds = (config.kinds ?? []).filter((k): k is Kind => k === "folder" || k === "repository" || k === "workspace");
     const max = Number.isInteger(config.max) && config.max! >= 0 ? config.max! : MAX_DEFAULT;
     const runner = typeof config.runner === "string" && config.runner ? config.runner : undefined;
     const help = typeof config.help === "string" && /^(\/[^/]|https:\/\/)/.test(config.help) ? config.help : undefined;
@@ -249,8 +302,8 @@ const plugins: Plugin<PluginsConfig> = {
     register.register({
       name: ACTIONS.add,
       title: "Give the map a plugin, from a repository or a folder",
-      doc: "Whatever runs the map fetches it and starts it. Its name is the repository's or the folder's.",
-      input: { type: "object", properties: { from: { type: "string", description: "A repository's address (https://…) or a folder's whole path." } }, required: ["from"], additionalProperties: false },
+      doc: "Whatever runs the map fetches it and starts it. Its name is the repository's or the folder's; a workspace's, the name given (workspace:<name>), its files written with plugins.write.",
+      input: { type: "object", properties: { from: { type: "string", description: "A repository's address (https://…), a folder's whole path, or workspace:<name> where the map takes workspaces." } }, required: ["from"], additionalProperties: false },
       async run(input: { from: string }, call: ActionContext) {
         const s = sourceOf(input.from, kinds, origins);
         if ("error" in s) return refuse("source", s.error);
@@ -328,7 +381,7 @@ const plugins: Plugin<PluginsConfig> = {
         if (item.fields.status === "superseded") return refuse("off", `${input.name} is taken off: add it again.`);
         const said = await saidOf(item);
         const was = givenOf(item, said);
-        if (was.kind !== "repository") return refuse("folder", `${input.name} runs what its folder holds: it has no versions to follow.`);
+        if (was.kind !== "repository") return refuse("folder", `${input.name} runs what its ${was.kind} holds: it has no versions to follow.`);
         const fields: Record<string, Json> = { ...item.fields };
         if (input.follow) {
           // Following again takes the newest now, if there is a newer one: what an undo went back from too, since a person
@@ -413,6 +466,134 @@ const plugins: Plugin<PluginsConfig> = {
         }
         const said: Item = { id: had?.id ?? "", type: STATE_FLAVOUR, fields: Object.fromEntries(Object.entries(now).filter(([, v]) => v !== undefined)) as Record<string, Json> };
         return givenOf(item, said) as unknown as Json;
+      },
+    });
+
+    /** A workspace's file items, taken off ones too, a page of its part_of links at a time. */
+    const fileItems = async (plugin: string, page?: { limit?: number; after?: string }): Promise<{ items: Item[]; next?: string }> => {
+      const links = await graph.links(plugin, { type: "part_of", dir: "in" }, { limit: Math.min(page?.limit ?? LIMIT_MAX, LIMIT_MAX), ...(page?.after ? { after: page.after } : {}) });
+      const ids = links.items.map((l) => l.from).filter((id) => id.startsWith(`${plugin}_f_`));
+      const got = ids.length ? await graph.get(ids) : [];
+      return { items: got.filter((i): i is Item => !!i && i.type === FILE_FLAVOUR && typeof i.fields.path === "string"), ...(links.next ? { next: links.next } : {}) };
+    };
+    const allFiles = async (plugin: string): Promise<Item[]> => {
+      const out: Item[] = [];
+      let after: string | undefined;
+      do {
+        const page = await fileItems(plugin, after ? { after } : undefined);
+        out.push(...page.items);
+        after = page.next;
+      } while (after);
+      return out;
+    };
+    const workspace = async (name: unknown): Promise<Item> => {
+      const item = await named(name);
+      if (kindOf(item.fields.source) !== "workspace") return refuse("not_workspace", `${item.fields.name} comes from ${item.fields.source}: only a workspace's files live on the map.`);
+      return item;
+    };
+
+    register.register({
+      name: ACTIONS.write,
+      title: "Write a workspace plugin's files",
+      doc:
+        "Writes each file's text, or removes it (text null), as one change: what runs the map loads it at once, and undo takes it back. " +
+        `Paths are relative, / between parts; at most ${WRITE_FILES_MAX} files a write, ${WORKSPACE_FILES_MAX} in a workspace.`,
+      input: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          files: {
+            type: "array",
+            minItems: 1,
+            maxItems: WRITE_FILES_MAX,
+            items: { type: "object", properties: { path: { type: "string" }, text: { type: ["string", "null"] } }, required: ["path", "text"], additionalProperties: false },
+          },
+        },
+        required: ["name", "files"],
+        additionalProperties: false,
+      },
+      async run(input: WriteInput, call: ActionContext) {
+        const item = await workspace(input.name);
+        if (item.fields.status === "superseded") return refuse("off", `${input.name} is taken off: add it again.`);
+        const files = Array.isArray(input.files) ? input.files : [];
+        if (!files.length) return refuse("files", "Give at least one file to write or remove.");
+        if (files.length > WRITE_FILES_MAX) return refuse("files", `At most ${WRITE_FILES_MAX} files a write: write the rest in another.`);
+        const paths = new Set<string>();
+        for (const f of files) {
+          const bad = badFile(f?.path, f?.text);
+          if (bad) return refuse("file", bad);
+          if (paths.has(f.path)) return refuse("file", `${f.path} is given twice.`);
+          paths.add(f.path);
+        }
+        const all = await allFiles(item.id);
+        const byId = new Map(all.map((i) => [i.id, i]));
+        const current = new Set(all.filter((i) => i.fields.status !== "superseded").map((i) => i.id));
+        const facts: Fact[] = [];
+        const written: string[] = [];
+        const removed: string[] = [];
+        for (const f of files) {
+          const id = fileIdOf(item.id, f.path);
+          const had = byId.get(id);
+          if (f.text === null) {
+            if (!had || !current.has(id)) continue;
+            facts.push(...move(id, "status", had.fields.status, "superseded"));
+            current.delete(id);
+            removed.push(f.path);
+            continue;
+          }
+          if (had) {
+            const moved = [...move(id, "status", had.fields.status, "current"), ...move(id, "text", had.fields.text, f.text)];
+            facts.push(...moved);
+            current.add(id);
+            if (moved.length) written.push(f.path);
+            continue;
+          } else {
+            const lid = fileLinkIdOf(id);
+            facts.push(["+", id, "type", FILE_FLAVOUR], ["+", id, "status", "current"], ["+", id, "title", f.path], ["+", id, "path", f.path], ["+", id, "text", f.text]);
+            facts.push(["+", lid, "type", "part_of"], ["+", lid, "from", id], ["+", lid, "to", item.id]);
+          }
+          current.add(id);
+          written.push(f.path);
+        }
+        if (current.size > WORKSPACE_FILES_MAX) return refuse("files", `A workspace holds at most ${WORKSPACE_FILES_MAX} files: this write would make ${current.size}. Remove some first.`);
+        // Nothing changed: no change set. Only its own files are touched, so any write can be undone on its own.
+        if (facts.length) call.write(facts);
+        const now = new Map(all.filter((i) => current.has(i.id)).map((i) => [String(i.fields.path), typeof i.fields.text === "string" ? i.fields.text : ""]));
+        for (const f of files) if (f.text !== null) now.set(f.path, f.text);
+        for (const p of removed) now.delete(p);
+        const fingerprint = fingerprintOf([...now].map(([path, text]) => ({ path, hash: hashOf(text) })));
+        const out: Written = { name: String(item.fields.name), fingerprint, written, removed };
+        return out as unknown as Json;
+      },
+    });
+
+    register.register({
+      name: ACTIONS.files,
+      title: "Read a workspace plugin's files",
+      doc: "Writes nothing: its files, a page at a time, each with its path, size and hash, and its text when text is true; with the workspace's fingerprint, which changes with every write and undo.",
+      input: {
+        type: "object",
+        properties: { name: { type: "string" }, text: { type: "boolean" }, limit: { type: "integer", minimum: 1, maximum: LIMIT_MAX }, after: { type: "string" } },
+        required: ["name"],
+        additionalProperties: false,
+      },
+      async run(input: FilesInput) {
+        const item = await workspace(input.name);
+        const textOf = (i: Item) => (typeof i.fields.text === "string" ? i.fields.text : "");
+        const live = (i: Item) => i.fields.status !== "superseded";
+        const page = await fileItems(item.id, { limit: input.limit ?? LIMIT_MAX, ...(input.after ? { after: input.after } : {}) });
+        // Over them all, whatever the page: a workspace holds at most WORKSPACE_FILES_MAX, a page or two.
+        const every = page.next || input.after ? await allFiles(item.id) : page.items;
+        const fingerprint = fingerprintOf(every.filter(live).map((i) => ({ path: String(i.fields.path), hash: hashOf(textOf(i)) })));
+        const items: WorkspaceFile[] = page.items
+          .filter(live)
+          .map((i) => {
+            const text = textOf(i);
+            return { id: i.id, path: String(i.fields.path), size: text.length, hash: hashOf(text), ...(input.text ? { text } : {}) };
+          })
+          .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+        const out: FilesPage = { name: String(item.fields.name), fingerprint, items, ...(page.next ? { next: page.next } : {}) };
+        return out as unknown as Json;
       },
     });
 

@@ -41,6 +41,12 @@ Edition 3 adds the place `compact` and the person's acts, `decision` and
 `notice` ([agent](agent.md)). Edition 4 says a node's same words once per
 context (`repeat`, `again`). Edition 5 adds a run's facts and gates
 ([agent](agent.md)), and the read side of profiles ([profile](profile.md)).
+Edition 31, proposed and not accepted yet (decided 18 Dec 2026), adds
+workspaces to plugins given ([plugins](plugins.md) "Workspaces"): a plugin
+whose files are items on the map (`plugin-file`), written and removed by
+`plugins.write` as one change set and read by `plugins.files`, with a
+`fingerprint` that changes with every write and every undo. Whatever runs
+the map loads each write in place, at once, and undo takes it back.
 Edition 30, proposed and not accepted yet (#200), lets a box opt in to
 opening a link in a new tab ([box](box.md) "Opening a link"): a box that
 says `"links": true` has `allow-popups allow-popups-to-escape-sandbox` in
