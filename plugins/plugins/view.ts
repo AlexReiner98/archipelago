@@ -74,6 +74,12 @@ export function runsWords(g: Given, now: number = Date.now()): string | undefine
   return g.on && g.runs ? `Version ${shortVersion(g.runs.id)}${g.runs.at ? `, ${ago(g.runs.at, now)}` : ""}` : undefined;
 }
 
+/** A workspace's line: its files are on the map, and each write loads at once. Nothing for other plugins. */
+export function workspaceWords(g: Given): string | undefined {
+  if (!g.on || g.kind !== "workspace") return undefined;
+  return "Files on this map · each write loads at once · undo takes one back";
+}
+
 /** Whether it follows its repository, in a few words: nothing for a plugin from a folder. */
 export function followWords(g: Given): string | undefined {
   if (!g.on || g.follow === undefined) return undefined;
@@ -111,14 +117,18 @@ export function goWordsOf(g: Given): string {
 export function addFrom(kinds: readonly Kind[]): string {
   const repo = kinds.includes("repository");
   const folder = kinds.includes("folder");
-  return repo && folder ? "From a GitHub repository or a folder" : repo ? "From a GitHub repository" : "From a folder on this computer";
+  const from = repo && folder ? "From a GitHub repository or a folder" : repo ? "From a GitHub repository" : folder ? "From a folder on this computer" : "";
+  if (!kinds.includes("workspace")) return from;
+  return from ? `${from}, or a workspace on this map` : "A workspace on this map";
 }
 
 /** What the Add line asks for, by the kinds the map takes. */
 export function askFor(kinds: readonly Kind[]): string {
   const repo = kinds.includes("repository");
   const folder = kinds.includes("folder");
-  return repo && folder ? "A repository's address, or a folder's whole path" : repo ? "A repository's address, https://github.com/owner/name" : "A folder's whole path";
+  const ask = repo && folder ? "A repository's address, or a folder's whole path" : repo ? "A repository's address, https://github.com/owner/name" : folder ? "A folder's whole path" : "";
+  if (!kinds.includes("workspace")) return ask;
+  return ask ? `${ask}, or workspace:<name>` : "workspace:<name>";
 }
 
 const SHEET = sheet(`
@@ -244,7 +254,7 @@ const view: Plugin<PluginsViewConfig> = {
         const st = stateOf(g);
         const newer = newerWords(g);
         const runs = runsWords(g);
-        const follows = followWords(g);
+        const follows = followWords(g) ?? workspaceWords(g);
         const waits = g.on && g.state === "failed" && !!g.go;
         const failed = g.on && g.state === "failed" && !waits;
         return html`<div key=${g.id} data-given=${g.name}><${Row}

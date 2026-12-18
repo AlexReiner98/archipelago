@@ -13,6 +13,13 @@ change is in history and undo takes it back.
   (writes nothing; each with `runs`, `newest`, `newer`, `want`).
   It runs nothing itself: whatever runs the map follows the items, and the
   kinds it takes are this entry's config.
+  A workspace (`plugins.add { from: "workspace:<name>" }`, edition 31)
+  keeps its files on the map: `plugins.write { name, files: [{ path,
+  text }] }` writes them (text `null` removes one) as one change set, so
+  undo takes a write back; `plugins.files { name, text?, limit?, after? }`
+  reads them, each with its hash, and the workspace's `fingerprint`, which
+  changes with every write and undo. Whatever runs the map loads each
+  write in place.
 - [view.ts](view.ts), the page side: a fill of the Plugins view's
   `docs.top`, before the cards. One line to give a repository's address or
   a folder, then each plugin given with how it is going, a link where a
@@ -34,7 +41,7 @@ change is in history and undo takes it back.
 
 | Config | |
 |---|---|
-| `kinds` | `"folder"`, `"repository"`: what the map takes plugins from. None (the default here): nothing runs them, so every add is refused and the view shows nothing. |
+| `kinds` | `"folder"`, `"repository"`, `"workspace"`: what the map takes plugins from. None (the default here): nothing runs them, so every add is refused and the view shows nothing. |
 | `max` | At most this many given and not taken off. Default 8. |
 | `origins` | The repositories' hosts it takes. Default `https://github.com`. |
 | `help` | Where to read how to make a plugin for this map: a path or an https address. The Add line links it. |

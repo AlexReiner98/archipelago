@@ -1,7 +1,8 @@
 # plugins
 
 The plugins a map was given from the map itself, in the Plugins view or by
-an agent. Edition 21, proposed (#122). Types: [plugins.ts](plugins.ts).
+an agent. Edition 21, proposed (#122); workspaces, edition 31, proposed
+(decided 18 Dec 2026). Types: [plugins.ts](plugins.ts).
 
 A map of one's own adds a plugin folder from the command line, and a host
 runs plugins its own way. Neither was a declared action, so neither was in
@@ -36,7 +37,40 @@ action, with its actor and authority.
 | `plugins.follow` | `{ name, follow }` | From a repository only. `true`: it follows its source's default branch (the default), unpinned, and takes the newest now when one is newer, a generation on. `false`: it is kept on the version that runs, pinned as `version`, until someone reloads it. Undo takes it back. |
 | `plugins.remove` | `{ name }` | Takes it off (`superseded`): it stops, and what it added (types, actions, checks, views) goes with it, as when any plugin unloads. |
 | `plugins.state` | `{ name, generation, state, detail?, go?, goWords?, runs?, newest? }` | Whatever runs it says how it is going: `installing`, `running`, `failed` or `stopped`, with why in words; the version that runs (`runs`), and the newest at its source (`newest`, kept until said again). Refused for an older generation. |
+| `plugins.write` | `{ name, files: [{ path, text }] }` | A workspace only (edition 31): writes each file's text, or removes it (`text: null`), as one change set; a write that changes nothing writes none. Refused in words: a path that isn't a workspace's (`FILE_PATH`), a text over `FILE_TEXT_MAX`, more than `WRITE_FILES_MAX` files at once or `WORKSPACE_FILES_MAX` in all, a plugin taken off. Output `Written`. |
+| `plugins.files` | `{ name, text?, limit?, after? }` | Writes nothing (edition 31): a workspace's files, a page at a time (`LIMIT_MAX`), each with its path, size and hash, and its text when `text` is true, with the workspace's `fingerprint`. |
 | `plugins.list` | `{ limit?, after? }` | Writes nothing: `{ kinds, help?, items, next? }`, the plugins given a page at a time (`LIMIT_MAX`), each as `Given`. `help` is where to read how to make a plugin for this map, when what runs it gives one (the Add line links it). |
+
+## Workspaces
+
+Edition 31, proposed. A **workspace** is a plugin whose code is not
+fetched from anywhere: its files are items on the map. `plugins.add {
+from: "workspace:<name>" }` gives the map an empty one, where the map takes
+the kind `workspace`. Each file is an item of the flavour `plugin-file`
+(`path`, `text`), `part_of` the plugin's item, its id fixed by the plugin's
+and the path, so a path is one item. `plugins.write` writes them, and
+removes them, as one change set: every write is in history with its actor,
+and undo takes it back. There is no git and no reload. A write touches
+only its own files, so any write can be undone on its own, as long as no
+later write changed the same file.
+
+`plugins.files` gives the workspace's `fingerprint`, a hash over every
+file's path and the hash of its text, so it changes with any write and
+with any undo. Whatever runs the map reads it every few seconds without
+the text; when it is not the one it last read, it reads the files with
+their text and makes its copy of the folder the same, then loads the change as a folder
+plugin's edit is loaded, at once: a changed module is reloaded, an entry
+added to or taken from `archipelago.json` is loaded or unloaded, and what an
+unloaded entry added goes with it. It starts the plugin again only where
+loading in place can't do it (its packages changed, or a plugin didn't
+unload cleanly), and says so with `plugins.state`. `generation` still moves
+at add and reload, and a reload of a workspace starts it afresh from its
+files. A workspace has no versions: `runs`, `newest` and `follow` are for
+repositories.
+
+A workspace runs where the map's repositories run (a host's box), with the
+same trust: what may change the plugin's item may write its code, and that
+code runs as soon as it is written.
 
 ## Versions
 
