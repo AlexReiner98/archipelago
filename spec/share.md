@@ -188,8 +188,9 @@ their members, and `may`: whether the caller changes roles. It is not under
 - **No deny.** To keep a part from someone who sees its whole, don't make
   it a part.
 - **A plugin** called by a person reads as that person (`caller.as`, spec
-  [agent](agent.md), "Who a call is for"). Work it starts in its own
-  context is its own.
+  [agent](agent.md), "Who a call is for"); called by an agent that acts for
+  no person, as that agent: what it was lent and what it made, no more
+  (edition 24, proposed). Work it starts in its own context is its own.
 
 Sight is enforced only on a map that names its owners: on one person's
 own map, which names none, everyone sees everything, as before.

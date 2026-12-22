@@ -85,7 +85,9 @@ export interface Actor {
  * #160): a plugin's agent used from its view acts for the person at the
  * page. Their sight and rights apply (`caller.as` is theirs), and its
  * change sets name them (`HeaderFor.for`); the actor is still who made it.
- * Absent `for`: the actor acts for itself. Set by interception
+ * `for` is an agent when an agent that acts for no person asked a plugin at
+ * a distance: the plugin acts for it, with its sight and rights, while it
+ * answers. Absent `for`: the actor acts for itself. Set by interception
  * (`META.for`), as `actor` is.
  */
 export interface CallerFor extends Caller {

@@ -87,7 +87,8 @@ the person at the page ([box](box.md)): a plugin used from its view acts
 for them, with their sight and rights, and a change set names them as
 `for` (`CallerFor.for`, `HeaderFor.for`, [agent](agent.md) "Who a call is for");
 an action asked of a plugin at a distance for a person is for them while
-it answers. It replaces edition 23's "seen by both".
+it answers, and one asked by an agent for no person is for that agent, with
+its sight and rights. It replaces edition 23's "seen by both".
 Edition 23, proposed and not accepted yet (#155), adds a box's read seen
 by both ([box](box.md)): a box view's read gives only what the plugin sees
 that the person at the page sees too, so on a map that enforces sight a
